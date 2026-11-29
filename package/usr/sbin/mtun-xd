@@ -857,6 +857,7 @@ upgrade_ui() {
             restore=1
         else
             seed_panel_cfg
+            ensure_panel_tool
             say "✔ 面板：已是${ver#v}"
             return 0
         fi

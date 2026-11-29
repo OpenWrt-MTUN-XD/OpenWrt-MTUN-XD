@@ -486,8 +486,8 @@
   SplitEngine.GROUP_ICONS = GROUP_ICONS;
   function outGroupName(strategy, index) {
     var icon = GROUP_ICONS[index] || ('·' + (index + 1));
-    var head = strategy === 'round-robin' ? '多线连接轮询' : '同一目标地址';
-    var tail = strategy === 'round-robin' ? '分摊出口' : '固定出口';
+    var head = strategy === 'round-robin' ? '轮询' : '目标';
+    var tail = strategy === 'round-robin' ? '分摊' : '固定';
     return head + icon + tail;
   }
 

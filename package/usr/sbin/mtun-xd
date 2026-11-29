@@ -880,10 +880,16 @@ upgrade_ui() {
     [ -n "$src" ] || { say "✘ 解压出来没有 index.html，放弃（别把面板弄坏）"; rm -rf "$raw"; return 1; }
     mv "$src" "$TMP/ui" || { say "✘ 面板：暂存目录移动失败"; rm -rf "$raw"; return 1; }
     rm -rf "$raw"
-    # 版本对不上 = 下到的不是这一版（镜像缓存错 / 半截包）→ 别换，保住现成的。
+    # 版本对不上通常是镜像缓存错 / 半截包；但也可能是上游 release 打包错版
+    # （2026-11 的 v1.278.0 实际塞了 1.277.1）。文件已经过官方 SHA-256 校验，
+    # 不能因为上游 tag 写错就让全新安装留下一个空 /etc/mihomo/ui。
     got=$(sed -n 's/.*appVersion:"\([^"]*\)".*/\1/p' "$TMP/ui/index.html" | head -1 | tr -d '\r')
-    [ -n "$got" ] && [ "${got#v}" = "${ver#v}" ] || {
-        say "✘ 面板：下载到的版本不对（${got:-读不到}），放弃"; return 1; }
+    if [ -z "$got" ]; then
+        say "✘ 面板：下载到的版本读不到，放弃"; return 1
+    fi
+    if [ "${got#v}" != "${ver#v}" ]; then
+        say "⚠️ 面板：上游 ${ver#v} 实际打包 ${got}；SHA-256 已校验，按 ${got} 安装"
+    fi
 
     # ── 先把「整份新面板」在暂存目录里组出来，最后一步才换名 ────────────────────
     # 新面板铺进 $UINEW（跟 $UI 同盘）→ 配置工具目录复制进去（不是挪：换名之前它一直在线）

@@ -819,6 +819,22 @@ panel_patched() {
     return 1
 }
 
+# 配置工具补全：$UI/config 是面板的子目录，缺 index / core/render.js / ui.js，
+# 或 CGI 没有执行位，LuCI 里「配置工具」页就是空白 —— 半截复制和中断换名都长这样。
+ensure_panel_tool() {
+    if [ -f "$UI/config/index.html" ] && [ -f "$UI/config/core/render.js" ] \
+       && [ -f "$UI/config/ui.js" ] && [ -x "$UI/config/mihomo-apply" ] \
+       && [ -x "$UI/config/mihomo-sub" ]; then
+        return 0
+    fi
+    say "→ 面板：补配置工具"
+    if ! install_tool; then
+        say "✘ 配置工具：补装失败（网络？）—— 之后手动跑 mtun-xd tool"
+    fi
+    [ -f "$UI/config/mihomo-apply" ] && ln -sf "$UI/config/mihomo-apply" "$CGI"
+    [ -f "$UI/config/mihomo-sub" ] && ln -sf "$UI/config/mihomo-sub" "$SUBCGI"
+}
+
 upgrade_ui() {
     local ver pv path restore=0 had_cfg=0 got want
     # ⚠️ 先把 config.js 按本地现状铺一遍：它只依赖本地文件，跟"能不能问到面板新版本"无关。
@@ -894,6 +910,7 @@ upgrade_ui() {
     if [ "$restore" != 1 ] && [ -n "$pv" ] && [ "${got#v}" = "${pv#v}" ]; then
         say "⚠️ 面板：包内容仍是 ${got}，与现有面板同版本，跳过替换"
         seed_panel_cfg
+        ensure_panel_tool
         return 0
     fi
 
@@ -955,20 +972,7 @@ upgrade_ui() {
     # $UIOLD 只在这几十秒里当"换名失败能挪回来"的缓冲。
     rm -rf "$UIOLD"
     say "✔ 面板：已装$(panel_version)"
-    # ⚠️ 配置工具必须补全：它是 $UI/config 这个子目录，理论上随面板一起复制，但两种情况下
-    #    会缺 —— 复制时那个目录正被生成器重铺（半截），或上次升级在两次 rename 之间被打断。
-    #    判据不能只看 index.html：半截复制常见的是 index.html 在、core/ 或 ui.js 缺
-    #    （表现是 LuCI 里「配置工具」页一片空白）。
-    if [ ! -f "$UI/config/index.html" ] || [ ! -f "$UI/config/core/render.js" ] \
-       || [ ! -f "$UI/config/ui.js" ] || [ ! -x "$UI/config/mihomo-apply" ] \
-       || [ ! -x "$UI/config/mihomo-sub" ]; then
-        say "→ 面板：补配置工具"
-        if ! install_tool; then
-            say "✘ 配置工具：补装失败（网络？）—— 之后手动跑 mtun-xd tool"
-        fi
-        [ -f "$UI/config/mihomo-apply" ] && ln -sf "$UI/config/mihomo-apply" "$CGI"
-        [ -f "$UI/config/mihomo-sub" ] && ln -sf "$UI/config/mihomo-sub" "$SUBCGI"
-    fi
+    ensure_panel_tool
     # 同版本恢复：chunk 文件名没变，浏览器手里可能还是改过的那份。
     [ "$restore" = 1 ] && say "⚠️ 浏览器要 Ctrl+F5 刷一次"
     return 0

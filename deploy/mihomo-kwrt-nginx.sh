@@ -342,7 +342,7 @@ prepare_tun() {
     fi
 
     say "→ TUN：检查内核模块"
-    ensure_kmod_tun || { say "✘ TUN：kmod-tun 装不上（源里没有？）"; return 1; }
+    ensure_kmod_tun || { say "✘ TUN：kmod-tun 无法安装（软件源中不存在）"; return 1; }
     modprobe tun 2>/dev/null || true
     ensure_tun_node || { say "✘ TUN：/dev/net/tun 建不出来"; return 1; }
     ensure_tun_boot
@@ -395,7 +395,7 @@ do_install() {
     fi
     nginx_owns_80 || die "80 端口不是 nginx（pidof nginx 空）—— 这台不适用本脚本"
     [ -f /etc/config/nginx ] || die "没有 /etc/config/nginx —— 不是 nginx 前端"
-    [ -x "$APPLY" ] || die "配置工具没装（$APPLY 不在）—— 先跑 mtun-xd tool"
+    [ -x "$APPLY" ] || die "配置工具未安装（$APPLY 缺失）—— 请先执行 mtun-xd tool"
     [ -x /usr/sbin/uhttpd ] || die "没有 uhttpd —— 装一个再跑（opkg install uhttpd）"
 
     mkdir -p /www/cgi-bin
@@ -491,7 +491,7 @@ do_install() {
 
 do_off() {
     [ "$(id -u)" = 0 ] || die "要用 root 跑"
-    [ -f "$STATE" ] || die "本脚本没装过（没有 $STATE）"
+    [ -f "$STATE" ] || die "本脚本尚未安装过（缺少 $STATE）"
 
     if [ -f "$NGX_LOC" ]; then
         if [ -f "$NGX_PREV" ]; then

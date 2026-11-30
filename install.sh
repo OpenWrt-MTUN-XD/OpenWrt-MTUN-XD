@@ -164,7 +164,7 @@ if command -v apk >/dev/null 2>&1; then
 elif command -v opkg >/dev/null 2>&1; then
     PM=opkg
 else
-    die "既没有 apk 也没有 opkg —— 这不是 OpenWrt 系系统"
+    die "既没有 apk 也没有 opkg —— 该系统不属于 OpenWrt 系"
 fi
 
 ui_step "安装 mtun-xd"

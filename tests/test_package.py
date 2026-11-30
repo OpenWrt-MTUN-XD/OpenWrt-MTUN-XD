@@ -496,10 +496,13 @@ def main():
     check('/tmp/mtun-xd-install.sh' in cli, 'uninstall 会清下载的安装脚本')
     check('/tmp/mtun-xd-install.*' in cli and '/tmp/mtun-xd.install.sh' in cli,
           'uninstall 会清安装脚本侧的临时物')
+    check('/tmp/mtun-xd.[0-9]*' in cli, 'uninstall 会清按 PID 留下的运行期目录')
     check('残留检查通过（软链 / nginx / HAProxy / 临时文件）' in cli,
           'doctor 有残留检查，且只报不删')
-    check('悬空软链' in cli and 'ls -1d /tmp/mtun-xd-install.*' in cli,
+    check('悬空软链' in cli and 'for p in /tmp/mtun-xd-install.*' in cli,
           'doctor 残留检查覆盖悬空软链与安装临时物')
+    dbl = [i + 1 for i, ln in enumerate(cli.splitlines()) if ln.endswith(chr(92) * 2)]
+    check(not dbl, '脚本无行尾双反斜杠（转义错位会静默断行）')
     check('NGINX_PREV' in cli and 'mv -f "$NGINX_PREV" "$NGINX_LOC"' in cli,
           'uninstall 会处理 nginx 遗留的 locations 与备份')
     check('rm -rf "$TMP"' in cli, 'uninstall 会清运行期暂存目录（prerm 路径）')

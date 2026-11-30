@@ -977,7 +977,7 @@ def main():
         publish_dist(made)
         publish_release(made)
     else:
-        print('（只造了 %s：dist/ 和 Release 没动 —— 免得另一种格式的包 404）' % which)
+        print('（仅构建 %s：dist/ 与 Release 保持不变，以免另一种格式的包 404）' % which)
 
 
 if __name__ == '__main__':

@@ -484,6 +484,18 @@ def main():
           '步骤模式收拢配置工具子安装器输出')
     check('"$NGINX_HELPER" uninstall' in cli, 'uninstall 会撤 nginx 那套')
     check('rm -rf "$BASE"' in cli, 'uninstall 会清 /etc/mihomo')
+    check('rm -rf "$UI" "$CGI" "$SUBCGI"' in cli,
+          'uninstall 会同时删掉订阅 CGI 软链')
+    check('/tmp/mihomo-sub.*' in cli and '/tmp/mihomo-sub-err.*' in cli,
+          'uninstall 会清订阅 CGI 临时文件')
+    check('/tmp/mtun-xd.setup.log' in cli and '/tmp/mtun-xd.cfgtest' in cli,
+          'uninstall 会清安装 / 校验临时日志')
+    check('/tmp/mtun-xd.boot.log' in cli and '/tmp/mtun-xd.pm.log' in cli,
+          'uninstall 会清开机自检与包管理器日志')
+    check('/tmp/mtun-xd.lock' in cli, 'uninstall 会清安装锁（prerm 路径也清）')
+    check('NGINX_PREV' in cli and 'mv -f "$NGINX_PREV" "$NGINX_LOC"' in cli,
+          'uninstall 会处理 nginx 遗留的 locations 与备份')
+    check('rm -rf "$TMP"' in cli, 'uninstall 会清运行期暂存目录（prerm 路径）')
     # 核心 / 面板从官方 Release 下载前拿到 digest，第三方镜像也必须逐份校验
     check('release_asset_sha()' in cli and 'dl <github 路径> <落地文件> [期望 SHA-256]' in cli,
           '下载支持 SHA-256 校验')

@@ -72,6 +72,8 @@ HAPROXY_HELPER=/usr/share/mtun-xd/mihomo-haproxy.sh
 NGINX_STATE=/etc/mihomo-kwrt-nginx.state
 NGINX_ADDR=/etc/mihomo-kwrt-nginx.addr
 NGINX_LOC=/etc/nginx/conf.d/mtun-xd.locations
+# nginx 那套装之前若已有同名 locations，helper 会把原件搬到这个备份里
+NGINX_PREV=/etc/mihomo-kwrt-nginx.prev
 # uninstall 默认**保留配置**（交互时可明确选择全删）；`--purge` 直接全删。
 # `--keep-config` 继续可用，方便脚本 / 老调用方显式表达保留。
 KEEP_CONFIG=1
@@ -2211,9 +2213,16 @@ uninstall_all() {
     ui_ok "核心已删除"
 
     ui_step "3/4 卸载面板与配置工具"
-    rm -rf "$UI" "$CGI"
+    rm -rf "$UI" "$CGI" "$SUBCGI"
+    # 订阅 CGI 的临时文件、安装/校验日志；它们不在 $UI 里，必须单独清。
+    rm -f /tmp/mihomo-sub.* /tmp/mihomo-sub-err.* \
+          /tmp/mtun-xd.setup.log /tmp/mtun-xd.cfgtest /tmp/mtun-xd.raw \
+          /tmp/mtun-xd.rc /tmp/mtun-xd.install.log \
+          /tmp/mtun-xd.boot.log /tmp/mtun-xd.pm.log /tmp/mtun-xd.lock 2>/dev/null
     # 暂存目录（换面板 / 换配置工具时铺到一半剩下的）—— 正常装完就清了，装到一半被打断会留下
     rm -rf "$UINEW" "$UIOLD" "$BASE/.config.new" "$BASE/.config.old"
+    # 运行期暂存目录（prerm 那条路不走 exec 分支，不在这里清就会留在 /tmp）
+    rm -rf "$TMP" 2>/dev/null
     # LuCI 把菜单 / 模块缓存放在 /tmp —— 不清的话，包都卸了、刷新还可能看到那一栏。
     # ⚠️ 只清这两个缓存的：**别碰 /tmp/luci-sessions**（那会把人从 LuCI 里踢出去）。
     rm -rf /tmp/luci-modulecache /tmp/luci-indexcache /tmp/luci-indexcache.* 2>/dev/null
@@ -2246,6 +2255,16 @@ uninstall_all() {
             || printf '%s\n' 'nginx 相关配置未清理（看 /etc/nginx/conf.d/mtun-xd.locations）' >>"$STEP_LOG"
     fi
     rm -f "$NGINX_STATE" "$NGINX_ADDR"
+    # STATE 丢了但 locations / 备份还在（固件刷掉状态、或装到一半被打断）：按 helper 同一套规则收尾。
+    # 有备份就放回（那份是用户自己的），没备份才删我们这一份。
+    if [ ! -f "$NGINX_STATE" ] && { [ -f "$NGINX_LOC" ] || [ -f "$NGINX_PREV" ]; }; then
+        if [ -f "$NGINX_PREV" ]; then
+            mv -f "$NGINX_PREV" "$NGINX_LOC" 2>/dev/null
+        else
+            rm -f "$NGINX_LOC"
+        fi
+        /etc/init.d/nginx reload >/dev/null 2>&1 || true
+    fi
 
     # ── 「毫无保留」那两样（默认保留 / --purge 全删）────────────────────────
     #    默认保留：config.yaml、GeoIP/GeoSite、工具密码都不动。

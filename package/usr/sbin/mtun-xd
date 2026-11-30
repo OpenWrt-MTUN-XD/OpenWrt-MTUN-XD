@@ -157,7 +157,7 @@ scrub_stream() {
 }
 
 # need_kb <目录> <最少 KB> <名称> —— 空间不够就别下（写满 / 半截文件比失败更难收拾）。
-# ⚠️ df 拿不到（不认识的 fs）就放行：宁可让它试，也别凭空拦住。
+# ⚠️ df 无法读取（不认识的 fs）就放行：宁可让它试，也别凭空拦住。
 need_kb() {
     local avail d="$1"
     # ⚠️ 目录还不存在时（全新安装的 /etc/mihomo）`df` 会直接失败 ⇒ 门禁形同虚设，
@@ -377,7 +377,7 @@ core_alive() {
     return 1
 }
 
-# 文件的修改时间（秒）；拿不到就当 0（宁可判"要重启"，也别漏了该重启的）
+# 文件的修改时间（秒）；无法读取就当 0（宁可判"要重启"，也别漏了该重启的）
 file_mtime() { stat -c %Y "$1" 2>/dev/null || echo 0; }
 
 # 这次到底要不要重启内核。只在三种情况重启：
@@ -641,7 +641,7 @@ secret: "123456"
 external-controller: 127.0.0.1:9090
 YAML
     # 同目录临时文件 + rename：写一半断电不会留下半截配置
-    mv -f "$CFG.new" "$CFG" || { rm -f "$CFG.new"; say "✘ 默认配置：写不进去"; return 1; }
+    mv -f "$CFG.new" "$CFG" || { rm -f "$CFG.new"; say "✘ 默认配置：写入失败"; return 1; }
     say "→ 默认配置：铺一份"
     # ⚠️ 面板密码 / 监听地址不在这儿打 —— 跟工具密码一起放到全流程最后（show_summary），
     #    别散在各步里。
@@ -682,7 +682,7 @@ fetch_core() {
     local dest="${1:-$BIN}" ver="${2:-}" a files f flags want
     if [ -z "$ver" ]; then
         say "→ 核心：获取新版本"
-        ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号没取到（网络不通？）"; return 1; }
+        ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号获取失败（网络异常）"; return 1; }
     fi
     say "→ 核心：拉取${ver#v}"
     a=$(core_arch) || { say "✘ 核心：不认识的架构（$(uname -m)）"; return 1; }
@@ -710,7 +710,7 @@ fetch_core() {
         want=$(release_asset_sha MetaCubeX/mihomo "$ver" "$f" 2>/dev/null) || want=''
         if [ -z "$want" ] && [ "$ALLOW_UNVERIFIED" != 1 ]; then
             # 摘要取不到只代表「这个候选查不了」，换个候选继续，别把整次安装判死
-            say "    ⚠️ 核心：$f 拿不到官方 SHA-256，换下一个候选"
+            say "    ⚠️ 核心：$f 的官方 SHA-256 获取失败，换下一个候选"
             continue
         fi
         if [ -z "$want" ]; then
@@ -742,7 +742,7 @@ install_core() {   # 只在没有的时候装
     fi
     say "→ 核心：下载核心"
     local ver
-    ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号没取到（网络不通？）"; return 1; }
+    ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号获取失败（网络异常）"; return 1; }
     fetch_core "$BIN" "$ver" || return 1
     say "✔ 核心：已装$(core_version)"
     return 0
@@ -751,7 +751,7 @@ install_core() {   # 只在没有的时候装
 upgrade_core() {   # 换成最新（带回滚）
     local ver cur i
     say "→ 核心：获取新版本"
-    ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号没取到（网络不通？）"; return 1; }
+    ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号获取失败（网络异常）"; return 1; }
     cur=$(core_version)
     cur=${cur#v}
     # 已经是最新就跳过（跟面板那条一个规矩）。⚠️ 内核那份 60 MB —— 重下一遍不止慢，
@@ -843,10 +843,10 @@ upgrade_ui() {
     seed_panel_cfg
     say "→ 面板：获取新版本"
     # ⚠️ 上游偶尔「先打 tag、后传压缩包」（v1.275.0 刚发布时 assets=0）：
-    #    那种版本拿不到 compressed-dist.tgz 的摘要，直接拿它当目标就会失败。
+    #    那种版本无法获取 compressed-dist.tgz 的摘要，直接拿它当目标就会失败。
     #    这里挑最近一个**真带压缩包**的版本；一个都没有才退回旧逻辑。
     ver=$(panel_latest_ver) || ver=$(latest_tag MetaCubeX/metacubexd) \
-        || { say "✘ 面板：版本号没取到（网络不通？）"; return 1; }
+        || { say "✘ 面板：版本号获取失败（网络异常）"; return 1; }
     pv=$(panel_version)
     # 已经是最新就跳过（省 2~3MB 下载）。⚠️ 只有面板**在**才跳 —— 全新装还是得下。
     # ⚠️ GitHub 的 tag 带 v（v1.273.1），面板里读出来的不带（1.273.1）→ 比之前先把 v 抹掉。
@@ -874,13 +874,13 @@ upgrade_ui() {
     want=$(release_asset_sha MetaCubeX/metacubexd "$ver" compressed-dist.tgz 2>/dev/null) || want=''
     if [ -z "$want" ]; then
         if [ "$ALLOW_UNVERIFIED" != 1 ]; then
-            say "✘ 面板：拿不到官方 SHA-256，拒绝下载（确认风险后可设 MIHOMO_ALLOW_UNVERIFIED=1）"
+            say "✘ 面板：官方 SHA-256 获取失败，拒绝下载（确认风险后可设 MIHOMO_ALLOW_UNVERIFIED=1）"
             return 1
         fi
         say "⚠️ 面板：官方 SHA-256 不可用，按 MIHOMO_ALLOW_UNVERIFIED=1 放行"
     fi
     dl "$path" "$TMP/ui.tgz" "$want" \
-        || { say "✘ 下载或校验失败（所有镜像都试过了）"; return 1; }
+        || { say "✘ 面板：下载或校验失败（镜像均不可用）"; return 1; }
     # BusyBox tar 没有 --strip-components：先原样解到临时目录，
     # 再根据 index.html 的实际层级把内容挪到 $TMP/ui。
     local raw src idx
@@ -1046,7 +1046,7 @@ install_tool() {
             [ "$tries" -lt 2 ] && sleep 2
         done
         if [ -z "$kwant" ] && [ -z "$ksums" ]; then
-            say "✘ 配置工具：拿不到官方摘要（$kname，网络问题？）"
+            say "✘ 配置工具：官方摘要获取失败（$kname，网络异常）"
             kitok=0; break
         fi
         kgot=$(sha_file "$TMP/$kname" 2>/dev/null)
@@ -1754,7 +1754,7 @@ expose_on() {
     say "→ 80 端口：挂上内核的口子"
     for p in $EXPOSE_PFX; do
         uci add_list uhttpd.main.proxy_prefix="/$p=http://$a" 2>/dev/null \
-            || { EXPOSE_ERR='uci 写入失败'; say "✘ 80 端口：uci 写不进去"; return 1; }
+            || { EXPOSE_ERR='uci 写入失败'; say "✘ 80 端口：uci 写入失败"; return 1; }
     done
     uci commit uhttpd 2>/dev/null || { EXPOSE_ERR='uci commit 失败'; say "✘ 80 端口：uci commit 失败"; return 1; }
     # 记下**这一次**写进去的原文：以后只摘这些（别人的同名条目一条不碰）
@@ -1882,7 +1882,7 @@ expose_purge() {
 # ── TUN：没有 /dev/net/tun 的固件 ─────────────────────────────────────────
 # 自编译 / 精简版 OpenWrt 常常没编 tun、也没装 kmod-tun ⇒ /dev/net/tun 不存在，而配置
 # 里 tun.enable: true 时内核会起不来（表现就是「核心：没在跑」）。按需补 kmod-tun、
-# 设备节点和开机重建（/dev 是 tmpfs）；补不上就明说，别让人对着「核心没起来」猜。
+# 设备节点和开机重建（/dev 是 tmpfs）；无法安装就明确提示，避免只看到「核心没起来」。
 ensure_tun() {
     local created='' have_drv=0
 
@@ -1914,7 +1914,7 @@ ensure_tun() {
         mknod /dev/net/tun c 10 200 2>/dev/null && chmod 600 /dev/net/tun 2>/dev/null
     fi
     if [ ! -e /dev/net/tun ]; then
-        say "⚠️ TUN：补不上（内核没编 tun、源里也没有 kmod-tun？）"
+        say "⚠️ TUN：无法安装（内核未启用 tun，软件源亦无 kmod-tun）"
         say "    这台的配置里 tun.enable 是 true 的话内核起不来 —— 改成 false 走 redirect，或者换固件"
         return 1
     fi
@@ -2029,12 +2029,12 @@ setup() {
     # 面板不在包里（塞进去的那一刻就过时了）→ 装的时候去官方拉最新的；已经是最新就跳过。
     # ⚠️ 失败只警告、保留现成那份，绝不把面板弄没。
     upgrade_ui || { say "⚠️ 面板：更新失败（网络异常），保留现有面板"; [ -f "$UI/index.html" ] || ok=0; }
-    # TUN：没有 /dev/net/tun 的固件（自编译 / 精简版）先补上 —— 补不上只警告，
+    # TUN：没有 /dev/net/tun 的固件（自编译 / 精简版）先补上 —— 安装失败只警告，
     # 但要说清"核心可能起不来"，别让人对着日志猜。
     ensure_tun || say "⚠️ TUN：没就绪 —— 内核可能起不来（见上面的说明）"
     # 配置让内核自己过一遍（语法 / 字段 / 引用的 provider）——"能不能起来"最硬的判据。
     # ⚠️ 通过就一句话都不说（机器正常时别每次安装都念一遍环境）。
-    # ⚠️ 坏配置不重启：否则正跑着的内核会被弄死，用户只是重跑一次安装就断网了。
+    # ⚠️ 坏配置不重启：否则正跑着的内核会被弄死，用户只是重新执行一次安装就断网了。
     if [ -x "$BIN" ] && [ -s "$CFG" ]; then
         if command -v timeout >/dev/null 2>&1; then
             timeout 25 "$BIN" -t -d "$BASE" -f "$CFG" >/tmp/mtun-xd.cfgtest 2>&1
@@ -2056,7 +2056,7 @@ setup() {
     elif [ -x /etc/init.d/mihomo ]; then
         /etc/init.d/mihomo enable >/dev/null 2>&1
         # ⚠️ 只在真有必要时重启（核心换过 / 配置改过 / 没在跑）。
-        #    重跑一次安装补面板、对齐工具、修环境，不该把走代理的连接踢断。
+        #    重新执行安装补面板、对齐工具、修环境，不该把走代理的连接踢断。
         if restart_needed; then
             if ! { /etc/init.d/mihomo restart >/dev/null 2>&1 || /etc/init.d/mihomo start >/dev/null 2>&1; }; then
                 say "⚠️ 服务：起不来（看 logread）"
@@ -2064,7 +2064,7 @@ setup() {
             fi
         fi
     else
-        say "⚠️ 服务：/etc/init.d/mihomo 不在（包不全？）"
+        say "⚠️ 服务：/etc/init.d/mihomo 缺失（套件包不完整）"
         ok=0
     fi
     # ⚠️ 每次都对齐一遍（不是"缺了才装"）：生成器那一套 = 页面 + 绿点 + 写盘 CGI，装/升级
@@ -2363,7 +2363,7 @@ case "${1:-}" in
                 if [ "$1" = console ]; then
                     # 控制台升级会覆盖本脚本 ⇒ 从副本跑；这层子 shell 留着写 DONE
                     cp "$0" "$SELFCOPY" 2>/dev/null || {
-                        echo "✘ 控制台：临时副本写不进去（/tmp 满了？）" > "$LOG"
+                        echo "✘ 控制台：临时副本写入失败（/tmp 可能已满）" > "$LOG"
                         echo 1 > "$DONE"
                         exit 1
                     }
@@ -2385,10 +2385,10 @@ case "${1:-}" in
                 if [ "$1" = console ] && [ "${MTUN_XD_SELFCOPY:-0}" != 1 ]; then
                     # 前台：换成副本再 exec（pid 不变，锁 / 日志口径跟前台一样）
                     cp "$0" "$SELFCOPY" 2>/dev/null \
-                        || { say "✘ 控制台：临时副本写不进去（/tmp 满了？）"; exit 1; }
+                        || { say "✘ 控制台：临时副本写入失败（/tmp 可能已满）"; exit 1; }
                     MTUN_XD_SELFCOPY=1 exec sh "$SELFCOPY" console --run
                 fi
-                # 后台子进程 / 直接 CLI 调用都在这里拿锁（拿不到就记一行、退出 1，
+                # 后台子进程 / 直接 CLI 调用都在这里拿锁（获取失败就记一行、退出 1，
                 # 页面会从 LOG/DONE 里看到失败）
                 lock_acquire || { say "⚠️ 另一个套件操作正在进行，稍后再试"; exit 1; }
                 # 锁在这层手上 —— 子进程（install.sh / generator.sh / seed-panel）不要再抢一次

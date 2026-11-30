@@ -16,10 +16,10 @@ set -u
 
 REPO=OpenWrt-MTUN-XD/OpenWrt-MTUN-XD
 PKG=luci-app-mtun-xd
-# 主源是 Cloudflare 上的 dist/ 镜像，拿不到再退回 GitHub（raw + Release）。
+# 主源是 Cloudflare 上的 dist/ 镜像，无法获取再退回 GitHub（raw + Release）。
 # 国内不稳时靠下面的 MIRRORS 反代。
 RAW=https://raw.githubusercontent.com/$REPO/main
-# 国内镜像（Cloudflare）：dist/ 的静态副本，拿不到再退回 GitHub。
+# 国内镜像（Cloudflare）：dist/ 的静态副本，无法获取再退回 GitHub。
 CF=https://mtun-xd.wxcircle.top
 # ⚠️ 包文件名用下面现查到的 latest 拼，不在脚本里写死版本号：脚本可能比线上旧
 #    （CF / 镜像缓存了一版），写死会去下一份已经不存在的文件名，CF 和所有镜像全 404。
@@ -164,7 +164,7 @@ if command -v apk >/dev/null 2>&1; then
 elif command -v opkg >/dev/null 2>&1; then
     PM=opkg
 else
-    die "既没有 apk 也没有 opkg —— 这不是 OpenWrt 系的系统？"
+    die "既没有 apk 也没有 opkg —— 这不是 OpenWrt 系系统"
 fi
 
 ui_step "安装 mtun-xd"
@@ -238,7 +238,7 @@ if [ -z "$tag" ]; then
         [ -n "$tag" ] && break
     done
 fi
-[ -n "$tag" ] || die "套件：拿不到最新版本号（连不上 GitHub？）—— 可以手动下载装包再装，见 README"
+[ -n "$tag" ] || die "套件：最新版本号获取失败（无法连接 GitHub）—— 可手动下载安装包后安装，见 README"
 # 两边都抹掉 v 再比（GitHub 的 tag 带 v，apk/opkg 里装出来的不带）
 latest="${tag#v}"
 cur=$(installed_ver)
@@ -330,7 +330,7 @@ done
 
 # ── 校验：摘要必须拿得到，且必须对上 ────────────────────────────────────────
 # 顺序：仓库 dist/SHA256SUMS → GitHub Release 资产自带的 digest。
-# 两条都拿不到时**拒绝安装**（老部署没有 SHA256SUMS 也一样）—— 「没校验就装」
+# 两条都无法获取时**拒绝安装**（老部署没有 SHA256SUMS 也一样）—— 「没校验就装」
 # 等于把完整性交给了网络环境。确认来源可信时可显式跳过：
 #   MIHOMO_ALLOW_UNVERIFIED=1 sh install.sh
 sums=$(curl -fsSL --connect-timeout 10 -m 30 "$CF/SHA256SUMS" 2>/dev/null)
@@ -355,7 +355,7 @@ if [ -z "$want" ]; then
     if [ "${MIHOMO_ALLOW_UNVERIFIED:-0}" = 1 ] || [ "${MTUN_XD_ALLOW_UNVERIFIED:-0}" = 1 ]; then
         printf '⚠️  取不到官方摘要，按 MIHOMO_ALLOW_UNVERIFIED=1 继续\n'
     else
-        die "套件：取不到官方 SHA-256 摘要，拒绝安装（网络问题？确认可信可设 MIHOMO_ALLOW_UNVERIFIED=1）"
+        die "套件：官方 SHA-256 摘要获取失败，拒绝安装（网络异常；确认可信可设 MIHOMO_ALLOW_UNVERIFIED=1）"
     fi
 elif command -v sha256sum >/dev/null 2>&1; then
     got_hash=$(sha256sum "$TMP/$FILE" | cut -d' ' -f1)
@@ -366,10 +366,10 @@ else
 fi
 if [ -n "$want" ]; then
     [ -n "$got_hash" ] || die "套件：系统里没有 sha256sum / openssl，无法校验安装包"
-    [ "$got_hash" = "$want" ] || die "套件：包校验失败（下载不完整？重跑一次）"
+    [ "$got_hash" = "$want" ] || die "套件：安装包校验失败（可能下载不完整，请重新执行）"
 fi
 
-# ⚠️ 老 opkg 不会自己建父目录（wfopen: … No such file or directory，文件一个都写不进去）。
+# ⚠️ 老 opkg 不会自己建父目录（wfopen: … No such file or directory，文件一个都无法写入）。
 #    包里现在带目录条目了，这里再兜一道，双保险。
 mkdir -p /www/luci-static/resources/mtun-xd \
          /www/luci-static/resources/view/mtun-xd \

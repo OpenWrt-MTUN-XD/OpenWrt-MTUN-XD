@@ -49,7 +49,7 @@ ONLY_PKG=0
 [ "${PKG_ONLY:-0}" = 1 ] && ONLY_PKG=1
 case "${1:-}" in pkg|--pkg|-p) ONLY_PKG=1 ;; esac
 
-[ "$(id -u)" = 0 ] || die "要用 root 跑（SSH 上去直接跑就行）"
+[ "$(id -u)" = 0 ] || die "需要 root 权限（通过 SSH 以 root 执行）"
 
 # ── 安装器自己依赖 curl（wget 只能把脚本拉下来，后面查版本/下包都用 curl）──
 ensure_curl() {
@@ -96,8 +96,8 @@ ensure_haproxy
 if [ "${1:-}" = bg ] || [ "${1:-}" = --bg ]; then
     BGF=/tmp/mtun-xd.install.sh
     BGL=/tmp/mtun-xd.install.log
-    command -v curl >/dev/null 2>&1 || die "后台安装：没有 curl"
-    curl -fsSL -m 60 -o "$BGF" "$CF/install.sh" 2>/dev/null || curl -fsSL -m 60 -o "$BGF" "$RAW/install.sh" 2>/dev/null || die "后台安装：取不到安装脚本"
+    command -v curl >/dev/null 2>&1 || die "后台安装：缺少 curl"
+    curl -fsSL -m 60 -o "$BGF" "$CF/install.sh" 2>/dev/null || curl -fsSL -m 60 -o "$BGF" "$RAW/install.sh" 2>/dev/null || die "后台安装：安装脚本下载失败"
     : > "$BGL"
     if command -v setsid >/dev/null 2>&1; then
         setsid sh "$BGF" </dev/null >>"$BGL" 2>&1 &
@@ -278,12 +278,12 @@ if [ "$ONLY_PKG" = 0 ] && [ "$cur" = "$latest" ] && [ -z "$(missing)" ]; then
         if core_running; then
             exit 0
         fi
-        say "✘ 套件：部署完成，但内核没在跑 —— 先看 tail -n 30 /tmp/mtun-xd.log，"
-        say "   再看 logread -e mihomo；修复后重新执行本脚本"
+        say "✘ 套件：部署完成，但内核未运行 —— 请查看 tail -n 30 /tmp/mtun-xd.log，"
+        say "   再查看 logread -e mihomo；修复后重新执行本脚本"
         exit 1
     fi
-    [ "$setuprc" = 0 ] || say "⚠️ 套件：setup 报失败（环境 / 配置不满足，见上面）—— 重装一遍包再试"
-    say "⚠️ 套件：setup 没补齐 —— 重装一遍包"
+    [ "$setuprc" = 0 ] || say "⚠️ 套件：setup 执行失败（环境 / 配置不满足，详见上方输出）—— 请重新安装套件包后重试"
+    say "⚠️ 套件：setup 未补齐缺失项 —— 请重新安装套件包"
 fi
 
 ui_step "1/6 安装套件"
@@ -294,7 +294,7 @@ rm -rf /tmp/luci-indexcache /tmp/luci-indexcache.* 2>/dev/null
 rm -rf /tmp/luci-modulecache 2>/dev/null
 
 TMP="${TMPDIR:-/tmp}/mtun-xd-install.$$"
-mkdir -p "$TMP" || die "建不了临时目录 $TMP"
+mkdir -p "$TMP" || die "无法创建临时目录 $TMP"
 
 # 跑包管理器：滤掉两种流水账 ——「Removing obsolete file …」（每发一版都会删掉上一版
 # 那几个带版本号的页面文件）和 apk 的「N error(s); X MiB in N packages」汇总行
@@ -353,7 +353,7 @@ if [ -z "$want" ]; then
 fi
 if [ -z "$want" ]; then
     if [ "${MIHOMO_ALLOW_UNVERIFIED:-0}" = 1 ] || [ "${MTUN_XD_ALLOW_UNVERIFIED:-0}" = 1 ]; then
-        printf '⚠️  取不到官方摘要，按 MIHOMO_ALLOW_UNVERIFIED=1 继续\n'
+        printf '⚠️  无法获取官方 SHA-256 摘要，按 MIHOMO_ALLOW_UNVERIFIED=1 继续\n'
     else
         die "套件：官方 SHA-256 摘要获取失败，拒绝安装（网络异常；确认可信可设 MIHOMO_ALLOW_UNVERIFIED=1）"
     fi
@@ -407,7 +407,7 @@ if [ "$ONLY_PKG" = 1 ]; then
         pm apk add --no-scripts --allow-untrusted --force-reinstall "$TMP/$FILE" \
             >"$TMP/pm.log" 2>&1 || true
     elif [ "$cur" = "$latest" ]; then
-        ipk_overlay "$TMP/$FILE" || die "套件：换包失败（铺文件出错）"
+        ipk_overlay "$TMP/$FILE" || die "套件：换包失败（文件铺设出错）"
     else
         : > "$MARK"
         MARK_OWNED=1
@@ -416,10 +416,10 @@ if [ "$ONLY_PKG" = 1 ]; then
     fi
     mark_clear
     # 版本为准（apk 的退出码可能是环境噪音，见上面那段注释）
-    [ "$(ver_base "$(installed_ver)")" = "$(ver_base "$latest")" ] || { tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（版本没对上：$(installed_ver)）"; }
+    [ "$(ver_base "$(installed_ver)")" = "$(ver_base "$latest")" ] || { tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（版本不一致：$(installed_ver)）"; }
     # 换完验一遍文件在不在（包坏了 / 被别的包删过都得能看出来）
     bad=$(missing)
-    [ -z "$bad" ] || die "套件：包换了但文件还缺：$bad"
+    [ -z "$bad" ] || die "套件：包已替换，但以下文件缺失：$bad"
     # ⚠️ 11.26 的 haproxy 是包依赖，升到 11.27 时 apk/opkg 会把它当孤儿删掉；
     #    没有 uhttpd 原始流代理的固件必须在这里补回来，否则 expose ensure 会把 80 退回 uhttpd。
     ensure_haproxy
@@ -463,24 +463,24 @@ if [ "$ONLY_PKG" = 1 ]; then
 fi
 
 if [ "$PM" = apk ]; then
-    apk update >/dev/null 2>&1 || say "    ⚠️ apk update 没成功，继续"
+    apk update >/dev/null 2>&1 || say "    ⚠️ apk update 未成功，继续"
     pm apk add --allow-untrusted --no-scripts "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || true
     # 同上：以实际装上的版本为准
-    [ "$(ver_base "$(installed_ver)")" = "$(ver_base "$latest")" ] || { tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（版本没对上：$(installed_ver)）"; }
+    [ "$(ver_base "$(installed_ver)")" = "$(ver_base "$latest")" ] || { tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（版本不一致：$(installed_ver)）"; }
     # ⚠️ 跟 opkg 那边一个道理：同一个版本在装的时候，包管理器多半只会说「已经装了」然后
     #    什么都不干（postinst 也不跑）→ 缺的文件永远补不回来。装完统一验一遍，缺了就强制重装。
     bad=$(missing)
     if [ -n "$bad" ]; then
-        say "    ⚠️ $bad 不在 —— 强制重装一遍"
+        say "    ⚠️ $bad 缺失 —— 强制重新安装"
         # ⚠️ --no-scripts ⇒ postinst 不会跑，别留那个标记（留了也没人看）；
         #    setup 由下面那段 notready 检查补跑。
         pm apk add --allow-untrusted --no-scripts --force-reinstall "$TMP/$FILE" \
             >"$TMP/pm.log" 2>&1 || true
         bad=$(missing)
     fi
-    [ -z "$bad" ] || die "套件：装是装上了，但文件还是缺：$bad"
+    [ -z "$bad" ] || die "套件：已安装，但以下文件仍缺失：$bad"
 else
-    opkg update >/dev/null 2>&1 || say "    ⚠️ opkg update 没成功，继续"
+    opkg update >/dev/null 2>&1 || say "    ⚠️ opkg update 未成功，继续"
     : > "$MARK"
     MARK_OWNED=1
     pm opkg install "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || { mark_clear; tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（见上面 pm.log）"; }
@@ -489,13 +489,13 @@ else
     #    （或者文件被别的包删过），它永远不会补回来，而且连 postinst 都不会跑。所以自己验一遍：
     bad=$(missing)
     if [ -n "$bad" ]; then
-        say "    ⚠️ opkg 说已是最新，但 $bad 不在 —— 直接把包里的文件补回去"
+        say "    ⚠️ opkg 报告已是最新，但 $bad 不在 —— 直接从包内补齐文件"
         # ⚠️ 这里绝不能 `--force-reinstall`（走 remove+install，跑的是已安装那一版的 prerm ——
         #    老版本会趁机把核心/面板/工具整套卸掉）。只铺 data.tar.gz，不跑维护脚本、不碰数据库。
         ipk_overlay "$TMP/$FILE" || die "套件：补文件失败"
         bad=$(missing)
     fi
-    [ -z "$bad" ] || die "套件：装是装上了，但文件还是缺：$bad（请之后重新执行本脚本）"
+    [ -z "$bad" ] || die "套件：已安装，但以下文件仍缺失：$bad（请之后重新执行本脚本）"
 fi
 
 # postinst 被 --no-scripts / 标记文件跳过了；这里补上它原本负责、setup 又不会做的两件事。
@@ -526,7 +526,7 @@ nrd=$(notready)
 # ⚠️ 开机 5 分钟内启动内核会先等 40 秒（见 /etc/init.d/mihomo 的开机延迟）——
 #    这里必须跟着等，否则刚开机装完会立刻判「没在跑」。
 if ! core_running; then
-    say "→ 套件：内核还没起来（开机延迟 40 秒），等待中…"
+    say "→ 套件：内核尚未启动（开机延迟 40 秒），等待中…"
     _wait=0
     while [ "$_wait" -lt 60 ]; do
         sleep 1
@@ -535,8 +535,8 @@ if ! core_running; then
     done
 fi
 if ! core_running; then
-    say "✘ 套件：装完了，但内核没在跑 —— 先看 tail -n 30 /tmp/mtun-xd.log，"
-    say "   再看 logread -e mihomo；修复后重新执行本脚本"
+    say "✘ 套件：部署完成，但内核未运行 —— 请查看 tail -n 30 /tmp/mtun-xd.log，"
+    say "   再查看 logread -e mihomo；修复后重新执行本脚本"
     exit 1
 fi
 
@@ -547,5 +547,5 @@ fi
 #    包会直接说没事干 → 实际装的还是旧版。只在版本不一致时点一句，不给正常安装加噪音。
 gotver=$(installed_ver)
 if [ -n "$gotver" ] && [ "$(ver_base "$gotver")" != "$(ver_base "$latest")" ]; then
-    say "⚠️ 套件：装上的还是 $gotver（CF 可能还在发旧包）—— 请等待一两分钟后重新执行"
+    say "⚠️ 套件：实际版本仍为 $gotver（CDN 可能仍在分发旧包）—— 请等待约一分钟后重新执行"
 fi

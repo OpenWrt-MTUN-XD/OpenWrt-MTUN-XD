@@ -58,7 +58,7 @@
     btn.type = 'button';
     btn.className = 'btn';
     btn.id = 'sub-retry';
-    btn.textContent = '经 mihomo 再试一次';
+    btn.textContent = '经 mihomo 重试';
     btn.style.marginLeft = '8px';
     btn.addEventListener('click', function () {
       removeRetry();
@@ -239,7 +239,7 @@
     }
 
     findCgi().then(function (endpoint) {
-      if (!endpoint) throw new Error('够不着订阅拉取接口 —— 从 LuCI 的「配置工具」页进入，或把路由器 80 端口映射出来');
+      if (!endpoint) throw new Error('无法连接订阅拉取接口 —— 请从 LuCI 的「配置工具」页进入，或映射路由器 80 端口');
 
       function hop(route) {
         return fetchHop(endpoint, url, route, secret);

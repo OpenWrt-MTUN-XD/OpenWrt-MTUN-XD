@@ -710,17 +710,17 @@ fetch_core() {
         want=$(release_asset_sha MetaCubeX/mihomo "$ver" "$f" 2>/dev/null) || want=''
         if [ -z "$want" ] && [ "$ALLOW_UNVERIFIED" != 1 ]; then
             # 摘要取不到只代表「这个候选查不了」，换个候选继续，别把整次安装判死
-            say "    ⚠️ 核心：$f 的官方 SHA-256 获取失败，换下一个候选"
+            say "    ⚠️ 核心：$f 的官方 SHA-256 获取失败，改用下一个候选"
             continue
         fi
         if [ -z "$want" ]; then
             say "⚠️ 核心：官方 SHA-256 不可用，按 MIHOMO_ALLOW_UNVERIFIED=1 放行"
         fi
         dl "MetaCubeX/mihomo/releases/download/${ver}/${f}" "$TMP/mihomo.gz" "$want" \
-            || { say "    ⚠️ 下载或校验失败，换下一个"; continue; }
-        gzip -df "$TMP/mihomo.gz" 2>/dev/null || { say "    ⚠️ 解压失败，换下一个"; continue; }
+            || { say "    ⚠️ 下载或校验失败，改用下一个候选"; continue; }
+        gzip -df "$TMP/mihomo.gz" 2>/dev/null || { say "    ⚠️ 解压失败，改用下一个候选"; continue; }
         chmod +x "$TMP/mihomo" 2>/dev/null || continue
-        "$TMP/mihomo" -v >/dev/null 2>&1 || { say "    ⚠️ 这个二进制在这台机器上跑不起来，换下一个"; continue; }
+        "$TMP/mihomo" -v >/dev/null 2>&1 || { say "    ⚠️ 该二进制无法在本机运行，改用下一个候选"; continue; }
         # ⚠️ /tmp 是 tmpfs、$BASE 是 flash —— 跨设备 mv 其实是"复制 + 删"，断电 / 没空间会在
         #    目的地留下半截的 mihomo（而 [ -x ] 判不出来）。先复制到目的目录的 .new，再同盘 rename。
         mkdir -p "$(dirname "$dest")"
@@ -731,7 +731,7 @@ fetch_core() {
         say "✘ 核心：落盘失败"
         return 1
     done
-    say "✘ 核心：候选都失败了"
+    say "✘ 核心：所有候选均失败"
     return 1
 }
 
@@ -764,7 +764,7 @@ upgrade_core() {   # 换成最新（带回滚）
             say "✔ 核心：已是$cur"
             return 0
         fi
-        say "⚠️ 核心：版本是$cur，但它没在跑 —— 重装一次"
+        say "⚠️ 核心：版本是$cur，但未在运行 —— 重新安装"
     fi
     say "→ 核心：${cur:-没装} → ${ver#v}"
     if [ -f "$BIN" ]; then
@@ -778,7 +778,7 @@ upgrade_core() {   # 换成最新（带回滚）
         return 1
     fi
     /etc/init.d/mihomo restart >/dev/null 2>&1
-    say "→ 核心：等它起来…"
+    say "→ 核心：等待内核启动…"
     i=0
     while [ "$i" -lt 15 ]; do
         sleep 1
@@ -790,11 +790,11 @@ upgrade_core() {   # 换成最新（带回滚）
         fi
         i=$((i + 1))
     done
-    say "✘ 核心：没起来，回滚"
+    say "✘ 核心：未能启动，已回滚"
     if [ -s "$BIN.bak" ]; then
         mv -f "$BIN.bak" "$BIN"
         /etc/init.d/mihomo restart >/dev/null 2>&1
-        say "    ✔ 已回滚到 ${cur:-原来那版}"
+        say "    ✔ 已回滚到 ${cur:-原版本}"
     fi
     return 1
 }
@@ -829,7 +829,7 @@ ensure_panel_tool() {
     fi
     say "→ 面板：补配置工具"
     if ! install_tool; then
-        say "✘ 配置工具：补装失败（网络异常）—— 请之后手动执行 mtun-xd tool"
+        say "✘ 配置工具：安装失败（网络异常）—— 请之后手动执行 mtun-xd tool"
     fi
     [ -f "$UI/config/mihomo-apply" ] && ln -sf "$UI/config/mihomo-apply" "$CGI"
     [ -f "$UI/config/mihomo-sub" ] && ln -sf "$UI/config/mihomo-sub" "$SUBCGI"
@@ -925,7 +925,7 @@ upgrade_ui() {
     if [ ! -f "$UI/index.html" ] && [ -d "$UIOLD" ]; then
         # $UI 可能是个残留的半个目录 —— 先清掉，否则 mv 会把它塞进 $UI 里面
         [ -d "$UI" ] && rm -rf "$UI"
-        mv "$UIOLD" "$UI" 2>/dev/null && say "⚠️ 面板：上次换到一半，已恢复旧的一份"
+        mv "$UIOLD" "$UI" 2>/dev/null && say "⚠️ 面板：上次替换未完成，已恢复原面板"
     fi
     rm -rf "$UINEW"
     mkdir -p "$UINEW"
@@ -937,7 +937,7 @@ upgrade_ui() {
     if [ -d "$UI/config" ]; then
         [ -f "$UI/config/index.html" ] && had_cfg=1
         if ! cp -a "$UI/config" "$UINEW/config"; then
-            say "✘ 配置工具目录带不过去"
+            say "✘ 配置工具目录无法迁移"
             rm -rf "$UINEW"
             return 1
         fi
@@ -955,7 +955,7 @@ upgrade_ui() {
         fi
     fi
     if ! mv "$UINEW" "$UI"; then
-        say "✘ 换上去失败，把旧的那份挪回来"
+        say "✘ 替换失败，已恢复原面板"
         [ -d "$UIOLD" ] && mv "$UIOLD" "$UI"
         rm -rf "$UINEW"
         return 1
@@ -963,7 +963,7 @@ upgrade_ui() {
     # 换完再核一遍：必要文件在不在、配置工具有没有跟着过来。缺一样就整个回滚。
     if [ ! -f "$UI/index.html" ] || [ ! -d "$UI/_nuxt" ] || \
        { [ "$had_cfg" = 1 ] && [ ! -f "$UI/config/index.html" ]; }; then
-        say "✘ 面板：换上去的这份不完整，恢复旧的一份"
+        say "✘ 面板：替换后的面板不完整，已恢复原面板"
         rm -rf "$UI"
         [ -d "$UIOLD" ] && mv "$UIOLD" "$UI"
         return 1
@@ -978,7 +978,7 @@ upgrade_ui() {
     say "✔ 面板：已装 $(panel_version)"
     ensure_panel_tool
     # 同版本恢复：chunk 文件名没变，浏览器手里可能还是改过的那份。
-    [ "$restore" = 1 ] && say "⚠️ 浏览器要 Ctrl+F5 刷一次"
+    [ "$restore" = 1 ] && say "⚠️ 请在浏览器中按 Ctrl+F5 强制刷新"
     return 0
 }
 
@@ -1089,7 +1089,7 @@ install_tool() {
         # 生成器退出 0 不等于文件真的落盘：面板升级/重铺时可能只铺了半截。
         if [ ! -f "$UI/config/index.html" ] || [ ! -f "$UI/config/core/render.js" ] \
            || [ ! -f "$UI/config/ui.js" ] || [ ! -f "$UI/config/mihomo-apply" ]; then
-            say "✘ 配置工具：安装脚本返回成功，但文件没落盘"
+            say "✘ 配置工具：安装脚本返回成功，但文件未写入"
             return 1
         fi
         # ⚠️ 生成器的安装脚本会把 $UI/config 整个重铺，我们那份 theme.js（面板跟随路由器主题
@@ -1235,7 +1235,7 @@ doctor() {
         *)
             if expose_mounted; then
                 if core_alive; then
-                    _wrn "80 端口：已挂载，但 /ui/ 打不开（检查 uhttpd / 80 占用 / 静态文件；面板仅本机 $(expose_addr) 可访问）"
+                    _wrn "80 端口：已挂载，但 /ui/ 不可访问（检查 uhttpd / 80 占用 / 静态文件；面板仅本机 $(expose_addr) 可访问）"
                 else
                     _wrn "80 端口：已挂载，内核未运行（启动后生效；面板仅本机 $(expose_addr) 可访问）"
                 fi
@@ -1323,7 +1323,7 @@ show_status() {
     a=$(expose_pick 2>/dev/null) || a=''
     b=$(expose_addr)
     [ -z "$a" ] || [ "$a" = "$b" ] || \
-        echo "监听：实际 $a ／ config.yaml 里是 $b（改了要 /etc/init.d/mihomo restart 才生效）"
+        echo "监听：实际 $a ／ config.yaml 里是 $b（修改后需 /etc/init.d/mihomo restart 才生效）"
 }
 
 # ── GEO 数据：装的时候就放好，别等内核启动自己去拉 ────────────────────────────
@@ -1404,7 +1404,7 @@ selfcheck() {
     fi
 
     if ! pkg_registered; then
-        say "⚠️ 开机自检：包登记丢了（固件升级常见）—— 重装一次"
+        say "⚠️ 开机自检：包登记信息丢失（固件升级常见）—— 请重新安装"
         # ⚠️ 不能 `curl … | sh`：管道的退出码取的是后面那个 sh —— curl 失败时 sh 读到空输入
         #    照样退出 0，于是断网也打「✔ 已重装」，而且再也不重试。先落盘、确认是安装脚本，再执行。
         local s ok=0
@@ -1446,7 +1446,7 @@ selfcheck() {
         i=$((i + 1))
         [ "$i" -lt 3 ] && sleep 2
     done
-    say "→ 开机自检：内核没在跑，起一次"
+    say "→ 开机自检：内核未运行，启动一次"
     /etc/init.d/mihomo restart >/dev/null 2>&1 || /etc/init.d/mihomo start >/dev/null 2>&1
     # ⚠️ 开机 5 分钟内启动会先等 40 秒（init 脚本里的开机延迟），这里得跟着等
     i=0
@@ -1693,7 +1693,7 @@ expose_on() {
                 return 0
             fi
             EXPOSE_ERR='nginx 适配失败'
-            say "✘ 80 端口：nginx 适配失败（看上面；要退就跑 mtun-xd expose off）"
+            say "✘ 80 端口：nginx 适配失败（详见上方输出；如需还原，请执行 mtun-xd expose off）"
             return 1
         fi
         if command -v uhttpd >/dev/null 2>&1; then
@@ -1707,7 +1707,7 @@ expose_on() {
                     return 0
                 fi
                 EXPOSE_ERR='HAProxy 分流失败'
-                say "✘ 80 端口：HAProxy 分流失败（看上面；面板需自行暴露到局域网）"
+                say "✘ 80 端口：HAProxy 分流失败（详见上方输出；面板需自行暴露到局域网）"
             else
                 EXPOSE_ERR='uhttpd 不带原始流代理'
                 say "⚠️ 80 端口：uhttpd 不带原始流代理 —— 跳过（面板需自行暴露到局域网）"
@@ -1782,7 +1782,7 @@ expose_on() {
             return 0 ;;
     esac
     EXPOSE_ERR="/ui/ → ${code:-无响应}"
-    say "✘ 80 端口：挂上了但没通（/ui/ → ${code:-无响应}）"
+    say "✘ 80 端口：已挂载但访问不通（/ui/ → ${code:-无响应}）"
     return 1
 }
 
@@ -1891,7 +1891,7 @@ ensure_tun() {
     #    所以只有设备节点真的在才提前返回。
     [ -e /dev/net/tun ] && return 0
     grep -qi ' tun' /proc/misc 2>/dev/null && have_drv=1
-    say "→ TUN：这台没有 /dev/net/tun，先补上"
+    say "→ TUN：本机缺少 /dev/net/tun，先行创建"
 
     # ① 模块包（有的固件把 tun 编进内核了，modprobe 直接成功）
     if [ "$have_drv" = 0 ]; then
@@ -1915,7 +1915,7 @@ ensure_tun() {
     fi
     if [ ! -e /dev/net/tun ]; then
         say "⚠️ TUN：无法安装（内核未启用 tun，软件源亦无 kmod-tun）"
-        say "    这台的配置里 tun.enable 是 true 的话内核起不来 —— 改成 false 走 redirect，或者换固件"
+        say "    若本机配置中 tun.enable 为 true，内核将无法启动 —— 请改为 false 走 redirect，或更换固件"
         return 1
     fi
 
@@ -2031,7 +2031,7 @@ setup() {
     upgrade_ui || { say "⚠️ 面板：更新失败（网络异常），保留现有面板"; [ -f "$UI/index.html" ] || ok=0; }
     # TUN：没有 /dev/net/tun 的固件（自编译 / 精简版）先补上 —— 安装失败只警告，
     # 但要说清"核心可能起不来"，别让人对着日志猜。
-    ensure_tun || say "⚠️ TUN：没就绪 —— 内核可能起不来（见上面的说明）"
+    ensure_tun || say "⚠️ TUN：未就绪 —— 内核可能无法启动（详见上方说明）"
     # 配置让内核自己过一遍（语法 / 字段 / 引用的 provider）——"能不能起来"最硬的判据。
     # ⚠️ 通过就一句话都不说（机器正常时别每次安装都念一遍环境）。
     # ⚠️ 坏配置不重启：否则正跑着的内核会被弄死，用户只是重新执行一次安装就断网了。
@@ -2043,9 +2043,9 @@ setup() {
         fi
         rc=$?
         if [ "$rc" = 124 ] || [ "$rc" = 143 ]; then
-            say "⚠️ 配置校验超时（多半有 rule-provider 拉不动）—— 继续"
+            say "⚠️ 配置校验超时（可能有 rule-provider 无法拉取）—— 继续"
         elif [ "$rc" != 0 ]; then
-            say "✘ 配置校验没过（$CFG）："
+            say "✘ 配置校验未通过（$CFG）："
             tail -5 /tmp/mtun-xd.cfgtest 2>/dev/null | sed 's/^/    /'
             cfg_bad=1
             ok=0
@@ -2059,7 +2059,7 @@ setup() {
         #    重新执行安装补面板、对齐工具、修环境，不该把走代理的连接踢断。
         if restart_needed; then
             if ! { /etc/init.d/mihomo restart >/dev/null 2>&1 || /etc/init.d/mihomo start >/dev/null 2>&1; }; then
-                say "⚠️ 服务：起不来（看 logread）"
+                say "⚠️ 服务无法启动（查看 logread）"
                 ok=0
             fi
         fi
@@ -2095,7 +2095,7 @@ setup() {
     # UCI 的 expose 开关（/etc/config/mtun-xd）：0 = 不挂 80，保持 9090 直连
     expose_cfg=$(uci -q get mtun-xd.main.expose 2>/dev/null)
     if [ -f "$EXPOSE_OFF_MARK" ]; then
-        say "⚠️ 80 端口：你手动关过（expose off）—— 要开回来跑 mtun-xd expose on"
+        say "⚠️ 80 端口：曾手动关闭（expose off）—— 如需开启，请执行 mtun-xd expose on"
     elif [ "$expose_cfg" = "0" ]; then
         say "⚠️ 80 端口：配置里 expose=0，跳过挂载（面板仅本机 $(expose_addr) 可访问）"
     else
@@ -2149,7 +2149,7 @@ setup() {
         i=$((i + 1))
         [ "$i" -lt "$wait_max" ] && sleep 1
     done
-    core_alive || { say "⚠️ 核心：没在跑（/etc/init.d/mihomo restart 看输出）"; ok=0; }
+    core_alive || { say "⚠️ 核心未运行（/etc/init.d/mihomo restart 查看输出）"; ok=0; }
     core_alive && date +%s > "$START_STAMP" 2>/dev/null
     if [ "$ok" = "1" ]; then
         [ "$STEP_MODE" = 1 ] && printf '✔ MTUN-XD 安装完成\n'
@@ -2243,7 +2243,7 @@ uninstall_all() {
     #    ⚠️ 必须在**删包之前**（脚本本身就在包里）。
     if [ -x "$NGINX_HELPER" ] && [ -f "$NGINX_STATE" ]; then
         sh "$NGINX_HELPER" uninstall >/dev/null 2>&1 \
-            || printf '%s\n' 'nginx 那套没撤干净（看 /etc/nginx/conf.d/mtun-xd.locations）' >>"$STEP_LOG"
+            || printf '%s\n' 'nginx 相关配置未清理（看 /etc/nginx/conf.d/mtun-xd.locations）' >>"$STEP_LOG"
     fi
     rm -f "$NGINX_STATE" "$NGINX_ADDR"
 
@@ -2329,7 +2329,7 @@ case "${1:-}" in
     install-log)
         # 后台安装（`curl … | sh -s -- bg`）的日志 —— 断线重连后用它看装到哪了
         [ -f /tmp/mtun-xd.install.log ] || {
-            say "没有后台安装日志（跑过 sh -s -- bg 才会有）"
+            say "没有后台安装日志（仅以 sh -s -- bg 运行时生成）"
             exit 1
         }
         tail -n "${2:-40}" /tmp/mtun-xd.install.log

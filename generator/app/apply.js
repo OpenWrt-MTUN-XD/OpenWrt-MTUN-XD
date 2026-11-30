@@ -96,7 +96,7 @@
       var p = j.providers && j.providers.adblock;
       if (p && p.ruleCount > 0) return;     // 拉下来了
       if (left > 1) { root.setTimeout(function () { checkAdblock(secret, left - 1); }, 5000); return; }
-      toast('广告清单还没拉下来（内核 ruleCount = 0）—— 过几分钟再看一次', 'err');
+      toast('广告清单尚未拉取（内核 ruleCount = 0）—— 请稍后重试', 'err');
     }, function () { /* 问不到就跳过 */ });
   }
 
@@ -138,12 +138,12 @@
           // 文件写进去了但内核一个字节都没吃上，这时不能说「已载入配置文件」。
           var m = /reload:\s*([^\s)]+)/.exec(res.text || '');
           if (m && m[1] === 'none') {
-            toast('只写进了文件，内核没吃上 —— 重启内核才生效：/etc/init.d/mihomo restart', 'err');
+            toast('配置已写入文件，但内核未加载 —— 需重启内核生效：/etc/init.d/mihomo restart', 'err');
             return;
           }
           if (!m) {
             // A-2′：没拿到 reload 字段（CGI 改版 / 老格式）→ 跟 none 同级谨慎，别谎报成功
-            toast('配置已写入，但没拿到内核重载结果 —— 到路由器上确认一下是否已生效', 'err');
+            toast('配置已写入，但未获取到内核重载结果 —— 请在路由器上确认是否已生效', 'err');
             return;
           }
           toast('已成功载入配置文件', 'ok');
@@ -154,7 +154,7 @@
         }
 
         if (res.status === 401 || res.status === 403) {
-          toast('载入失败：面板密码不对（' + res.status + '）—— 在 mihomo 面板里核对这台的密码', 'err');
+          toast('载入失败：面板密码不对（' + res.status + '）—— 请在 mihomo 面板中核对密码', 'err');
           return;
         }
 
@@ -165,7 +165,7 @@
         done();
         if (timer) root.clearTimeout(timer);
         if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))) {
-          toast('等不到写盘回执（60 秒）—— 到路由器上看 /etc/mihomo/config.yaml 是否已更新', 'err');
+          toast('未在 60 秒内收到写盘回执 —— 请在路由器上检查 /etc/mihomo/config.yaml 是否已更新', 'err');
           return;
         }
         toast('载入失败：连不上写盘接口', 'err');
@@ -188,7 +188,7 @@
     if (!d.base) return Promise.reject(new Error('没有可用的地址'));
     return findCgi(d.base).then(function (url) {
       // ⚠️ 把试过哪些口写进报错里 —— 这条链是**静默**跑的，出问题时只有这几个字能帮你定位
-      if (!url) throw new Error('够不着写盘接口（按序试过：本页 origin / 协议默认口）');
+      if (!url) throw new Error('无法连接写盘接口（已依次尝试：本页 origin / 协议默认端口）');
       // 这条链在「工具密码连错 3 次」时跑，门是 setBusy(true) 状态：POST 挂住会让门永远
       // 停在「校验中」，所以同样给 60s 上限。
       var ac = root.AbortController ? new root.AbortController() : null;
@@ -218,7 +218,7 @@
       ? root.MH.ui.getGenerated() : '';
     if (!yaml) { toast('还没有可载入的配置，先生成一次', 'err'); return; }
     // url 是开页面时探好的（探不通压根不显示按钮）；万一那之后口子没了，writeFile 的报错会说出原因。
-    if (!url) { toast('够不着写盘口', 'err'); return; }
+    if (!url) { toast('无法连接写盘接口', 'err'); return; }
 
     toast('正在载入…', 'ok');
     cfg.url = url;
@@ -258,8 +258,8 @@
       // 够不着写盘口 ⇒ 根本不显示「载入配置文件」（信箱已撤，按了也没用），但必须说一句为什么。
       var tip = PAGE_DOC.createElement('span');
       tip.style.cssText = 'font-size:13px; line-height:1.6; color:#8a93a0;';
-      tip.textContent = '这台够不着写盘口 —— 从 LuCI 的「配置工具」页进（那页走的就是 80），'
-        + '或者把这台的 80 端口映射/转发出来';
+      tip.textContent = '本机无法连接写盘接口 —— 从 LuCI 的「配置工具」页进（该页使用 80 端口），'
+        + '或将本机 80 端口映射/转发出来';
       btn.parentNode.insertBefore(tip, btn);
       return;
     }

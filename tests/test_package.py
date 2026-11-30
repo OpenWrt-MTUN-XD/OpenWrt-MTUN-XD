@@ -409,7 +409,7 @@ def main():
           and '[ -f "$HAPROXY_STATE" ]' in cli
           and '[ -f "$NGINX_STATE" ]' in cli,
           'doctor 的挂载判据覆盖 uhttpd / HAProxy / nginx')
-    check('已挂载，但 /ui/ 打不开' in cli,
+    check('已挂载，但 /ui/ 不可访问' in cli,
           '已挂载但 /ui/ 失败时按 core_alive 归因')
     _m_start = cli.find('expose_mounted() {')
     _m_end = cli.find('\n}\n', _m_start)

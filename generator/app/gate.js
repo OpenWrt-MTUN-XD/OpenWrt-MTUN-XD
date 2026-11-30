@@ -271,11 +271,11 @@
     // 注意：换得动的前提是手里有面板密码，别人乱输换不掉，不是 DoS 洞；到了次数就不再
     // 往回数，后面每次错都再试一次，免得「差一次」的状态被刷新洗掉。
     if (!shaReady()) {
-      ask('页面缺少 sha256.js（套件没铺全），在路由器上跑 mtun-xd setup 补齐');
+      ask('页面缺少 sha256.js（套件文件不完整），请在路由器上执行 mtun-xd setup 补齐');
       return;
     }
     if (!currentHash()) {
-      ask('还没设置密码：在路由器上跑 mtun-xd tool 设一个');
+      ask('尚未设置密码：请在路由器上执行 mtun-xd tool 设置');
       return;
     }
     if (!isTool(toolPw)) {
@@ -305,7 +305,7 @@
       remember(panelPw);
       open();
     }, function (e) {
-      ask('够不着面板接口：' + fetchErrText(e));
+      ask('无法连接面板接口：' + fetchErrText(e));
     });
   }
 
@@ -322,7 +322,7 @@
       forget();          // 错的/过期的先清掉，免得它挡着面板里那把新的
       ask('密码不对', { tool: readTool() });
     }, function (e) {
-      ask('够不着面板接口：' + fetchErrText(e));
+      ask('无法连接面板接口：' + fetchErrText(e));
     });
   }
 
@@ -348,7 +348,7 @@
     setBusy(true);
     root.MHApply.rotate(old).then(function (text) {
       var m = /^rotated[ \t]+(\S+)/m.exec(text || '');
-      if (!m) throw new Error('回话看不懂');
+      if (!m) throw new Error('响应无法解析');
       // 新钥匙记在本机（下次自动带上）并直接放行 —— 手里有面板密码就等于机主本人。
       try { root.localStorage.setItem(TOOL_KEY, m[1]); } catch (e) { /* 存不下也不影响这一趟 */ }
       // 内存里的哈希也换掉：万一这页后面还要再验一次（比如重开面板），不用刷新就认新密码。

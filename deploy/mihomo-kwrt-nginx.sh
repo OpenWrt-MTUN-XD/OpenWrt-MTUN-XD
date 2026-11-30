@@ -344,11 +344,11 @@ prepare_tun() {
     say "→ TUN：检查内核模块"
     ensure_kmod_tun || { say "✘ TUN：kmod-tun 无法安装（软件源中不存在）"; return 1; }
     modprobe tun 2>/dev/null || true
-    ensure_tun_node || { say "✘ TUN：/dev/net/tun 建不出来"; return 1; }
+    ensure_tun_node || { say "✘ TUN：/dev/net/tun 无法创建"; return 1; }
     ensure_tun_boot
     ensure_fw4_include
     clean_stale_passwall
-    fw4_reload_ok || say "⚠️ TUN：fw4 没过，TUN 可能起不来"
+    fw4_reload_ok || say "⚠️ TUN：fw4 未通过，TUN 可能无法启动"
 
     say "→ 内核：重启并等 TUN"
     /etc/init.d/mihomo restart >/dev/null 2>&1 \
@@ -361,16 +361,16 @@ prepare_tun() {
         fi
         sleep 2
     done
-    say "✘ TUN：没起来（logread -e mihomo | grep -i tun）"
+    say "✘ TUN：未启动（logread -e mihomo | grep -i tun）"
     return 1
 }
 
 # ── 子命令 ──────────────────────────────────────────────────────
 do_status() {
     local addr code
-    if nginx_owns_80; then say "✔ 环境：nginx 占着 80"; else say "✘ 环境：80 不是 nginx"; fi
+    if nginx_owns_80; then say "✔ 环境：nginx 占用 80"; else say "✘ 环境：80 不是 nginx"; fi
     if uhttpd_has_raw_proxy; then
-        say "⚠️ uhttpd 带原始流代理 —— 这台用 mtun-xd expose on 就行，不需要本脚本"
+        say "⚠️ uhttpd 带原始流代理 —— 本机应使用 mtun-xd expose on，不需要本脚本"
     fi
     code=$(curl -s -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:$CGI_PORT/cgi-bin/mihomo-apply" 2>/dev/null)
     say "→ 写盘口：127.0.0.1:$CGI_PORT → ${code:-无响应}"
@@ -387,13 +387,13 @@ do_status() {
 do_install() {
     local addr
 
-    [ "$(id -u)" = 0 ] || die "要用 root 跑"
+    [ "$(id -u)" = 0 ] || die "需要 root 权限"
 
     if uhttpd_has_raw_proxy; then
-        say "⚠️ uhttpd 已带原始流代理 —— 这台用 mtun-xd expose on 就行，本脚本不动"
+        say "⚠️ uhttpd 已带原始流代理 —— 本机应使用 mtun-xd expose on，本脚本不动"
         return 0
     fi
-    nginx_owns_80 || die "80 端口不是 nginx（pidof nginx 空）—— 这台不适用本脚本"
+    nginx_owns_80 || die "80 端口不是 nginx（pidof nginx 无输出）—— 本机不适用本脚本"
     [ -f /etc/config/nginx ] || die "没有 /etc/config/nginx —— 不是 nginx 前端"
     [ -x "$APPLY" ] || die "配置工具未安装（$APPLY 缺失）—— 请先执行 mtun-xd tool"
     [ -x /usr/sbin/uhttpd ] || die "没有 uhttpd —— 装一个再跑（opkg install uhttpd）"
@@ -405,15 +405,15 @@ do_install() {
 
     if netstat -lnt 2>/dev/null | grep -q ":$CGI_PORT " \
        && [ "$(uci -q get "$UCI_CFG.$UCI_SEC.listen_http" 2>/dev/null)" != "127.0.0.1:$CGI_PORT" ]; then
-        die "127.0.0.1:$CGI_PORT 已被占用 —— 把脚本里的 CGI_PORT 改成一个空口再跑"
+        die "127.0.0.1:$CGI_PORT 已被占用 —— 将脚本中的 CGI_PORT 改为空闲端口后重试"
     fi
 
     addr=$(pick_addr) || {
         addr=127.0.0.1:9090
-        say "⚠️ 内核没应答（$addr）—— 先照这个地址挂，起来了就通"
+        say "⚠️ 内核未应答（$addr）—— 先按该地址挂载，内核启动后即可访问"
     }
 
-    say "✔ 环境：nginx 占着 80"
+    say "✔ 环境：nginx 占用 80"
     save_state_once
     say "→ 写盘口：uhttpd 127.0.0.1:$CGI_PORT"
 
@@ -441,13 +441,13 @@ do_install() {
 
     /etc/init.d/uhttpd enable >/dev/null 2>&1 || true
     /etc/init.d/uhttpd restart >/dev/null 2>&1 \
-        || die "uhttpd 起不来 —— 看 logread -e uhttpd；修不好就 $0 off"
+        || die "uhttpd 无法启动 —— 请查看 logread -e uhttpd；若仍无法解决，请执行 $0 off"
 
     if ! wait_http "http://127.0.0.1:$CGI_PORT/cgi-bin/mihomo-apply" 405 >/dev/null; then
         local code
         code=$(curl -s -o /dev/null -w '%{http_code}' -m 5 \
                "http://127.0.0.1:$CGI_PORT/cgi-bin/mihomo-apply" 2>/dev/null)
-        die "写盘口没执行 CGI（HTTP ${code:-无响应}）—— 看 logread -e uhttpd；修不好就 $0 off"
+        die "写盘接口未执行 CGI（HTTP ${code:-无响应}）—— 请查看 logread -e uhttpd；若仍无法解决，请执行 $0 off"
     fi
     say "✔ 写盘口：127.0.0.1:$CGI_PORT"
 
@@ -464,18 +464,18 @@ do_install() {
         cat /tmp/mihomo-kwrt-nginx.test.$$ >&2
         rm -f /tmp/mihomo-kwrt-nginx.test.$$
         restore_nginx_loc
-        die "nginx 配置没通过（已还原）—— 看上面的报错；修不好就 $0 off"
+        die "nginx 配置校验未通过（已还原）—— 详见上方错误；若仍无法解决，请执行 $0 off"
     fi
     rm -f /tmp/mihomo-kwrt-nginx.test.$$
     /etc/init.d/nginx reload >/dev/null 2>&1 || die "nginx reload 失败（看 logread -e nginx）"
 
     if ! wait_http "http://127.0.0.1/ui/" 200 >/dev/null; then
         restore_nginx_loc
-        die "80 端口没通（/ui/ 不是 200，已还原 nginx 配置）—— 先 /etc/init.d/mihomo restart 再重跑；修不好就 $0 off"
+        die "80 端口不通（/ui/ 未返回 200，已还原 nginx 配置）—— 先 /etc/init.d/mihomo restart 再重跑；修不好就 $0 off"
     fi
     if ! wait_http "http://127.0.0.1/cgi-bin/mihomo-apply" 405 >/dev/null; then
         restore_nginx_loc
-        die "80 端口的写盘口没通（GET 不是 405，已还原 nginx 配置）—— 看 logread -e nginx；修不好就 $0 off"
+        die "80 端口的写盘接口不通（GET 未返回 405，已还原 nginx 配置）—— 请查看 logread -e nginx；若仍无法解决，请执行 $0 off"
     fi
 
     # 备份留给 off 还原
@@ -490,7 +490,7 @@ do_install() {
 }
 
 do_off() {
-    [ "$(id -u)" = 0 ] || die "要用 root 跑"
+    [ "$(id -u)" = 0 ] || die "需要 root 权限"
     [ -f "$STATE" ] || die "本脚本尚未安装过（缺少 $STATE）"
 
     if [ -f "$NGX_LOC" ]; then
@@ -518,7 +518,7 @@ do_off() {
 
     rm -f "$ADDR_CACHE"
     : > "$OFF_MARK"
-    say "✔ 已关掉：nginx 口子摘了，uhttpd 回原样"
+    say "✔ 已关闭：已移除 nginx 配置，uhttpd 已还原"
 }
 
 do_uninstall() {

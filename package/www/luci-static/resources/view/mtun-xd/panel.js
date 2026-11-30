@@ -44,23 +44,23 @@ return view.extend({
 			var noUi = !readErr && !panel.ui;      // 真没写 external-ui 才算「未启用」
 			var isLoop = C.loopbackOnly(panel.host);
 			var hint = E('div', { style: 'display:none; padding:28px 32px; line-height:1.9;' }, readErr ? [
-				E('h3', { style: 'margin:0 0 6px;' }, '读不到套件信息'),
+				E('h3', { style: 'margin:0 0 6px;' }, '无法读取套件信息'),
 				E('div', {}, ['执行 ', E('code', {}, '/usr/sbin/mtun-xd panelinfo'), ' 失败（超时 / 权限 / 内核正忙）—— 稍后刷新本页。']),
-				E('div', { style: 'color:var(--mh-muted);' }, '连不上就 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 看状态。')
+				E('div', { style: 'color:var(--mh-muted);' }, '无法连接时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。')
 			] : noUi ? [
 				E('h3', { style: 'margin:0 0 6px;' }, '面板未启用'),
 				E('div', {}, ['config.yaml 里加一行 ', E('code', {}, 'external-ui: ui'), '，再重启内核。'])
 			] : viaHttp ? [
-				E('h3', { style: 'margin:0 0 6px;' }, '面板没应答'),
-				E('div', {}, ['内核没跑，或面板目录缺失 —— 先跑 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 看一眼。']),
-				E('div', { style: 'color:var(--mh-muted);' }, '目录没了就 ', E('code', {}, '/usr/sbin/mtun-xd ui'), ' 补装。')
+				E('h3', { style: 'margin:0 0 6px;' }, '面板无响应'),
+				E('div', {}, ['内核未运行，或面板目录缺失 —— 请先执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。']),
+				E('div', { style: 'color:var(--mh-muted);' }, '目录缺失时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd ui'), ' 重新安装。')
 			] : isLoop ? [
 				E('h3', { style: 'margin:0 0 6px;' }, '内核只监听本机回环'),
 			E('div', {}, ['面板挂在 ', E('code', {}, '127.0.0.1'), '，浏览器从路由器管理地址访问不到。']),
-			E('div', { style: 'color:var(--mh-muted);' }, ['把口子挂到 80 上即可：', E('code', {}, '/usr/sbin/mtun-xd expose on'), '（或把监听改成 0.0.0.0 后重启内核）。'])
+			E('div', { style: 'color:var(--mh-muted);' }, ['将其挂载到 80 端口：', E('code', {}, '/usr/sbin/mtun-xd expose on'), '（或把监听改成 0.0.0.0 后重启内核）。'])
 			] : [
-				E('h3', { style: 'margin:0 0 6px;' }, '连不上面板'),
-				E('div', {}, ['浏览器够不着 ', E('code', {}, showAddr), '（端口没放行，或不在内网）。'])
+				E('h3', { style: 'margin:0 0 6px;' }, '无法连接面板'),
+				E('div', {}, ['浏览器无法访问 ', E('code', {}, showAddr), '（端口未放行，或不在内网）。'])
 			]);
 
 			// 注意：跨域 iframe 连不上也会触发 load → 只能主动探活。同源那条读得到状态码：

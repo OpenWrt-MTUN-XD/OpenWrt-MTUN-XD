@@ -166,7 +166,7 @@ stop_haproxy() {
 }
 
 rollback() {
-    stop_haproxy || { printf '✘ 自有 HAProxy 停不下来，保留状态，不继续回滚\n' >&2; return 1; }
+    stop_haproxy || { printf '✘ 自有 HAProxy 无法停止，保留状态，不继续回滚\n' >&2; return 1; }
     restore_uhttpd || true
     /etc/init.d/uhttpd restart >/dev/null 2>&1 || true
     # 回滚也必须确认 80 真的有人听；验证失败则保留快照，不能把退路删掉。
@@ -177,7 +177,7 @@ rollback() {
         sleep 1
     done
     if ! netstat -lnt 2>/dev/null | grep -q ':80 '; then
-        printf '✘ 回滚后 80 没恢复；保留 %s，修好后再处理\n' "$UHTTPD_BAK" >&2
+        printf '✘ 回滚后 80 端口未恢复；保留 %s，修复后再处理\n' "$UHTTPD_BAK" >&2
         return 1
     fi
     rm -f "$CFG" "$INIT" "$PID" "$STATE" "$UHTTPD_BAK"
@@ -336,7 +336,7 @@ install_all() {
     fi
 
     # 先腾 80 再动 uhttpd：失败就停手，不能留下「新配置 + 旧实例」的半截状态。
-    stop_haproxy || die '旧 HAProxy 实例停不下来（保留状态，不覆盖）'
+    stop_haproxy || die '旧 HAProxy 实例无法停止（保留状态，不覆盖）'
     write_cfg "$tgt" || { rollback; die 'HAProxy 配置生成或校验失败'; }
     move_uhttpd || { rollback; die '修改 uhttpd 监听失败'; }
     /etc/init.d/uhttpd restart >/dev/null 2>&1 || { rollback; die 'uhttpd 重启失败'; }
@@ -379,7 +379,7 @@ off() {
         printf 'off\n'
         return 0
     fi
-    stop_haproxy || { printf '✘ 自有 HAProxy 停不下来，保持原样\n' >&2; return 1; }
+    stop_haproxy || { printf '✘ 自有 HAProxy 无法停止，保持原样\n' >&2; return 1; }
     restore_uhttpd || failed=1
     /etc/init.d/uhttpd restart >/dev/null 2>&1 || failed=1
 
@@ -396,7 +396,7 @@ off() {
         if uhttpd_has_8080; then
             [ -x "$INIT" ] && "$INIT" enable >/dev/null 2>&1 || true
             [ -x "$INIT" ] && "$INIT" start >/dev/null 2>&1 || true
-            printf '✘ 80 端口没恢复 —— 已把 MTUN-XD HAProxy 拉回；快照保留在 %s，修好后再跑一次 off\n' "$UHTTPD_BAK" >&2
+            printf '✘ 80 端口未恢复 —— 已把 MTUN-XD HAProxy 拉回；快照保留在 %s，修复后请重新执行 off\n' "$UHTTPD_BAK" >&2
             return 1
         fi
         restore_uhttpd >/dev/null 2>&1 || true
@@ -407,7 +407,7 @@ off() {
             i=$((i + 1)); sleep 1
         done
         if ! netstat -lnt 2>/dev/null | grep -q ':80 '; then
-            printf '✘ 80 端口没恢复，uhttpd 也回不到安装前；快照保留在 %s，先修 uhttpd 再 off\n' "$UHTTPD_BAK" >&2
+            printf '✘ 80 端口未恢复，uhttpd 也回不到安装前；快照保留在 %s，请先修复 uhttpd 后执行 off\n' "$UHTTPD_BAK" >&2
             return 1
         fi
     fi

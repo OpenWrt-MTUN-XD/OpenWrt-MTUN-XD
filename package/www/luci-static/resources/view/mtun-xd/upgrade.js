@@ -415,7 +415,7 @@ return view.extend({
 			});
 		}).catch(function () {
 			Object.keys(els).forEach(function (k) {
-				els[k].textContent = '读取失败（看日志：tail -50 ' + C.LOG + '）';
+				els[k].textContent = '读取失败（详见日志：tail -50 ' + C.LOG + '）';
 				setP(k, 'error', '异常');
 			});
 		});
@@ -440,7 +440,7 @@ return view.extend({
 			// 注意：rpcd 有可能先超时（它要等管道 EOF 才算命令结束），但后台任务其实已经在跑了
 			return new Promise(function (r) { setTimeout(r, 1500); }).then(function () {
 				var why = function () {
-					return '✘ 启动失败' + errText(e) + '（看日志：tail -50 ' + C.LOG + '）';
+					return '✘ 启动失败' + errText(e) + '（详见日志：tail -50 ' + C.LOG + '）';
 				};
 				return fs.read(C.LOG).then(function (txt) {
 					if (txt && txt.length) {
@@ -451,14 +451,14 @@ return view.extend({
 					out._raw = why();
 					renderOut(out, out._raw);
 					self._setPill(card.kind, 'error', '异常');
-					statusEls[card.kind].textContent = '读取失败（看日志）';
+					statusEls[card.kind].textContent = '读取失败（详见日志）';
 					setBusy(btns, false);
 					if (self._coreRefresh) self._coreRefresh();
 				}, function () {
 					out._raw = why();
 					renderOut(out, out._raw);
 					self._setPill(card.kind, 'error', '异常');
-					statusEls[card.kind].textContent = '读取失败（看日志）';
+					statusEls[card.kind].textContent = '读取失败（详见日志）';
 					setBusy(btns, false);
 					if (self._coreRefresh) self._coreRefresh();
 				});

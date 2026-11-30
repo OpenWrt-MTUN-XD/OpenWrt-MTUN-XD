@@ -1842,7 +1842,7 @@
         rotateNow();
         return;
       }
-      if (dbg) toast('换密码：已点 ' + hits + ' / 3 下（再快点连点）', 'ok');
+      if (dbg) toast('换密码：已点击 ' + hits + ' / 3 次（请加快连点）', 'ok');
       timer = root.setTimeout(function () { hits = 0; }, 1500);
     });
   }
@@ -1898,23 +1898,23 @@
     }
 
     var old = MHSecret.read();
-    if (!old) { say('手里没有当前密码（这台没登录过面板、也没过过门）', 'err'); return; }
+    if (!old) { say('本地没有当前密码（本机未登录过面板，也未通过验证）', 'err'); return; }
     if (!root.MHApply || typeof root.MHApply.rotate !== 'function') {
-      say('MHApply 没就绪（apply.js 没加载？）', 'err');
+      say('MHApply 未就绪（apply.js 未加载）', 'err');
       return;
     }
 
-    say('开始：拿手里的旧密码去认证写盘口…', 'ok');
+    say('开始：使用本地保存的旧密码认证写盘接口…', 'ok');
     root.MHApply.rotate(old).then(function (text) {
       var m = /^rotated[ \t]+(\S+)/m.exec(text || '');
-      if (!m) { say('写盘口回了看不懂的东西：' + String(text).slice(0, 60), 'err'); return; }
+      if (!m) { say('写盘接口返回无法解析的内容：' + String(text).slice(0, 60), 'err'); return; }
       var fresh = m[1];
       // ⚠️ 换回来的是工具密码（不是面板密码），所以只更新本机记着的那把工具密码（好让这台继续
       //    过门），面板密码和生成器那格一律不动；别人手里那把旧的当场作废，要发新的去 `sh -s p` 看。
       try { root.localStorage.setItem('mihomo-gen-tool', fresh); } catch (e) { /* 存不下就算了 */ }
-      say('成了 —— 密码已换成新的一把（旧的那把作废了，mihomo 面板不受影响）', 'ok');
+      say('密码已更新（旧密码立即失效，mihomo 面板不受影响）', 'ok');
     }, function (e) {
-      say('没成：' + ((e && e.message) || e), 'err');
+      say('失败：' + ((e && e.message) || e), 'err');
     });
   }
 
@@ -2202,7 +2202,7 @@
         var v6Range = badRange[0].indexOf(':') !== -1;
         toast(v6Range
           ? ('IPv6 段暂不支持（' + badRange[0] + '）：请改用 CIDR，例如 fd00::/64')
-          : ('IP 段起止反了或地址不合法（' + badRange[0] + '），请写成 192.168.1.10-192.168.1.20'), 'err');
+          : ('IP 段起止颠倒或地址不合法（' + badRange[0] + '），请写成 192.168.1.10-192.168.1.20'), 'err');
         return;
       }
       var withPort = targets.filter(function (t) { return MH.hasHostPort(t); });
@@ -2234,7 +2234,7 @@
       }
       var added = addRules($('rule-target').value);
       $('rule-target').value = '';
-      if (!added) toast('这 ' + targets.length + ' 条已经在列表里了');
+      if (!added) toast('这 ' + targets.length + ' 条已存在于列表中');
     }
     on($('rule-add'), 'click', addRule);
     // 常用 → AI：勾上就加一条 GeoSite 规则，出口取当前选中的（1 个节点 / 负载均衡 / 直连）

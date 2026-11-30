@@ -260,7 +260,7 @@ tool_hash(){
     elif command -v openssl >/dev/null 2>&1; then
         printf '%s' "$1" | openssl dgst -sha256 | sed 's|.*[ =]||'
     else
-        echo "⚠️ 这台既没有 sha256sum 也没有 openssl —— 工具密码装不上" >&2
+        echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 工具密码无法写入" >&2
         return 1
     fi
 }
@@ -294,7 +294,7 @@ gen_tool_password(){
             tp=$(head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 12)
         done
         ( umask 077; printf '%s\n' "$tp" > "$TOOLFILE" ) || {
-            echo "⚠️ 配置工具：工具密码存不下来（$TOOLFILE）—— 跳过，登录门会不认它"
+            echo "⚠️ 配置工具：工具密码无法写入（$TOOLFILE）—— 跳过，登录校验将不识别该密码"
             return 0
         }
     fi
@@ -317,14 +317,14 @@ gen_tool_password(){
 
     # 只替换 TOOL_HASH 那一行，别的字节一个不碰
     if ! sed -i "s|^\( *var TOOL_HASH = '\)[0-9a-f]*\(';\)|\1$h\2|" "$base/gate.js"; then
-        echo "⚠️ 配置工具：工具密码注不进 gate.js（页面里那行改了？）"
+        echo "⚠️ 配置工具：工具密码无法写入 gate.js（页面中对应标记缺失）"
         return 0
     fi
 }
 
 show_tool_password(){
     if [ ! -s "$TOOLFILE" ]; then
-        echo "✘ 配置工具：还没装（没有 $TOOLFILE）"
+        echo "✘ 配置工具：尚未安装（缺少 $TOOLFILE）"
         return 1
     fi
     # 套件调用时一律闭嘴（密码由它自己在最后统一打）—— 这条对 `p` 动作同样生效
@@ -395,7 +395,7 @@ self_upgrade_suite(){
         ) >/dev/null 2>&1 &
     else
         rm -f "$tmp"
-        echo "⚠️ 控制台：安装脚本没下来（网络？）"
+        echo "⚠️ 控制台：安装脚本下载失败（网络异常）"
     fi
     return 0
 }
@@ -448,7 +448,7 @@ install_gen(){
         fi
         if [ ! -s "$src" ]; then
             rm -f "$src"
-            echo "✘ 下回来是空的"
+            echo "✘ 下载内容为空"
             return 1
         fi
     fi
@@ -511,14 +511,14 @@ install_gen(){
     # ⚠️ 第一次 rename 的退出码必须看：失败（目录被占 / immutable）时 $G 还在，紧跟着的
     #    `mv $GNEW $G` 会变成把新目录塞进旧目录里并返回 0 —— 屏幕上打着「已就位」，线上还是旧的。
     if [ -d "$G" ] && ! mv "$G" "$GOLD"; then
-        echo "✘ 旧目录挪不走（$G 被占用？）"
+        echo "✘ 旧目录无法移走（$G 被占用）"
         rm -rf "$GNEW"
         return 1
     fi
     if mv "$GNEW" "$G"; then
         rm -rf "$GOLD"
     else
-        echo "✘ 换上去失败，把旧的那份挪回来"
+        echo "✘ 替换失败，已恢复原目录"
         [ -d "$GOLD" ] && mv "$GOLD" "$G"
         rm -rf "$GNEW"
         return 1
@@ -606,7 +606,7 @@ uninstall_gen(){
     acquire_lock || { echo "⚠️ 另一个套件操作正在进行，稍后再试"; return 1; }
     # ⚠️ **故意不删 $TOOLFILE**（工具密码）—— 装回来时应该还是发出去的那一把，
     #    悄悄换掉的话，你发给人家的密码全作废了。真想换：rm -f "$TOOLFILE"。
-    echo "→ 工具密码留在 $TOOLFILE（想换一把就删掉它再装）"
+    echo "→ 工具密码留在 $TOOLFILE（如需更换，请删除后重新安装）"
 
     # 面板 config.js 里挂的那一段先摘掉（标记行到文件末尾就是它）
     unmount_button
@@ -642,7 +642,7 @@ uninstall_gen(){
     # 取信脚本 + 它那行 cron
     uninstall_pull
 
-    echo "✔ 撤干净了"
+    echo "✔ 已清理完成"
 }
 
 menu(){
@@ -656,7 +656,7 @@ menu(){
         echo "[1] 安装生成器"
         echo "[2] 卸载生成器"
         echo "[3] 看工具密码"
-        echo "[0] 优雅的退出"
+        echo "[0] 退出"
         echo "──────────────"
         printf "选择: "
 
@@ -666,7 +666,7 @@ menu(){
         if ! { read -r c < /dev/tty; } 2>/dev/null; then
             # ⚠️ 这里不打印下载地址（不想让客户看到托管域名），只给一句「带动作再跑一次」。
             echo
-            echo "读不到终端 —— 带动作再跑一次：i 安装 / u 卸载 / p 看工具密码"
+            echo "无法读取终端 —— 请附带动作重新执行：i 安装 / u 卸载 / p 看工具密码"
             return 1
         fi
 

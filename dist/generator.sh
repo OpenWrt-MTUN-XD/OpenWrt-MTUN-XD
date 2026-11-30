@@ -78,7 +78,7 @@ acquire_lock() {
     old=$(cat "$SUITE_LOCK/pid" 2>/dev/null)
     if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
         # ⚠️ 锁的持有者是**调用我们的上层**（老版套件调 tool 时不会带 MTUN_XD_LOCKED，
-        #    它自己已经拿着锁）⇒ 那条链子本来就是串行的，别再抢一次把自己判死。
+        #    它自己已经持有锁）⇒ 该链本就串行，不要重复抢占而导致自身被判失败。
         p=$$
         while [ "$p" != 1 ] && [ -n "$p" ]; do
             p=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)
@@ -106,7 +106,7 @@ MOUNT_TAG='mihomo-generator-button'
 #
 # config.js 是面板官方留的「构建完还能改」的部署期配置 —— nuxt.config.ts 里它以 tagPosition 'head'
 # + defer/async 全 false 阻塞加载，而且在 globIgnores 里、不进 SW 预缓存，所以改了立刻生效。
-# 幂等：已经有了就不重复加；面板一升级 config.js 会被换回原样，再跑一次本脚本就补回来了。
+# 幂等：已存在则不重复添加；面板升级后 config.js 会恢复原样，重新执行本脚本即补齐。
 unmount_button(){
     local js="$D/config.js"
     [ -f "$js" ] || return 0
@@ -169,12 +169,12 @@ mount_button(){
     bump_cfg_ver
 }
 
-# ⚠️ 面板的 PWA service worker（`$D/sw.js`）必须收掉 —— 它会把 /ui/config/ 也兜底成面板自己的
-# 页面，表现就是打开生成器白屏。它是 `registerRoute(new NavigationRoute(createHandlerBoundToURL("./")))`
+# ⚠️ 面板的 PWA service worker（`$D/sw.js`）必须移除 —— 它会把 /ui/config/ 也兜底成面板自己的
+# 页面，表现就是打开生成器页面空白。它是 `registerRoute(new NavigationRoute(createHandlerBoundToURL("./")))`
 # 注册的：作用域 `/ui/`、没有 denylist，会先递给你面板的 HTML，而面板资源全是相对路径、在
 # /ui/config/ 下解析成 404。只有 https 会犯（service worker 要安全上下文）。
 # 处理：换成什么都不拦的空 SW（请求照走网络，只是没有离线缓存），新 SW 自己 skipWaiting。
-# ⚠️ 只在确实带着那句 NavigationRoute 时才动它；面板升级覆盖回来后再跑一次本脚本就补上。
+# ⚠️ 只在确实带着那句 NavigationRoute 时才动它；面板升级覆盖回来后再执行一次本脚本就补上。
 tame_sw(){
     local f="$D/sw.js"
     [ -f "$f" ] || return 0
@@ -186,7 +186,7 @@ tame_sw(){
 '// 由 deploy/generator.sh 换成的空 SW。' \
 '// 面板自带那个 sw.js 里有一句 NavigationRoute(createHandlerBoundToURL("./"))，' \
 '// 作用域 /ui/ 且没有 denylist，会把 /ui/config/（配置生成器）也兜底成面板自己的' \
-'// 页面 —— 面板页里的资源是相对路径，在 /ui/config/ 下全 404，表现就是打开生成器白屏。' \
+'// 页面 —— 面板页里的资源是相对路径，在 /ui/config/ 下全 404，表现为打开生成器时页面空白。' \
 '// 这里什么都不拦，所有请求照走网络。' \
 'self.addEventListener("install", function (e) { e.waitUntil(self.skipWaiting()); });' \
 'self.addEventListener("activate", function (e) {' \
@@ -213,13 +213,13 @@ tame_sw(){
 
 # ── 「信箱」取信脚本 + cron（每分钟一次）─────────────────────────
 #
-# 有些机器只映射了 9090、够不着 uhttpd 那个写盘口，生成器就把配置投进 mihomo 自己的 /storage
-# 信箱，这台机器每分钟取一次、写成 config.yaml 再重载 —— 不用给每台机器多开一个端口。延迟最多
+# 部分机器仅映射 9090、无法访问 uhttpd 的写盘接口，生成器则将配置写入 mihomo 自身的 /storage
+# 信箱，该机器每分钟取一次、写成 config.yaml 再重载 —— 不用给每台机器多开一个端口。延迟最多
 # 1 分钟（cron 的最小粒度）。
 PULLER=/usr/bin/mihomo-gen-pull
 CRON_TAG='mihomo-gen-pull'
 
-# ⚠️ 信箱那条整个撤了（生成器不再往 mihomo 的 /storage 投配置，也不再有每分钟取信的 cron）：
+# ⚠️ 信箱机制已整体移除（生成器不再向 mihomo 的 /storage 写入配置，也不再有每分钟取信的 cron）：
 #     它最多慢一分钟，而且落没落盘页面上看不出来。现在只留两条直接写盘的路（见 app/apply.js 的
 #     findCgi）⇒ 这个函数反过来：把老机器上残留的取信脚本 + cron 行清掉（幂等，装机时跑）。
 uninstall_pull(){
@@ -250,7 +250,7 @@ drop_link(){
 
 # ── 登录门的「工具密码」（每台装的时候现生成一把）──────────────────────
 #
-# 机主会把工具发给别人用、但不给面板密码，所以每台机器的工具密码必须各自一把（装的时候现生成）。
+# 机主会将工具交付他人使用、但不提供面板密码，因此每台机器的工具密码必须各自独立（安装时现生成）。
 #   · 明文 → $TOOLFILE（/etc/mihomo-toolpass，在 /ui/ 外面）
 #   · SHA-256 → 注进 $G/gate.js 的 TOOL_HASH 那一行（哈希公开无所谓：12 位随机反推不出来）
 # ⚠️ 已经装过就不重新生成 —— 重装一次就把发出去的密码作废掉。想换一把：rm -f "$TOOLFILE" 再重装。
@@ -260,7 +260,7 @@ tool_hash(){
     elif command -v openssl >/dev/null 2>&1; then
         printf '%s' "$1" | openssl dgst -sha256 | sed 's|.*[ =]||'
     else
-        echo "⚠️ 这台既没有 sha256sum 也没有 openssl —— 工具密码装不上" >&2
+        echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 工具密码无法写入" >&2
         return 1
     fi
 }
@@ -294,7 +294,7 @@ gen_tool_password(){
             tp=$(head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 12)
         done
         ( umask 077; printf '%s\n' "$tp" > "$TOOLFILE" ) || {
-            echo "⚠️ 配置工具：工具密码存不下来（$TOOLFILE）—— 跳过，登录门会不认它"
+            echo "⚠️ 配置工具：工具密码无法写入（$TOOLFILE）—— 跳过，登录校验将不识别该密码"
             return 0
         }
     fi
@@ -317,14 +317,14 @@ gen_tool_password(){
 
     # 只替换 TOOL_HASH 那一行，别的字节一个不碰
     if ! sed -i "s|^\( *var TOOL_HASH = '\)[0-9a-f]*\(';\)|\1$h\2|" "$base/gate.js"; then
-        echo "⚠️ 配置工具：工具密码注不进 gate.js（页面里那行改了？）"
+        echo "⚠️ 配置工具：工具密码无法写入 gate.js（页面中对应标记缺失）"
         return 0
     fi
 }
 
 show_tool_password(){
     if [ ! -s "$TOOLFILE" ]; then
-        echo "✘ 配置工具：还没装（没有 $TOOLFILE）"
+        echo "✘ 配置工具：尚未安装（缺少 $TOOLFILE）"
         return 1
     fi
     # 套件调用时一律闭嘴（密码由它自己在最后统一打）—— 这条对 `p` 动作同样生效
@@ -382,7 +382,7 @@ self_upgrade_suite(){
         return 0
     fi
     # 老套件没有 console 子命令：自己拉 install.sh 走 pkg 模式。
-    # ⚠️ 放后台、隔两秒再跑：调我们的那个老套件进程还在读 /usr/sbin/mtun-xd，而 install.sh
+    # ⚠️ 放后台、隔两秒再执行：调用本脚本的旧套件进程仍在读取 /usr/sbin/mtun-xd，而 install.sh
     #    会原地覆盖它 —— 前台跑等于一边读一边被换（老版本没自我拷贝那套）。
     tmp=$(mktemp /tmp/mihomo-install.XXXXXX 2>/dev/null) || return 0
     if curl -fsSL --retry 2 --connect-timeout 15 -m 60 --user-agent "Mozilla/5.0" \
@@ -395,7 +395,7 @@ self_upgrade_suite(){
         ) >/dev/null 2>&1 &
     else
         rm -f "$tmp"
-        echo "⚠️ 控制台：安装脚本没下来（网络？）"
+        echo "⚠️ 控制台：安装脚本下载失败（网络异常）"
     fi
     return 0
 }
@@ -448,7 +448,7 @@ install_gen(){
         fi
         if [ ! -s "$src" ]; then
             rm -f "$src"
-            echo "✘ 下回来是空的"
+            echo "✘ 下载内容为空"
             return 1
         fi
     fi
@@ -484,11 +484,11 @@ install_gen(){
     chmod 755 "$W/config/mihomo-sub"
 
     # ── 先铺到暂存目录，机器相关的补丁也打在这儿，最后一步才换名 ──────────────
-    # 不原地铺（rm -rf $G 再铺的话中间那段目录是半新半旧的，撞上就 404/白屏，断电还留残目录）：
+    # 不原地覆盖（先 rm -rf $G 再铺会使中途目录新旧混杂，访问即 404/页面空白，断电还会残留目录）：
     # 铺到 $GNEW（跟 $G 同盘）→ 打完补丁 → 两次 rename 换上来，空窗只剩两次 rename 之间。
     mkdir -p "$D"
     # ⚠️ 上次换到一半被打断（断电 / 被杀）：$G 不在、$GOLD 是唯一一份完整的 ——
-    #    先挪回去，别让下面那行 rm -rf 把最后的副本删了。
+    #    先移回，避免下面那行 rm -rf 删除最后的副本。
     if [ ! -f "$G/index.html" ] && [ -d "$GOLD" ]; then
         [ -d "$G" ] && rm -rf "$G"
         mv "$GOLD" "$G" 2>/dev/null
@@ -511,14 +511,14 @@ install_gen(){
     # ⚠️ 第一次 rename 的退出码必须看：失败（目录被占 / immutable）时 $G 还在，紧跟着的
     #    `mv $GNEW $G` 会变成把新目录塞进旧目录里并返回 0 —— 屏幕上打着「已就位」，线上还是旧的。
     if [ -d "$G" ] && ! mv "$G" "$GOLD"; then
-        echo "✘ 旧目录挪不走（$G 被占用？）"
+        echo "✘ 旧目录无法移走（$G 被占用）"
         rm -rf "$GNEW"
         return 1
     fi
     if mv "$GNEW" "$G"; then
         rm -rf "$GOLD"
     else
-        echo "✘ 换上去失败，把旧的那份挪回来"
+        echo "✘ 替换失败，已恢复原目录"
         [ -d "$GOLD" ] && mv "$GOLD" "$G"
         rm -rf "$GNEW"
         return 1
@@ -559,16 +559,16 @@ install_gen(){
     # 面板左下角那个绿点：挂着 —— 用户要拿它管「不带公网、只映射了 9090」那类机器：那种机器进不了
     # uhttpd 上那排 LuCI 入口，绿点是进生成器的唯一门；LuCI 那条照旧，两条并存。
     # ⚠️ 幂等：当前这一版的也挂着了就什么都不动（整段比对，见 mount_button）；面板一升级 config.js
-    #    会被换回原样，重新跑一次本脚本就补回来了。
+    #    会被恢复原样，重新执行本脚本即补齐。
     mount_button
 
     # ⚠️ 清那行内网地址提示（mount_lan_hint）**不在**这儿 —— 它在换名之前就做在暂存
     #    目录上了（见上面那段）。
 
-    # 面板那个会兜底 /ui/config/ 的 service worker 得收掉，否则 https 下打开生成器白屏
+    # 面板那个会兜底 /ui/config/ 的 service worker 得移除，否则 https 下打开生成器页面空白
     tame_sw
 
-    # 信箱那条撤了（见文件头）—— 这里反过来清掉老机器上残留的取信脚本 + cron 行
+    # 信箱机制已移除（见文件头）—— 此处反向清理旧机器上残留的取信脚本与 cron 行
     uninstall_pull
 
     # ⚠️ 生成器是**整个目录**换新的，套件写进去的 theme.js（面板跟随路由器主题用）
@@ -606,7 +606,7 @@ uninstall_gen(){
     acquire_lock || { echo "⚠️ 另一个套件操作正在进行，稍后再试"; return 1; }
     # ⚠️ **故意不删 $TOOLFILE**（工具密码）—— 装回来时应该还是发出去的那一把，
     #    悄悄换掉的话，你发给人家的密码全作废了。真想换：rm -f "$TOOLFILE"。
-    echo "→ 工具密码留在 $TOOLFILE（想换一把就删掉它再装）"
+    echo "→ 工具密码留在 $TOOLFILE（如需更换，请删除后重新安装）"
 
     # 面板 config.js 里挂的那一段先摘掉（标记行到文件末尾就是它）
     unmount_button
@@ -619,15 +619,15 @@ uninstall_gen(){
 
     [ -d "$G" ] && rm -rf "$G"
 
-    # 换包用的暂存目录（正常装完就清了；装到一半被打断会留下，顺便收掉）
+    # 换包用的暂存目录（正常装完就清了；装到一半被打断会留下，顺便移除）
     rm -rf "$GNEW" "$GOLD"
 
     # 老布局可能把 btn.js 单独摆在这儿
     [ -f "$D/btn.js" ] && rm -f "$D/btn.js"
 
-    # 我们换掉过面板的 sw.js（见 tame_sw）—— 撤掉，别留个来历不明的文件。还原不了原版（它跟面板
+    # 本套件替换过面板的 sw.js（见 tame_sw）—— 需移除，不要留下来源不明的文件。无法还原原版（它与面板
     # 一起走），删掉之后浏览器取 sw.js 会 404、注册被注销，面板退回「没有 service worker」，照样能用。
-    # ⚠️ 只删我们自己写的那份（看文件头的标记）：在没装过生成器 / 面板 sw.js 本来就不带
+    # ⚠️ 只删除本套件写入的那份（依据文件头标记）：未安装生成器 / 面板 sw.js 原本不含
     #    NavigationRoute 的机器上跑 `u`，不能把面板原版一起删了。
     if [ -f "$D/sw.js" ] && grep -q '由 deploy/generator.sh 换成的空 SW' "$D/sw.js" 2>/dev/null; then
         rm -f "$D/sw.js"
@@ -642,7 +642,7 @@ uninstall_gen(){
     # 取信脚本 + 它那行 cron
     uninstall_pull
 
-    echo "✔ 撤干净了"
+    echo "✔ 已清理完成"
 }
 
 menu(){
@@ -656,7 +656,7 @@ menu(){
         echo "[1] 安装生成器"
         echo "[2] 卸载生成器"
         echo "[3] 看工具密码"
-        echo "[0] 优雅的退出"
+        echo "[0] 退出"
         echo "──────────────"
         printf "选择: "
 
@@ -664,9 +664,9 @@ menu(){
         # 直接挂在 read 上的 2>/dev/null 压不掉它，得套一层 { }。
         c=
         if ! { read -r c < /dev/tty; } 2>/dev/null; then
-            # ⚠️ 这里不打印下载地址（不想让客户看到托管域名），只给一句「带动作再跑一次」。
+            # ⚠️ 此处不打印下载地址（避免客户看到托管域名），仅提示「请附带动作重新执行」。
             echo
-            echo "读不到终端 —— 带动作再跑一次：i 安装 / u 卸载 / p 看工具密码"
+            echo "无法读取终端 —— 请附带动作重新执行：i 安装 / u 卸载 / p 看工具密码"
             return 1
         fi
 

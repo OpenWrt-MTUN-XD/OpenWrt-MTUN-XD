@@ -858,7 +858,7 @@ upgrade_ui() {
         else
             seed_panel_cfg
             ensure_panel_tool
-            say "✔ 面板：已是${ver#v}"
+            say "✔ 面板：已是 ${ver#v}"
             return 0
         fi
     fi
@@ -867,7 +867,7 @@ upgrade_ui() {
     if [ "$restore" = 1 ]; then
         say "→ 面板：恢复官方原版"
     else
-        say "→ 面板：拉取${ver#v}"
+        say "→ 面板：拉取 ${ver#v}"
     fi
     need_kb "$TMP" 10000 "面板" && need_kb "$BASE" 20000 "面板" || return 1
     path="MetaCubeX/metacubexd/releases/download/$ver/compressed-dist.tgz"
@@ -904,15 +904,18 @@ upgrade_ui() {
     if [ -z "$got" ]; then
         say "✘ 面板：下载到的版本读不到，放弃"; return 1
     fi
-    if [ "${got#v}" != "${ver#v}" ]; then
-        say "⚠️ 面板：上游 ${ver#v} 实际打包 ${got}；SHA-256 已校验，按 ${got} 安装"
-    fi
-    # ⚠️ tag 写错会一直错：包内容和现有面板同版本时不要再换一遍
+    # ⚠️ tag 写错会一直错：包内容和现有面板同版本时不要再换一遍。
+    #    这条是唯一提示：上游标记 / 包内实为 / 已校验压进一行，不再单独告警。
     if [ "$restore" != 1 ] && [ -n "$pv" ] && [ "${got#v}" = "${pv#v}" ]; then
-        say "⚠️ 面板：包内容仍是 ${got}，与现有面板同版本，跳过替换"
+        say "✔ 面板：已装 ${got#v}（上游标记 ${ver#v}，SHA-256 已校验；内容相同，未替换）"
         seed_panel_cfg
         ensure_panel_tool
         return 0
+    fi
+
+    # 真去替换时，标签与包内版本不一致才值得单独告警
+    if [ "${got#v}" != "${ver#v}" ]; then
+        say "⚠️ 面板：上游标记 ${ver#v}、包内实为 ${got#v}（SHA-256 已校验），按 ${got#v} 安装"
     fi
 
     # ── 先把「整份新面板」在暂存目录里组出来，最后一步才换名 ────────────────────

@@ -961,16 +961,6 @@
     return out;
   }
 
-  function withoutKey(obj, key) {
-    var out = {};
-    for (var k in obj) {
-      if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
-      if (k === key) continue;
-      out[k] = obj[k];
-    }
-    return out;
-  }
-
   function pad3(n) {
     var s = String(n);
     while (s.length < 3) s = '0' + s;

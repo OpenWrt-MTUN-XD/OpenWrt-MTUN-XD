@@ -48,16 +48,6 @@ current_has_http80() {
     return 1
 }
 
-has_http80() {
-    local v
-    for v in $(uhttpd_listens); do
-        case "$v" in
-            80|*:80) return 0 ;;
-        esac
-    done
-    return 1
-}
-
 # 按原始 listen_http 生成 bind，不因为走了 HAProxy 就擅自监听所有网卡。
 listen_binds() {
     local v addr seen='' out=''

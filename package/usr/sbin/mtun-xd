@@ -1591,9 +1591,6 @@ expose_cur() {
     uhttpd_cur
 }
 
-# 挂齐了没（齐了就一个字都不动 —— 免得每次 setup 都多重启一遍 uhttpd）
-expose_ready() { [ -n "$(expose_cur)" ]; }
-
 # 给 LuCI 那页看的：on / off
 # ⚠️ 不能只看"配置里挂着"（expose_cur）—— 内核在答、但 80 上 uhttpd 其实没起来时，
 #    那也叫挂着。用户要的是"现在能不能从 80 打开面板"。

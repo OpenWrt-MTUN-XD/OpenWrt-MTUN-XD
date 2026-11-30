@@ -474,20 +474,6 @@ if (!PUBLISH) {
   }
 }
 
-function updateSums(dir, names) {
-  const p = join(dir, 'SHA256SUMS');
-  const nameOf = (ln) => ln.trim().split(/\s+/).slice(1).join(' ').replace(/^\*/, '');
-  let lines = existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(Boolean) : [];
-  for (const n of names) {
-    const h = createHash('sha256').update(readFileSync(join(dir, n))).digest('hex');
-    lines = lines.filter((ln) => nameOf(ln) !== n);
-    lines.push(h + '  ' + n);
-  }
-  // 字节序排序：localeCompare 在不同机器/locale 下顺序可能不同，会让 SHA256SUMS 产生无意义 diff
-  lines.sort((a, b) => { const x = nameOf(a), y = nameOf(b); return x < y ? -1 : x > y ? 1 : 0; });
-  writeFileSync(p, lines.join('\n') + '\n');
-}
-
 console.log(`\n打包完成 → ${OUT}`);
 console.log(`  里头就一个目录 config/（平铺）—— 整个丢进 /etc/mihomo/ui/`);
 console.log(`  config/index.html     入口（页面本身是公开的，见文件头）`);

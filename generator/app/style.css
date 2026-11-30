@@ -122,12 +122,6 @@ body {
 }
 .step-btn:hover { border-color: var(--accent); }
 .step-btn[aria-current="true"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
-.step-no {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700;
-  background: var(--bg); color: var(--muted);
-}
-.step-btn[aria-current="true"] .step-no { background: var(--accent); color: #fff; }
 .step-badge {
   display: none; padding: 0; border-radius: 0; line-height: 1;
   color: var(--accent); font-size: 13px; font-weight: 700;
@@ -215,11 +209,6 @@ body {
 
 /* ── 表单 ───────────────────────────────────────────── */
 .field { display: flex; flex-direction: column; }
-/* 当前方案用不上的选项：**留着位置**（藏了那一格就空了，跟上面那排对不齐），
-   整块调淡 + 勾选框禁用，一眼看出"有这一项、只是现在用不上"。 */
-.field.is-off { opacity: .5; }
-.field.is-off .check,
-.field.is-off .check input { cursor: not-allowed; }
 .field-label {
   display: block; font-size: 12.5px; font-weight: 600; color: var(--text);
   margin: 10px 0 4px;
@@ -341,10 +330,8 @@ input[type="number"].field-input { max-width: 120px; }
 }
 .btn-primary:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
 .btn-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: center; margin: 0 0 12px; }
-.hint-center { text-align: center; margin: 0 0 12px; }
 /* 空的「配置大小」行不占高度：否则它自带的 12px 下边距会把按钮下面撑大 */
 .hint:empty { display: none; }
-.btn-row .spacer { flex: 1; }
 
 /* ── 节点列表 ───────────────────────────────────────── */
 /* 名字短、卡片宽 —— 排成一串、中间用「·」隔开（最省地方），**最多三排**，再多框内滚。
@@ -557,7 +544,6 @@ input[type="number"].field-input { max-width: 120px; }
 .preview .d { color: var(--preview-dash); }
 .preview .p { color: var(--preview-punct); }
 .preview .z { color: var(--preview-null); font-style: italic; }
-.preview .dash { color: var(--preview-comment); }
 
 .error-box {
   margin-top: 10px; border: 1px solid var(--danger); border-radius: 8px;
@@ -734,7 +720,6 @@ body.headerless #status-version { display: none; }
 /* 预览框往上靠：跟「下载配置文件」那排按钮贴近一点 */
 .step[data-step="2"] .card-head { margin-bottom: 2px; }
 .step[data-step="2"] .card-head h2 { margin-bottom: 0; }
-.step[data-step="2"] .preview-actions { margin-bottom: 10px; }
 .step[data-step="2"] .preview-wrap { margin-top: 2px; }
 /* 预览卡片里那行状态文案统一搬到底部状态栏，不再占一行 */
 
@@ -761,9 +746,6 @@ body.headerless #status-version { display: none; }
 .preview-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 .preview-wrap::-webkit-scrollbar-track { background: transparent; }
 
-
-/* 节点来源标题与「上传文件 / 粘贴链接」标签同字号 */
-.card h2.node-source-title { font-size: 13px; font-weight: 600; }
 
 /* 选择文件按钮收小一点 */
 #file-btn { padding: 4px 9px; font-size: 12px; }

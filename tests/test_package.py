@@ -345,7 +345,7 @@ def main():
     check("coreLog('状态：" not in upg, '状态快照不写进日志（胶囊的职责）')
     check("coreLog('OK" not in upg and "coreLog('FAIL" not in upg,
           '页面日志不用 ASCII OK/FAIL（统一 ✔/✘）')
-    check("'读不出版本：'" not in upg and "'读不出版本：' +" not in upg,
+    check("'版本无法读取' +" not in upg and "'版本无法读取：'" not in upg,
           '读版本失败用固定中文文案，不贴 rpcd 英文原文')
 
     # 风险提示只放「运行日志」标题右侧，不冒充日志条目；正则只认基础码点

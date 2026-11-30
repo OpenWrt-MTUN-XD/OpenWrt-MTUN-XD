@@ -79,9 +79,9 @@ function errText(e) {
 // 三种情况分开，内核不再只看「未运行」两个字（N-12 的根因就在这）。
 function parseSt(raw) {
 	raw = String(raw || '');
-	var miss = /未安装|没装|未装/.test(raw);
-	var nover = !miss && /读不出|无法读取/.test(raw);
-	var ver = raw.replace(/（运行中）|（未运行）|（配置工具未安装）|（配置工具没装）/g, '').trim();
+	var miss = /未安装/.test(raw);
+	var nover = !miss && /无法读取/.test(raw);
+	var ver = raw.replace(/（运行中）|（未运行）|（配置工具未安装）/g, '').trim();
 	var alive = /（运行中）/.test(raw) ? true : (/（未运行）/.test(raw) ? false : null);
 	return { miss: miss, nover: nover, ver: ver, alive: alive };
 }

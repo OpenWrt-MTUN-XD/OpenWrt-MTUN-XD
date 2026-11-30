@@ -200,7 +200,7 @@ describe('监听地址：不自动识别', () => {
     }
   });
 
-  test('页面里写了 window.__MHLAN 也不认了（那个机制撤了）', () => {
+  test('页面里写了 window.__MHLAN 也不识别（该机制已移除）', () => {
     const had = '__MHLAN' in globalThis;
     const old = globalThis.__MHLAN;
     globalThis.__MHLAN = '192.168.100.1';

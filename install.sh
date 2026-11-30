@@ -5,7 +5,7 @@
 #     -o /tmp/mtun-xd-install.sh && sh /tmp/mtun-xd-install.sh
 #
 # 这个脚本只干一件事：把**套件包**装上。剩下的（拉核心、拉面板、铺默认配置、起服务、
-# 装配置工具）由包的 postinst 自己跑 —— 所以**装的时候这台机器要能上网**。
+# 装配置工具）由包的 postinst 自行执行 —— 因此**安装期间本机需可访问网络**。
 #
 # ⚠️ 这个脚本是用 `curl | sh` 跑的：**正文在 stdin 上**，所以里面不能去读 stdin
 #    （会把自己后面的内容吃进去）。同理别加交互式确认。
@@ -169,7 +169,7 @@ fi
 
 ui_step "安装 mtun-xd"
 
-# ── 本机装的是哪一版（没装就是空）────────────────────────────────────────
+# ── 本机安装的版本（未安装时为空）────────────────────────────────────────
 installed_ver() {
     if [ "$PM" = apk ]; then
         apk list -I "$PKG" 2>/dev/null | sed -n "s/^$PKG-\([^ ]*\) .*/\1/p" | head -1
@@ -183,7 +183,7 @@ installed_ver() {
 ver_base() { printf '%s' "$1" | sed 's/^v//; s/-r[0-9][0-9]*$//'; }
 
 # 装完要验的几样：命令行、LuCI 菜单、LuCI 的三个 view + 它们的公共件 ——
-# 缺了 menu 项那页 404，缺 view / common.js 那几页白屏或 404。
+# 缺 menu 项时该页 404；缺 view / common.js 时相应页面空白或 404。
 # ⚠️ 定义在这儿（不是装完才用）：判断"要不要装"的时候就得先看它们在不在。
 NEED="/usr/sbin/mtun-xd /etc/init.d/mihomo /usr/share/luci/menu.d/$PKG.json /usr/share/rpcd/acl.d/$PKG.json
       /www/luci-static/resources/mtun-xd/common.js
@@ -208,7 +208,7 @@ missing() {
 }
 
 # 包该带起来的三样：核心 / 面板 / 配置工具。
-# ⚠️ 只比包版本号是不够的：「包在、但这三样没装上（postinst 的 setup 没跑成、或者被人
+# ⚠️ 只比较包版本号并不充分：「包在、但这三项未安装（postinst 的 setup 未执行，或文件被
 #    删过）」的机器，一行装必须能救回来 —— 只看版本会直接打个 ✔ 已是最新 就退出。
 READY="/etc/mihomo/mihomo /etc/mihomo/ui/index.html /etc/mihomo/ui/config/index.html"
 notready() {
@@ -217,7 +217,7 @@ notready() {
 }
 
 # 内核真在跑没有（装完必须能满足正常运行）。
-# ⚠️ 只看"文件在不在"不够：配置坏 / 缺 TUN / 端口被占，包都在、内核却起不来。
+# ⚠️ 只看「文件是否存在」不够：配置损坏 / 缺 TUN / 端口被占用，包都在、内核仍无法启动。
 core_running() {
     [ -x /usr/sbin/mtun-xd ] || return 1
     # 用 `corestate`（只输出 on/off，跟显示文案解耦）。
@@ -250,8 +250,8 @@ else
     FILE="${PKG}_${latest}_all.ipk"
 fi
 
-# 装过、版本一样、包文件也齐 → 不再下包重装。想强制重装：先 remove 再跑。
-# ⚠️ 但核心/面板/配置工具那三样缺了的得救回来：不重装包，让套件自己的 setup 去补齐
+# 已安装、版本相同、包文件完整 → 不再下载重装。需要强制重装：先 remove 再执行。
+# ⚠️ 但核心/面板/配置工具那三项缺了的得救回来：不重装包，让套件自己的 setup 去补齐
 #    （它那套拉取 + 多镜像回退都在）。
 # ⚠️ pkg 模式不许走这条 —— 那个模式是"把包文件换掉"，版本一样也得重装（文件可能被别的
 #    包删过 / postinst 没跑全）。
@@ -455,7 +455,7 @@ if [ "$ONLY_PKG" = 1 ]; then
         say "⚠️ 套件：已装${gotver:-$latest}（仅替换套件包：核心与面板未改动，配置工具未对齐）"
         kitrc=1
     fi
-    # 新机器上直接跑 pkg 模式：包装上了，但那三样一个都没有 —— 必须说清楚，
+    # 新机器上直接跑 pkg 模式：包装上了，但那三项一个都没有 —— 必须说清楚，
     # 不然用户看到 ✔ 会以为整套能用了。
     nrd=$(notready)
     [ -z "$nrd" ] || say "⚠️ 核心 / 面板 / 配置工具尚未安装 —— 如需安装，请再执行一次 install.sh（不带 pkg）"
@@ -473,7 +473,7 @@ if [ "$PM" = apk ]; then
     if [ -n "$bad" ]; then
         say "    ⚠️ $bad 缺失 —— 强制重新安装"
         # ⚠️ --no-scripts ⇒ postinst 不会跑，别留那个标记（留了也没人看）；
-        #    setup 由下面那段 notready 检查补跑。
+        #    setup 由下面那段 notready 检查补执行。
         pm apk add --allow-untrusted --no-scripts --force-reinstall "$TMP/$FILE" \
             >"$TMP/pm.log" 2>&1 || true
         bad=$(missing)
@@ -485,7 +485,7 @@ else
     MARK_OWNED=1
     pm opkg install "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || { mark_clear; tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（见上面 pm.log）"; }
     mark_clear
-    # ⚠️ opkg 对同一个版本会直接说 "…is up to date" 然后什么都不干 —— 上一次要是没装全
+    # ⚠️ opkg 对同一版本会直接提示 "…is up to date" 并跳过 —— 上一次若未安装完整
     #    （或者文件被别的包删过），它永远不会补回来，而且连 postinst 都不会跑。所以自己验一遍：
     bad=$(missing)
     if [ -n "$bad" ]; then
@@ -506,8 +506,8 @@ chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo /etc/init.d/mtun-xd-selfcheck 2>/d
 /etc/init.d/mtun-xd-selfcheck enable >/dev/null 2>&1 || true
 ui_ok "已安装 luci-app-mtun-xd $(installed_ver)"
 
-# ⚠️ 装完再看一眼那三样：postinst 里的 setup 要是因为网络没拉成（它只警告不失败），
-#    这里补跑一次 —— 免得留下一台"包在、三样全缺"的机器。
+# ⚠️ 装完再核对那三项：postinst 里的 setup 若因网络未完成（仅告警、不失败），
+#    此处补执行一次 —— 避免留下「包在、三项全缺」的机器。
 # 菜单缓存清掉（旧版页面文件名），当前会话下一次导航就按新菜单走
 rm -rf /tmp/luci-indexcache /tmp/luci-indexcache.* 2>/dev/null
 rm -rf /tmp/luci-modulecache 2>/dev/null
@@ -522,9 +522,9 @@ nrd=$(notready)
 [ "$setuprc" = 0 ] || die "套件：部署失败（见上面几行）"
 
 # ── 最后一道：装完必须真的在跑 ──
-# 文件齐、版本对都不算数 —— 配置坏 / 缺 TUN / 端口被占，内核照样起不来。
+# 文件完整、版本一致均不足为据 —— 配置损坏 / 缺 TUN / 端口被占用，内核依然无法启动。
 # ⚠️ 开机 5 分钟内启动内核会先等 40 秒（见 /etc/init.d/mihomo 的开机延迟）——
-#    这里必须跟着等，否则刚开机装完会立刻判「没在跑」。
+#    这里必须跟着等，否则刚开机装完会立刻判「未运行」。
 if ! core_running; then
     say "→ 套件：内核尚未启动（开机延迟 40 秒），等待中…"
     _wait=0

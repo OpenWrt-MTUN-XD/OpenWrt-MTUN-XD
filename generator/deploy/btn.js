@@ -166,7 +166,7 @@
   }
 
   // ⚠️ 只有写盘口够得着的地方才显示绿点：绿点点开就是生成器，而生成器唯一的出口是「载入配置文件」，
-  //    写盘口够不着时那个按钮根本不显示，绿点就成了「点了也没用的门」。典型是直接从 9090 进面板
+  //    无法访问写盘接口时该按钮不显示，绿点便成为「点击无效的入口」。典型是从 9090 直接进入面板
   //    那种机器（面板由内核发，uhttpd 那个口没露出去）。
   //    判据跟 apply.js 的 findCgi 同一套：① 本页 origin 的 /cgi-bin/mihomo-apply 回 405；
   //    ② 兜底同主机的协议默认口（http → 80，https 不试 443）。
@@ -227,7 +227,7 @@
       if (ok) { done(true); return; }
       if (location.protocol === 'https:') { done(false); return; }
       // ② 同主机的默认口（http → 80）：给「面板直开 9090、写盘 CGI 在 uhttpd 80」那种兜底。
-      //    ⚠️ 同样只认 405（uhttpd 在、CGI 没装时回 404），跟 apply.js 那边同一套判据。
+      //    ⚠️ 同样仅认 405（uhttpd 在、CGI 未安装时返回 404），与 apply.js 使用同一套判据。
       probeWritePort((location.protocol || 'http:') + '//' + location.hostname + '/cgi-bin/mihomo-apply',
         function (ok2) { done(ok2); });
     });
@@ -247,7 +247,7 @@
       writePortOk(function () { var el = document.getElementById(ID); if (el) place(el); });
       return;
     }
-    // ⚠️ 写盘口够不着 → 一颗点都不亮
+    // ⚠️ 无法访问写盘接口 → 指示灯全部不亮
     if (_wp !== true) { a.style.display = 'none'; return; }
     var t = anchor();
 

@@ -46,7 +46,7 @@ sh -n generator/deploy/mihomo-apply
 可选的本地静态检查与工具脚本自查：
 
 ```sh
-sh tools/check-shell.sh            # 未装 ShellCheck 会跳过；--strict 视为失败
+sh tools/check-shell.sh            # 未安装 ShellCheck 时跳过；--strict 视为失败
 node tools/check-yaml-tokens.mjs   # 高亮器 17 项
 node tools/check-copy-integrity.mjs # 复制完整性 4 项
 ```
@@ -78,7 +78,7 @@ node tools/check-copy-integrity.mjs # 复制完整性 4 项
 >
 > - **本次没有主动更新配置工具包（kit）**：确认 `dist/` 没有意外改动；若有，先查明来源，
 >   不要盲目 `git checkout -- dist` 把它revert 掉。
-> - **本次要更新 kit**：不带 `KIT_NO_PUBLISH` 跑一次 `bun scripts/make-router-kit.mjs`（只写 OUT），
+> - **本次要更新 kit**：不带 `KIT_NO_PUBLISH` 执行一次 `bun scripts/make-router-kit.mjs`（只写 OUT），
 >   再跑 `python build.py kit <OUT>` 把 kit 复制进 `dist/` 并重算 `SHA256SUMS`，然后把 `dist/` 一起提交。
 >   **禁止手工 cp kit 进 `dist/`。**
 > - **版本号、`dist/` 里的 kit、`dist/` 其它文件必须在同一个提交里**；否则 push 后 CI 闸门会红，Release 直接中止（参考 `53ac117`）。
@@ -144,7 +144,7 @@ curl -fsSL https://mtun-xd.wxcircle.top/install.sh \
 sh /tmp/mtun-xd-install.sh pkg
 ```
 
-- [ ] 安装脚本正常下载，摘要校验成功（取不到摘要会拒绝安装，属预期行为）。
+- [ ] 安装脚本正常下载，摘要校验成功（无法获取摘要时拒绝安装，属预期行为）。
 - [ ] 软件包安装成功，无 APK / OPKG 数据库错误。
 - [ ] Mihomo 核心、MetaCubeXD 面板和配置工具按预期部署或保留。
 - [ ] 已有用户 `config.yaml` 未被默认配置覆盖。
@@ -177,7 +177,7 @@ mtun-xd expose status
 
 ### 4.1 控制面板
 
-- [ ] 页面正常打开，无白屏、脚本报错或持续加载。
+- [ ] 页面正常打开，无页面空白、脚本报错或持续加载。
 - [ ] 面板能完成认证，流量、内存、连接等数据正常显示。
 - [ ] 代理、规则、连接等交互区域能正常加载。
 - [ ] 刷新页面后仍能正常进入。

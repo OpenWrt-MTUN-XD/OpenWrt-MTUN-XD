@@ -58,7 +58,7 @@ if (noComments.length !== rawHtml.length) {
   console.log(`dist/index.html 剥掉 HTML 注释：${rawHtml.length - noComments.length} 字符`);
 }
 
-// ⚠️ 自检：HTML 里引用的本地 js/css 必须真的在 dist/ 里，否则构建绿、部署后白屏。
+// ⚠️ 自检：HTML 里引用的本地 js/css 必须真的在 dist/ 里，否则构建绿、部署后页面空白。
 const refs = [...noComments.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
 const broken = [];
 for (const ref of refs) {

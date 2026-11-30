@@ -177,8 +177,8 @@ def main():
     ui_src = open(os.path.join(ROOT, 'package/www/luci-static/resources/view/mtun-xd/upgrade.js'),
                   encoding='utf-8').read()
     check("raw.indexOf('未运行') === -1" not in ui_src, '内核不再用「未运行」单条判据（N-12 根因已删）')
-    check(ui_src.count('版本读不出') >= 2 and 'unknown:' in ui_src,
-          '「装了但版本读不出」有独立文案与橙色胶囊')
+    check(ui_src.count('版本无法读取') >= 2 and 'unknown:' in ui_src,
+          '「已安装但版本无法读取」有独立文案与橙色胶囊')
     check(ui_src.count('errText(') >= 3, '失败原因经过 errText() 带出（coreAct + 两个启动失败出口）')
     check('.mh-btn[disabled]' in ui_src and 'mh-core-btn' not in ui_src,
           '禁用态类名统一为 .mh-btn（升级按钮与启停按钮一致）')
@@ -508,13 +508,13 @@ def main():
     check('mtun-xd-selfcheck enable' in open(os.path.join(ROOT, 'control', 'postinst'), encoding='utf-8').read(),
           'postinst 会启用开机自检')
     # 没变化就不重启内核（SSH 走代理出站，重启必断线）
-    check('restart_needed()' in cli and 'START_STAMP' in cli, 'setup 没变化就不重启内核')
+    check('restart_needed()' in cli and 'START_STAMP' in cli, 'setup 未变化则不重启内核')
 
     # 「载入配置文件」要先用内核校验，失败恢复旧文件
     apply = open(os.path.join(ROOT, 'generator', 'deploy', 'mihomo-apply'), encoding='utf-8').read()
     check('"$TBIN" -t -d "$BASE" -f "$tmp"' in apply, '载入配置文件前会跑 mihomo -t')
     check('core_healthy()' in apply and 'core_restart && core_healthy' in apply,
-          '载入配置文件后确认内核真的回来了（起不来就回滚）')
+          '载入配置文件后确认内核已恢复（无法启动则回滚）')
     check('501 Not Implemented' in apply and 'command -v mihomo' in apply,
           '找不到校验器时拒绝写盘，而不是跳过校验')
     check('date +%s > /etc/mtun-xd.start.stamp' in apply,
@@ -577,7 +577,7 @@ def main():
 
     # ── 状态文案 ↔ 安装脚本判据必须一致 ──────────────────────────────────
     # install.sh 的 core_running() 是「跑 status | head -1 | grep 运行中」；
-    # 文案一改就静默失配（2026-11-17 客户案例：内核正常，安装却报「没在跑」）。
+    # 文案变更会导致静默失配（2026-11-17 客户案例：内核正常，安装却报告「未运行」）。
     sbin_src = open(os.path.join(ROOT, 'package/usr/sbin/mtun-xd'), encoding='utf-8').read()
     inst_src = open(os.path.join(ROOT, 'install.sh'), encoding='utf-8').read()
     check('（运行中）' in sbin_src, 'status 输出含「（运行中）」')

@@ -5,7 +5,7 @@
 /*
  * Mihomo 管理套件 —— 三个页面（控制面板 / 配置工具 / 维护中心）的公共件。
  * 注意：顶上标签用主题原生的 `#tabmenu`（menu.d 正好是「一个父节点挂三个 view 子节点」），
- * 别自绘、也别藏起来；另外 LuCI 的 require 只认类，必须 baseclass.extend（否则整页白屏）。
+ * 不要自绘、也不要隐藏；另外 LuCI 的 require 只认类，必须 baseclass.extend（否则整页空白）。
  */
 
 // 注意：脚本名 / 日志名要跟 /usr/sbin/mtun-xd 里的常量一致
@@ -68,7 +68,7 @@ return baseclass.extend({
 	// 现在只取这四个字段（用户 2026-11-17 采纳审查建议）。
 	readPanel: function () {
 		// failed 用来区分「panelinfo 没跑成」和「config.yaml 没写 external-ui」：
-		// 两者在界面上是两条完全不同的提示，混在一起会说「你没装」。
+		// 两者在界面上是两条完全不同的提示，混用会提示「未安装」。
 		var fallback = { host: '127.0.0.1', port: '9090', secret: '', ui: '', failed: true };
 		return fs.exec(SCRIPT, ['panelinfo']).then(function (res) {
 			var out = String((res && res.stdout) || '').trim();
@@ -156,7 +156,7 @@ return baseclass.extend({
 	},
 
 	// ── 主题：三页只跟路由器 ────────────────────────────────────────────────
-	// Argon 把当前明暗写在 <html data-argon-mode>；没装 Argon 才退回系统的 prefers-color-scheme。
+	// Argon 把当前明暗写在 <html data-argon-mode>；未使用 Argon 时退回系统的 prefers-color-scheme。
 	themeNow: function () {
 		var a = document.documentElement.getAttribute('data-argon-mode');
 		if (a === 'light' || a === 'dark') return a;
@@ -232,7 +232,7 @@ return baseclass.extend({
 		};
 		put();
 		frame.addEventListener('load', put);
-		// 一页只有一个 iframe —— 直接替换，别 push（重渲染时旧框已经扔了，
+		// 一页只有一个 iframe —— 直接替换，不要 push（重渲染时旧框已丢弃，
 		// 留着只会在每次切主题时对它做无用功）
 		this._mhFrames = [put];
 	}

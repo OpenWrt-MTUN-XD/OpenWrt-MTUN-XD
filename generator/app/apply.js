@@ -5,9 +5,9 @@
  * mihomo 重载（见 deploy/mihomo-apply）；mihomo 的 API 不能写文件。
  *
  * 注意：只有两条直接写盘的路 —— ① 本页自己的 origin（隧道 / DNAT 都把那个口映射到 uhttpd 80）；
- * ② 同一主机的协议默认口，只对 http 页面。够不着就直接报错并说清下一步，「信箱」已删。
+ * ② 同一主机的协议默认端口，仅适用于 http 页面。无法访问时直接报错并给出下一步；「信箱」机制已移除。
  * 注意：只写文件、不做热载到内存（PUT /configs 只改内存、重启回滚）；按钮只在拿到 secret 且探到
- * 写盘口通时才显示，只认 secret.js 选出来的那一把，不做多密码轮询。
+ * 写盘接口可用时才显示；仅使用 secret.js 选定的凭据，不进行多密码轮询。
  */
 (function (root) {
   'use strict';
@@ -21,7 +21,7 @@
   }
 
   /**
-   * 取 mihomo 的 secret，取不到返回空串 —— 调用方据此决定不显示按钮。
+   * 取 mihomo 的 secret，无法获取返回空串 —— 调用方据此决定不显示按钮。
    * 实现在 secret.js 里（<head> 先加载），这里只转发，保证只有一份实现。
    */
   function readSecret() {
@@ -55,7 +55,7 @@
 
   /**
    * 找出写盘 CGI 在哪个端口。不能写死端口（各台 uhttpd 露出来的口不一样），探不到就返回
-   * null，调用方据此报错。注意：串行探、别并发 —— 两个口都通时会白写两次。
+   * null，调用方据此报错。注意：串行探测、不要并发 —— 两个接口都通时会重复写入两次。
    */
   function findCgi(base) {
     var loc = root.location;
@@ -68,7 +68,7 @@
       // ② 同一主机的协议默认口，只对 http 页面有意义（页面在 9090、CGI 在 80）。https 页面
       //    不试这一档：等于去试 443，白等 2.5 秒；真在 443 上页面本身也就开在 443，① 已命中。
       if (loc.protocol === 'https:') return null;
-      // 这里也用严判 405：uhttpd 在、但 CGI 没装时它回 404/302，松判据会把按钮显示出来、点了必然失败。
+      // 此处同样严格判定 405：uhttpd 在、但 CGI 未安装时它返回 404/302，放宽判据会显示按钮、点击必然失败。
       return probeCgi(cgiUrl(base, 0)).then(function (ok2) {
         return ok2 ? cgiUrl(base, 0) : null;
       });
@@ -135,7 +135,7 @@
         // 成功就说成功：设备身份地址栏已经写着，不用在提示里重复。
         if (res.ok) {
           // CGI 回的是 `ok <字节数> (reload: api (地址) | restart | none)`，**none 是失败**：
-          // 文件写进去了但内核一个字节都没吃上，这时不能说「已载入配置文件」。
+          // 文件已写入，但内核未加载任何内容，此时不能报告「已载入配置文件」。
           var m = /reload:\s*([^\s)]+)/.exec(res.text || '');
           if (m && m[1] === 'none') {
             toast('配置已写入文件，但内核未加载 —— 需重启内核生效：/etc/init.d/mihomo restart', 'err');
@@ -181,7 +181,7 @@
    * 注意：浏览器手里没有当前 config.yaml（`GET /configs` 只吐 general），所以换密码只能让路由器
    * 上的 CGI 去改：`POST …/mihomo-apply?rotate=1` 只动 `secret:` 那一行。
    * 注意：认证用**旧的那把**（调用时机正是面板密码不对）；手里没有旧的那把就换不动 —— 这正是
-   * 别人乱输也换不掉的原因，别当缺陷删掉。够不着写盘口就直接失败，不走要等 cron 的信箱。
+   * 他人误输也无法改密的原因，勿作为缺陷删除。无法访问写盘接口时直接失败，不走需等待 cron 的信箱。
    */
   function rotate(oldSecret) {
     var d = derive();
@@ -255,7 +255,7 @@
     var btn = PAGE_DOC.getElementById('apply-btn');
     if (!btn) return;
     if (!url) {
-      // 够不着写盘口 ⇒ 根本不显示「载入配置文件」（信箱已撤，按了也没用），但必须说一句为什么。
+      // 无法访问写盘接口 ⇒ 不显示「载入配置文件」（信箱已移除，点击同样无效），但必须说明原因。
       var tip = PAGE_DOC.createElement('span');
       tip.style.cssText = 'font-size:13px; line-height:1.6; color:#8a93a0;';
       tip.textContent = '本机无法连接写盘接口 —— 从 LuCI 的「配置工具」页进（该页使用 80 端口），'
@@ -276,7 +276,7 @@
       // 没登录（面板里没有、也没过登录门）→ 不装「载入配置文件」，但要说明为什么：
       // 隐私模式禁 localStorage、或 secret.js 四路全空时会走到这里，静默消失太像坏了。
       if (root.console && root.console.log) {
-        root.console.log('[apply] 拿不到 secret —— 不显示「载入配置文件」（这是有意的）');
+        root.console.log('[apply] 无法获取 secret —— 不显示「载入配置文件」（有意为之）');
       }
       var b0 = PAGE_DOC.getElementById('apply-btn');
       if (b0) {
@@ -291,7 +291,7 @@
 
     var gate = root.MHGate;
     if (gate && typeof gate.canLoad === 'function' && !gate.canLoad()) {
-      // 只有面板密码（门上一把钥匙）→ 允许生成/下载，不给写盘
+      // 仅有面板密码（登录校验只通过一半）→ 允许生成/下载，不开放写盘
       var b = PAGE_DOC.getElementById('apply-btn');
       if (b) {
         var tip = PAGE_DOC.createElement('span');
@@ -306,7 +306,7 @@
     var d = derive();
     if (!d.base) return;
 
-    // 先探一下写盘口通不通再决定显不显示按钮：信箱撤了，够不着时按了也没用，那就别显示（附原因）。
+    // 先探测写盘接口是否可达，再决定是否显示按钮：信箱已移除，无法访问时点击无效，故不显示（并附原因）。
     var cfg = { secret: secret };
     findCgi(d.base).then(function (url) { install(cfg, url); });
   }
@@ -314,7 +314,7 @@
   // 给登录门用：它那个「输错就换」的紧急开关要通过这里走（端口探测那套只写一份）。
   root.MHApply = { rotate: rotate };
 
-  // 过完登录门再跑：门会把校验通过的 secret 写进 localStorage，否则独立打开时按钮永远不出现。
+  // 过完登录校验后执行：校验会把通过的 secret 写入 localStorage，否则单独打开时按钮不会出现。
   function start() {
     if (root.MHGate && typeof root.MHGate.run === 'function') root.MHGate.run(boot);
     else boot();

@@ -1206,7 +1206,7 @@
     var secret = MH.cleanSecret(state.secret) || MH.DEFAULT_SECRET;
     var port = intInRange(state.port, 'UI端口');
     // 监听地址清完是空的（用户删光了）就回落到出厂值 —— 绝不能让
-    // `external-controller: :9090` 这种写法落到配置里，mihomo 会起不来。
+    // `external-controller: :9090` 这种写法落到配置里，mihomo 会无法启动。
     var listen = MH.cleanListen(state.controllerListen) || MH.DEFAULT_LISTEN;
     var names = state.nodes.map(function (p) { return p.name; });
     // 动作必须当前有效：指向已被删掉的节点的条目会被丢掉（不回落成直连）
@@ -1817,7 +1817,7 @@
   }
 
   /**
-   * 紧急开关：连点右下角的版本号 3 次（或地址带 `?rotate=1`）→ 把工具密码换成一把新的
+   * 紧急开关：连续点击右下角版本号 3 次（或地址带 `?rotate=1`）→ 更换为新的工具密码
    * （就是分发给别人用的那把；面板密码不动）。
    *
    * ⚠️ 为什么要有它：登录门在两把钥匙都记着时是悄悄放行的（绿点那条），根本不弹框，门上那套
@@ -1892,7 +1892,7 @@
     var dbg = /[?&]rotdbg=1/.test(root.location.search || '');
     function say(msg, kind) {
       if (root.console && root.console.log) root.console.log('[rotate] ' + msg);
-      // ⚠️ 失败一定弹出来，成功才静默：静默是给「旁边有人看着」用的，而失败不吭声就成了
+      // ⚠️ 失败必须提示、成功保持静默：静默用于「他人在场」场景，而失败无提示则成为
       //    「点了半天没反应」的黑盒。
       if (dbg || kind === 'err') toast('换密码：' + msg, kind || 'err');
     }
@@ -1979,7 +1979,7 @@
         // 留过来会生成看不懂的配置（用户 2026-11-16 要求来回切换时清掉）。
         state.customRules = [];
         ruleActions = ['DIRECT'];
-        // 策略格（负载均衡 / 同组同IP出口）连同它的列一起收掉，别留在规则区
+        // 策略格（负载均衡 / 同组同 IP 出口）连同所在列一并移除，不要留在规则区
         var sf = $('strategy-field');
         if (sf) sf.hidden = true;
         var rg = $('rules-split');

@@ -171,7 +171,7 @@ core_alive() {
 
 # 内核重启后**真的**回来了吗：进程是我们的 + /version 回 200/401（进程被拉起 ≠ 能服务）。
 # ⚠️ 不写死 9090：只认配置里的 external-controller，9090 上可能是别家的 API。
-# 少了这一道，"载入配置文件"会把内核弄死也报成功 —— 文件已经是新的、备份还被删了。
+# 缺少这一道，「载入配置文件」会终止内核却仍报告成功 —— 文件已是新的、备份还被删除。
 core_healthy() {
     core_alive || return 1
     local c code i
@@ -248,7 +248,7 @@ if [ "$QUERY_STRING" = 'rotate=1' ]; then
     || fail '500 Internal Server Error' "write $CGI_TOOLFILE failed"
   printf '%s\n' "$h" > "$CGI_G/toolhash.txt" \
     || fail '500 Internal Server Error' "write $CGI_G/toolhash.txt failed"
-  # 兜底那份（拿不到上面那个文件时用）；改不动也不算错
+  # 兜底那份（无法获取上述文件时使用）；无法修改也不算错误
   sed -i "s|^\( *var TOOL_HASH = '\)[0-9a-f]*\(';\)|\1$h\2|" "$CGI_G/gate.js" 2>/dev/null
 
   printf 'Content-Type: text/plain; charset=utf-8\r\n'
@@ -262,7 +262,7 @@ fi
 
 # 先落临时文件，校验过了再动真配置 —— 半截请求不能把配置写坏。
 # ⚠️ 临时文件必须跟 $CONFIG 同一个目录：最后用 `mv` 原子换名；/tmp 跟 /etc 常常不是同一个
-#    文件系统，跨盘 mv 退化成复制+删除。写到一半断电 / ENOSPC 会留下半截配置，起不来。
+#    文件系统，跨盘 mv 退化为复制 + 删除。写入中途断电 / ENOSPC 会残留半份配置，导致无法启动。
 cdir=$(dirname "$CONFIG")
 tmp=$(mktemp "$cdir/.config.XXXXXX") || fail '500 Internal Server Error' 'mktemp failed'
 CFG_TMP="$tmp"
@@ -274,7 +274,7 @@ size=$(wc -c < "$tmp" | tr -d ' ')
 [ "$size" -gt 0 ] || { rm -f "$tmp"; fail '400 Bad Request' 'empty body'; }
 [ "$size" -le 10485760 ] || { rm -f "$tmp"; fail '413 Payload Too Large' '配置超过 10 MiB'; }
 
-# 粗校验：真配置一定有 mode: 这一行。宁可在这里挡住，也别让 mihomo 起不来。
+# 粗校验：有效配置一定包含 mode: 这一行。宁可在此拦截，也不要使 mihomo 无法启动。
 head -c 200 "$tmp" | grep -q 'mode:' || { rm -f "$tmp"; fail '400 Bad Request' 'not a mihomo config'; }
 
 # 用内核自己的解析器做完整校验。临时文件就在 $BASE 里，rule-provider / Geo 的相对
@@ -311,7 +311,7 @@ if [ -x "$TBIN" ]; then
     CFG_TEST=''
 fi
 
-# 同目录备份；替换后热载 / 重启失败就原样恢复，避免"文件换了、内核没吃上"。
+# 同目录备份；替换后热载 / 重启失败即原样恢复，避免「文件已更换、内核未加载」。
 # ⚠️ cp -p：保留 owner/权限。config.yaml 里有 secret 和节点凭据，不能因为备份变成权限更宽的文件。
 old_mode=''
 if [ -f "$CONFIG" ]; then
@@ -359,7 +359,7 @@ date +%s > /etc/mtun-xd.start.stamp 2>/dev/null || true
 # 内核要是因为换了监听地址被重启过（`+ restart` / `restart`），80 那条口子的转发目标还是
 # 老地址 ⇒ 面板会打不开。顺手让它现在就对准新地址，后台跑：`expose` 可能重启 uhttpd，
 # 前台跑会把这次回包掐断；内核刚重启，也得等它起来再探。
-# ⚠️ 用 `ensure`（不是 `on`）—— 人主动 `expose off` 过的认标记；套件没装就什么都不做。
+# ⚠️ 用 `ensure`（不是 `on`）—— 用户主动 `expose off` 过的认标记；套件未安装时不做任何操作。
 case "$reload" in
   *restart*)
     [ -x /usr/sbin/mtun-xd ] && \

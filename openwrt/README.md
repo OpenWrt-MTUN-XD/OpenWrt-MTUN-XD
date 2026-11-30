@@ -36,7 +36,7 @@
 | --- | --- |
 | 进镜像 | 套件本体：LuCI 菜单、三个页面、`/usr/sbin/mtun-xd`、init 脚本、i18n（几十 KB） |
 | 不进镜像 | Mihomo 核心、MetaCubeXD 面板、配置工具 —— 首次开机联网后由 `mtun-xd setup` 拉取，带 SHA-256 校验 |
-| 首次开机 | `mtun-xd-firstboot` 等服务就绪后跑一次 setup，成功后写 `/etc/mtun-xd-firstboot.done` |
+| 首次开机 | `mtun-xd-firstboot` 等服务就绪后执行一次 setup，成功后写 `/etc/mtun-xd-firstboot.done` |
 
 不把核心塞进镜像的原因：体积按架构不同（约 22 MB），且会随上游版本很快过期。
 

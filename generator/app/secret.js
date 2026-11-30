@@ -9,7 +9,7 @@
  *      门按它校验过，写盘就得用同一把；用户改密码后门下回校验 401，gate.js 会清掉这个键。
  *   3. 面板的 localStorage（endpointList / selectedEndpoint，MetaCubeXD 的 useLocalStorage）。
  *
- * 都取不到就返回空串，调用方据此不显示「载入配置文件」；任何一步出错都当「取不到」。
+ * 均无法获取时返回空串，调用方据此不显示「载入配置文件」；任何一步出错均按「无法获取」处理。
  */
 (function (root) {
   'use strict';

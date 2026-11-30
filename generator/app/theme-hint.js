@@ -28,7 +28,7 @@
     return '';
   }
 
-  /** 系统的明暗（拿不到 media query 就当浅色）。 */
+  /** 系统的明暗（无法获取 media query 时按浅色处理）。 */
   function system() {
     return root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches
       ? 'dark' : 'light';

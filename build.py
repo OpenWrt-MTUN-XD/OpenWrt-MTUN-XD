@@ -21,7 +21,7 @@ import urllib.request, urllib.error, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.join(HERE, 'package')
 CONTROL = os.path.join(HERE, 'control')
-# 桌面副本：给了 SUITE_DESKTOP 就用它，否则按当前用户的家目录推（别写死某一个人的路径）
+# 桌面副本：给了 SUITE_DESKTOP 就用它，否则按当前用户的家目录推断（不要写死单个用户的路径）
 DESKTOP = os.environ.get('SUITE_DESKTOP') or os.path.join(os.path.expanduser('~'), 'Desktop')
 
 # 项目名 = luci-app-mtun-xd（GitHub 上叫 MTUN-XD，中文「Mihomo 管理套件」）
@@ -120,7 +120,7 @@ def versioned_views(files):
                 _h.update(_f.read())
     tag = tag + '_' + _h.hexdigest()[:6]
     tmp = tempfile.mkdtemp(prefix='mhsuite-ver-')
-    # 这个临时目录打包全程都要用，进程结束时收掉（Windows 上 %TEMP% 攒得很快）。
+    # 这个临时目录打包全程都要用，进程结束时移除（Windows 上 %TEMP% 攒得很快）。
     atexit.register(shutil.rmtree, tmp, True)
 
     menu_rel = 'usr/share/luci/menu.d/luci-app-mtun-xd.json'
@@ -134,7 +134,7 @@ def versioned_views(files):
         src = src.replace(old, '"mtun-xd/%s_%s"' % (_name, tag))
     # 注意：对不上就直接失败 —— 静默不换名 = 缓存那条病原样回来，而且没人能发现
     if n != 3:
-        raise SystemExit('✘ menu.d 里三个 view 路径没对上（只换了 %d 个）' % n)
+        raise SystemExit('✘ menu.d 里三个 view 路径未匹配（仅替换 %d 个）' % n)
     mp = os.path.join(tmp, 'menu.json')
     io.open(mp, 'w', encoding='utf-8', newline='\n').write(src)
     files[menu_rel] = (mp, files[menu_rel][1])
@@ -396,7 +396,7 @@ def build_apk(files):
 
 def gh_token():
     """拿 GitHub 凭据：**先看环境变量**（CI 的 GITHUB_TOKEN / GH_TOKEN），
-    再回落到 GCM（本机）。**不落盘、不打印。** 拿不到返回空串。"""
+    再回落到 GCM（本机）。**不落盘、不打印。** 无法获取时返回空串。"""
     for k in ('GITHUB_TOKEN', 'GH_TOKEN'):
         v = os.environ.get(k, '').strip()
         if v:
@@ -414,7 +414,7 @@ def gh_token():
 
 
 def changelog_section(ver):
-    """从 CHANGELOG.md 里取 `## <ver>` 那一段（去掉标题行），取不到返回空串。"""
+    """从 CHANGELOG.md 提取 `## <ver>` 段落（去掉标题行），无法获取时返回空串。"""
     path = os.path.join(HERE, 'CHANGELOG.md')
     try:
         text = io.open(path, encoding='utf-8').read()
@@ -523,13 +523,13 @@ def publish_release(made):
             with urllib.request.urlopen(r, timeout=120) as f:
                 return f.status, json.loads(f.read().decode('utf-8') or '{}')
         except urllib.error.HTTPError as e:
-            # 错误页不一定是 JSON（502 那种 HTML）—— 解析失败就当空对象，别把整趟抛掉
+            # 错误页不一定是 JSON（502 那种 HTML）—— 解析失败即按空对象处理，不要中断整个流程
             try:
                 return e.code, json.loads(e.read().decode('utf-8') or '{}')
             except ValueError:
                 return e.code, {}
         except (urllib.error.URLError, OSError, ValueError):
-            # DNS / TLS / 连接被掐：返回 0 让调用方按「没发出去」处理，别把整趟抛掉
+            # DNS / TLS / 连接被重置：返回 0 交调用方按「未发出」处理，不要中断整个流程
             return 0, {}
 
     repo = 'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD'
@@ -563,7 +563,7 @@ def publish_release(made):
             print('  ⚠️ 附件没传上：%s（HTTP %s）' % (fn, st))
     if bad:
         # 半份 Release 不能当成功（下次重跑会补传——见 release.yml 的判定）
-        print('⚠️ Release 建好了，但有附件没传上 —— 再跑一次')
+        print('⚠️ Release 已创建，但有附件未上传 —— 请重新执行')
         return False
     print('GitHub Release → %s' % tag)
     return True
@@ -909,7 +909,7 @@ def publish_existing():
 
 def main():
     # 注意：Windows 控制台默认 GBK（cp936），本脚本满屏 ✔ / ⚠️ ⇒ 走到某条带表情的分支时
-    # Python 会抛 UnicodeEncodeError 判死整次构建；只放宽编码错误的处理，不改控制台编码。
+    # Python 会抛 UnicodeEncodeError 导致整次构建失败；仅放宽编码错误的处理，不改控制台编码。
     for _s in (sys.stdout, sys.stderr):
         try:
             _s.reconfigure(errors='replace')

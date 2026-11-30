@@ -20,7 +20,7 @@ die() { printf '✘ %s\n' "$1" >&2; exit 1; }
 
 uhttpd_listens() {
     local cur snap
-    # 当前配置还有 80 就以当前为准；已经挪到 8080 才回看安装前快照。
+    # 当前配置仍包含 80 时以当前为准；已改为 8080 时才回看安装前快照。
     cur=$(uci -q get uhttpd.main.listen_http 2>/dev/null | tr '\n' ' ')
     case " $cur " in
         *":80 "*|*" 80 "*) printf '%s\n' $cur; return ;;

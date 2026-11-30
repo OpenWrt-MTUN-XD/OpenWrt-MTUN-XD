@@ -243,7 +243,7 @@ describe('IP 段（a-b）展开成 CIDR', () => {
         const mask = Number(maskStr);
         const size = Math.pow(2, 32 - mask);
         const start = toInt(addr);
-        expect(start % size).toBe(0);            // 对齐：任何解析器都不会把它挪到别的段
+        expect(start % size).toBe(0);            // 对齐：任何解析器都不会将其移动到其它分段
         expect(start).toBe(expectStart);         // 连续覆盖，不漏
         expectStart = start + size;
       }
@@ -608,7 +608,7 @@ describe('vmess 备注 / 保留名', () => {
     expect(n[0].name).toBe('MyName');
   });
 
-  test('vmess 备注里带 @ 也不会把 base64 弄坏', () => {
+  test('vmess 备注里带 @ 也不会破坏 base64', () => {
     const n = MH.parseAnyInput(vmess('#name@example'));
     expect(n.length).toBe(1);
     expect(n[0].name).toBe('name@example');

@@ -84,7 +84,7 @@ function resetDir(dir) {
 // ── 一个极小的 ZIP 打包器 ──────────────────────────────────────
 // 为什么自己写：项目零依赖（工具链只有 bun），而 Windows 和 Cloudflare 的构建机上都不保证有
 // `zip` 命令。只用 Node 自带的 zlib，不引任何包。
-// 时间戳写死 → 产出是确定性的：内容没改，zip 字节就一模一样，不会在版本库里瞎抖。
+// 时间戳写死 → 产出是确定性的：内容没改，zip 字节就一模一样，不会在版本库里产生无意义差异。
 const DOS_TIME = 0;                                        // 00:00:00
 const DOS_DATE = ((2020 - 1980) << 9) | (1 << 5) | 1;      // 2020-01-01
 const CRC_TABLE = (() => {
@@ -327,7 +327,7 @@ writeFileSync(join(GEN, 'btn.js'), lf(readFileSync(join(DEPLOY, 'btn.js'), 'utf8
   chk(GEN);
 }
 for (const rel of ['config/index.html', 'config/secret.js', 'config/mihomo-apply', 'config/mihomo-sub', 'config/subscription.js', 'config/btn.js', 'config/ui.js']) {
-  if (!existsSync(join(OUT, rel))) throw new Error(`打包不完整，少了 ${rel} —— 重跑一次`);
+  if (!existsSync(join(OUT, rel))) throw new Error(`打包不完整，缺少 ${rel} —— 请重新执行`);
 }
 // ⚠️ **这两样是「没登录就 404」的命根子**，缺一个整道门就白做：
 //   · 入口必须是 index.html（mihomo 只认它当目录首页）
@@ -398,7 +398,7 @@ async function publishKit(files) {
       tok = m ? m[1].trim() : '';
     } catch { /* 没凭据就按下面的错抛 */ }
   }
-  if (!tok) throw new Error('拿不到 GitHub 凭据（环境变量 / git credential fill 都没有）');
+  if (!tok) throw new Error('无法获取 GitHub 凭据（环境变量 / git credential fill 均不可用）');
   const api = (p, init = {}) => fetch('https://api.github.com/repos/' + repo + p, {
     ...init,
     headers: {
@@ -418,7 +418,7 @@ async function publishKit(files) {
       }),
     });
   }
-  if (!rel.ok) throw new Error('release 拿不到 / 建不了：HTTP ' + rel.status);
+  if (!rel.ok) throw new Error('无法获取 / 无法创建 release：HTTP ' + rel.status);
   const id = (await rel.json()).id;
 
   for (const a of await (await api('/releases/' + id + '/assets?per_page=100')).json()) {

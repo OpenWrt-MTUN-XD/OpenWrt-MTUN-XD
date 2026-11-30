@@ -3,13 +3,13 @@
 #
 # 为什么需要：套件升级配置工具时会比对「CF 托管文件」和「genkit Release 摘要」。
 # 两边不同源（比如本地跑过 make-router-kit 却没提交 dist）就会报「校验失败」。
-# 发布前跑一次，或者排查客户报「拿不到/校验失败」时跑一次。
+# 发布前执行一次，或排查客户反馈「无法获取 / 校验失败」时执行一次。
 #
 # 用法：
 #   sh tools/check-kit-sync.sh            # 比对 dist/ 本地文件
 #   sh tools/check-kit-sync.sh --remote   # 比对线上 CDN 上的文件
 #
-# 退出码：0 一致；1 有差异或取不到。
+# 退出码：0 一致；1 有差异或无法获取。
 
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -17,7 +17,7 @@ CF=https://mtun-xd.wxcircle.top
 API=https://api.github.com/repos/OpenWrt-MTUN-XD/genkit/releases/tags/genkit
 MODE=${1:-local}
 
-# ⚠️ 直连 api.github.com：匿名配额只有 60 次/小时，撞上就取不到（拿不到只报错，不误判）。
+# ⚠️ 直连 api.github.com：匿名配额仅 60 次/小时，超出即无法获取（仅报错，不误判）。
 #    有 GITHUB_TOKEN / GH_TOKEN 就带上 —— CI runner 是共享 IP，不带很容易 403 把发版卡红。
 api_get() {
     if [ -n "${GITHUB_TOKEN:-}" ]; then
@@ -31,7 +31,7 @@ api_get() {
     fi
 }
 meta=$(api_get "$API")
-[ -n "$meta" ] || { echo "✘ 取不到 genkit Release 元数据（网络？）"; exit 1; }
+[ -n "$meta" ] || { echo "✘ 无法获取 genkit Release 元数据（网络异常）"; exit 1; }
 printf '%s' "$meta" | grep -q '"digest"' || { echo "✘ 元数据里没有 digest"; exit 1; }
 
 TMP=$(mktemp -d) || exit 1

@@ -39,7 +39,7 @@ return view.extend({
 			});
 
 			// 三种"打不开"要分开说清楚：config.yaml 里没写 external-ui（面板压根没被发出来，9090
-			// 上只有 API）、内核绑在回环上（活着但浏览器够不着）、其它（才可能是内核没在跑）。
+			// 仅 API）、内核绑定回环（存活但浏览器无法访问）、其它（才可能是内核未运行）。
 			var readErr = !!panel.failed;          // panelinfo 没跑成（超时 / 权限 / 正忙）
 			var noUi = !readErr && !panel.ui;      // 真没写 external-ui 才算「未启用」
 			var isLoop = C.loopbackOnly(panel.host);

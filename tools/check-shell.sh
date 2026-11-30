@@ -7,7 +7,7 @@
 #
 # 口径说明（重要）：
 #   · 这批脚本跑在 BusyBox ash 上，`local` 是能用的；ShellCheck 的 `-s sh` 会按
-#     严格 POSIX 报 SC3043。所以门禁用 `-S error`，warning 只打印、不判死。
+#     严格 POSIX 报 SC3043。因此门禁用 `-S error`，warning 仅打印、不判定失败。
 #   · 文件清单按行读（`while IFS= read -r`）—— 路径里带空格时 `for f in $FILES`
 #     会把一个路径切成两段，`[ -f ]` 全假 → 一个文件都不查还报「全过」。
 #
@@ -68,7 +68,7 @@ while IFS= read -r f; do
         continue
     fi
 
-    # warning 级：只打印，不判死（--strict 时判死）
+    # warning 级：仅打印，不判定失败（--strict 时判定失败）
     w=$(shellcheck -s sh -S warning -f gcc "$f" 2>/dev/null | grep -v 'error:' | head -5)
     if [ -n "$w" ]; then
         warn=$((warn + 1))

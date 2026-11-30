@@ -27,7 +27,7 @@
    * 证书固定指纹（`fingerprint`）的清洗 —— 必须是 SHA-256。
    *
    * 注意：mihomo 的 `ca.NewFingerprintVerifier`（v1.19.32 源码）去掉冒号后按 hex 解，长度不是
-   * 32 字节就直接报错、整份配置拒载 —— 截断的 `pinSHA256=deadbeef` 能让整台机器起不来。
+   * 32 字节就直接报错、整份配置拒载 —— 截断的 `pinSHA256=deadbeef` 能让整台机器无法启动。
    * 所以合法（64 位 hex，允许带冒号）就输出规范化的 hex，不合法就这一条不写（节点保留，只是
    * 不做证书固定）；别把它跟 `client-fingerprint`（uTLS 浏览器指纹）搞混。
    */

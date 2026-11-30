@@ -13,7 +13,7 @@
  *     git diff --stat tests/golden/fixtures.json
  *     bun test tests/unit
  *
- * 代码没改时跑它应当是空 diff（纯数字键的键序由 JS 决定，别去手工挪）。
+ * 代码未改时执行应产生空 diff（纯数字键的键序由 JS 决定，不要手工调整）。
  */
 
 import { writeFileSync } from 'node:fs';

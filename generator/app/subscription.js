@@ -5,7 +5,7 @@
  *   hop1 direct → 强制 WAN 直连，绕开 TUN / fake-ip
  *   hop2 tun    → 经本机 mihomo 的本地端口；没有端口时靠 TUN 接管
  *
- * 只有 hop1 拿不到内容（非 2xx / 网络失败 / 空正文）才自动走 hop2。
+ * 只有 hop1 无法获取内容（非 2xx / 网络失败 / 空正文）才自动走 hop2。
  * hop1 一旦 200，绝不再发第二次请求。
  * 不保存 URL、不定时刷新、不托管订阅。
  */
@@ -112,7 +112,7 @@
     if (reason === 'no-auth') return '还没从面板登录';
     if (reason === 'ssrf') return '不支持内网或本机地址';
     if (reason === 'no-space') return '路由器临时空间不足';
-    if (reason === 'direct-unavailable') return '直连不可用（DNS 解析或 WAN 接口取不到），只能经 mihomo';
+    if (reason === 'direct-unavailable') return '直连不可用（DNS 解析或 WAN 接口无法获取），只能经 mihomo';
     if (reason === 'html') return '订阅站返回网页而不是订阅内容：可能需要 IP 白名单、登录或浏览器验证，请向机场索取直连订阅地址';
     if (reason === 'forbidden') return '订阅站返回 403：CDN/WAF 拦截或 token 失效。需要浏览器验证的订阅，本工具拉不到，请向机场索取直连订阅地址';
     if (reason === 'no-curl') return '路由器没有 curl，请先安装 curl 和 ca-bundle';

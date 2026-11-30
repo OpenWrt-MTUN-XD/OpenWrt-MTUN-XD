@@ -866,7 +866,7 @@
    * 是密码的一部分。只动第一个 `#`。
    */
   function fixUnescapedHash(line) {
-    // ⚠️ vmess 是整段 base64 + 可选 `#备注`，这里补 %23 只会把它弄坏（parseVmess 自己会切）
+    // ⚠️ vmess 是整段 base64 + 可选 `#备注`，此处补 %23 只会破坏内容（parseVmess 自行处理分隔）
     if (/^vmess:\/\//i.test(line)) return line;
     var h = line.indexOf('#');
     if (h === -1) return line;

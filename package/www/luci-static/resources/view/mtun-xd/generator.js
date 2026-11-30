@@ -55,7 +55,7 @@ return view.extend({
 				// 它那颗月亮/太阳按钮还在，但只影响生成器内部，下次进这一页又按我们的来。
 				C.frameTheme(frame);
 
-				// 跟控制面板一个道理，三种"打不开"分开说：没开面板 / 绑回环 / 真没装
+				// 与控制面板同理，三种「无法打开」分别说明：未启用面板 / 绑定回环 / 确实未安装
 				var readErr = !!panel.failed;          // panelinfo 没跑成（超时 / 权限 / 正忙）
 				var noUi = !readErr && !panel.ui;      // 真没写 external-ui 才算「没启用」
 				var isLoop = C.loopbackOnly(panel.host);

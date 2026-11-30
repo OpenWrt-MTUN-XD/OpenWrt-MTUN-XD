@@ -38,7 +38,7 @@ describe('纯 JS SHA-256', () => {
     }
   });
 
-  test('每个长度都对得上 node:crypto（补位/跨块边界的坑全在这一轮里）', () => {
+  test('每个长度都与 node:crypto 一致（补位 / 跨块边界等易错点均在本轮覆盖）', () => {
     for (let len = 0; len <= 200; len++) {
       const s = 'x'.repeat(len);
       expect(hex(s)).toBe(createHash('sha256').update(s, 'utf8').digest('hex'));

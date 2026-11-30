@@ -5,7 +5,7 @@
 
 /*
  * MTUN-XD → 维护中心：面板 / 核心 / 插件三个升级放一页，各一个按钮、共用一个输出框，
- * 跑起来三个按钮一起禁用；布局跟另外两页一套，颜色全走 common.js 里的 --mh-*。
+ * 启动时三个按钮一并禁用；布局与另外两页一致，颜色全部取自 common.js 的 --mh-*。
  * 注意：「套件更新」= 套件包本体 + 配置工具捆绑升，活全在 /usr/sbin/mtun-xd；
  * 故意不同步等 —— 升级要好几十秒、rpcd 的 file exec 有超时，所以脚本自己后台写日志、
  * 页面每 1.5 秒来拉一次。
@@ -59,7 +59,7 @@ var CARDS = [
 // 判定顺序：先看行首符号（✔ 成功 / ⚠ 提醒），再判红（失败关键字最具体），
 // 然后灰 / 蓝 / 橙，最后才是泛绿的「运行中 / 完成」。顺序即优先级，改规则时一起改这段。
 var LINE_COLORS = [
-	// 行首符号优先：✔ 是「办成了」，哪怕内容是「已停止」也走绿
+	// 行首符号优先：✔ 表示「操作成功」，即使内容为「已停止」也按绿色显示
 	{ re: /^✔/, c: 'var(--mh-ok)' },
 	// ⚠️ 开头的提示行优先按「提醒」处理（橙），不因为句子里有「失败」就被染红
 	{ re: /^⚠/, c: 'var(--mh-warn)' },
@@ -75,13 +75,13 @@ function errText(e) {
 	s = s.replace(/\s+/g, ' ').trim();
 	return s ? '（' + s.slice(0, 160) + '）' : '';
 }
-// 解析 `mtun-xd status` 的一行值：没装 / 装了但版本读不出 / 正常（带运行态）。
+// 解析 `mtun-xd status` 的一行值：未安装 / 已安装但版本无法读取 / 正常（带运行态）。
 // 三种情况分开，内核不再只看「未运行」两个字（N-12 的根因就在这）。
 function parseSt(raw) {
 	raw = String(raw || '');
-	var miss = /没装|未装/.test(raw);
-	var nover = !miss && /读不出/.test(raw);
-	var ver = raw.replace(/（运行中）|（未运行）|（配置工具没装）/g, '').trim();
+	var miss = /未安装|没装|未装/.test(raw);
+	var nover = !miss && /读不出|无法读取/.test(raw);
+	var ver = raw.replace(/（运行中）|（未运行）|（配置工具未安装）|（配置工具没装）/g, '').trim();
 	var alive = /（运行中）/.test(raw) ? true : (/（未运行）/.test(raw) ? false : null);
 	return { miss: miss, nover: nover, ver: ver, alive: alive };
 }
@@ -166,7 +166,7 @@ return view.extend({
 			starting: { fg: 'var(--mh-busy)', bg: 'var(--mh-busy-bg)', dot: 'var(--mh-busy)', text: '启动中…' },
 			stopping: { fg: 'var(--mh-busy)', bg: 'var(--mh-busy-bg)', dot: 'var(--mh-busy)', text: '停止中…' },
 			updating: { fg: 'var(--mh-warn)', bg: 'var(--mh-warn-bg)', dot: 'var(--mh-warn)', text: '更新中…' },
-			unknown:  { fg: 'var(--mh-warn)', bg: 'var(--mh-warn-bg)', dot: 'var(--mh-warn)', text: '版本读不出' },
+			unknown:  { fg: 'var(--mh-warn)', bg: 'var(--mh-warn-bg)', dot: 'var(--mh-warn)', text: '版本无法读取' },
 			error:    { fg: 'var(--mh-err)',  bg: 'var(--mh-err-bg)',  dot: 'var(--mh-err)',  text: '异常' }
 		};
 		var makePill = function () {
@@ -242,7 +242,7 @@ return view.extend({
 			]);
 		});
 
-		self._upBtns = btns;   // ⚠️ 在这里记，不能等 start()：首次升级前 coreAct 拿不到 []
+		self._upBtns = btns;   // ⚠️ 必须在此处记录，不能等到 start()：首次升级前 coreAct 无法获取 []
 		this.refreshStatus(statusEls);
 
 		var inner = E('div', {
@@ -394,14 +394,14 @@ return view.extend({
 				var el = els[map[m[1]]];
 				if (!el) return;
 				// 版本行只写版本；状态由胶囊表达。三种情况先分开，再决定文案与颜色：
-				//   没装 → 灰「未安装」；装了但版本读不出 → 橙「版本读不出」；正常 → 版本 + 运行态/安装态
+				//   未安装 → 灰「未安装」；已安装但版本无法读取 → 橙「版本无法读取」；正常 → 版本 + 运行态/安装态
 				var st = parseSt(m[2]);
 				if (st.miss) {
 					el.textContent = '当前：未安装';
 					setP(map[m[1]], 'stopped', '未安装');
 				} else if (st.nover) {
-					el.textContent = '当前：已安装（版本读不出）';
-					setP(map[m[1]], 'unknown', '版本读不出');
+					el.textContent = '当前：已安装（版本无法读取）';
+					setP(map[m[1]], 'unknown', '版本无法读取');
 				} else {
 					el.textContent = '当前：' + st.ver;
 					if (m[1] === '内核') {

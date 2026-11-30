@@ -50,7 +50,7 @@ describe('主题来源：?theme= > 面板绿点记号 > 系统', () => {
     expect(MHTheme.hint()).toBe('');
   });
 
-  test('系统明暗：prefers-color-scheme 说了算；拿不到 media query 当浅色', () => {
+  test('系统明暗：以 prefers-color-scheme 为准；无法获取 media query 时按浅色', () => {
     systemDark(true);
     expect(MHTheme.system()).toBe('dark');
     systemDark(false);

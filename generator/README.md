@@ -14,7 +14,7 @@
 ```text
 双击 index.html
 bun run serve        → http://localhost:4173/
-bun run build        → 产出 dist/（纯静态，扔哪都能托管）
+bun run build        → 产出 dist/（纯静态，可托管于任意位置）
 ```
 
 三步向导：**导入节点 → 设置 → 预览与下载**（下载或复制 `config.yaml`）。
@@ -117,7 +117,7 @@ curl -fsSL https://raw.githubusercontent.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/mai
 ⚠️ 安装时顺手会把面板的 `sw.js`（PWA 的 service worker）换成一个**空 SW**：
 面板自带那个的 `NavigationRoute` 作用域是 `/ui/`、没有 denylist，会把
 `/ui/config/` 也兜底成面板自己的页面 —— 面板 HTML 里的资源是相对路径，
-在 `/ui/config/` 下全 404，**表现就是打开生成器白屏**。只有 https 会犯
+在 `/ui/config/` 下全 404，**表现为打开生成器时页面空白**。只有 https 会犯
 （service worker 需要安全上下文）。代价是面板不再离线缓存，这个场景用不到。
 换上去的那个空 SW 还兼职一件事：把**生成器那个页面本身**改成每次重新校验
 （`cache: "no-cache"`），这样改完东西不用再手动强刷。
@@ -167,7 +167,7 @@ mihomo 把 `external-ui` 当**静态文件**发，**没有登录层** —— 页
 
 所以**门放在「写」那一层**：
 
-- 没登录就拿不到 secret，页面上**没有「载入配置文件」按钮**（`app/apply.js`）；
+- 未登录则无法获取 secret，页面上**没有「载入配置文件」按钮**（`app/apply.js`）；
 - 写盘 CGI 认 **mihomo 自己的 secret**（登录面板要输的密码），硬 POST 也是 403。
 
 > 以前这里放过一个 `apply.json`，里面是写盘用的 token —— 2026-10-12 删掉了。

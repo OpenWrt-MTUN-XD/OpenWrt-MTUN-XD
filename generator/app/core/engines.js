@@ -568,7 +568,7 @@
     A('  mmdb: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.metadb"');
     A('  geosite: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"');
     // 用了 IP-ASN 规则就必须有 ASN.mmdb：没有的话内核会现场去这个地址下，
-    // 下不到直接起不来（不是跳过那条规则）。所以只在真的用到时写这一行。
+    // 下载失败将直接无法启动（并非跳过该规则）。因此仅在确实用到时才写入此行。
     if (this.need_asn) {
       A('  asn: "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb"');
     }
@@ -801,7 +801,7 @@
         // 注意：走 https 不走 http —— mihomo 的 unified-delay 会连发两次 HEAD，源码建议 https；
         // 明文地址容易被机场劫持、也不保证重复 HEAD。多一次 TLS 握手，所有节点一样多，排名不受影响。
         A('    url: "' + health_url + '"');
-        A('    interval: 30');            // 30 秒一轮：坏节点最多半分钟被踢出轮换（配合 max-failed-times 仍要连错两次才判死）
+        A('    interval: 30');            // 30 秒一轮：异常节点最多半分钟被移出轮换（配合 max-failed-times 仍需连续两次失败才判定为不可用）
         A('    lazy: false');              // 空闲也体检 —— 不然没人用的时候坏了不知道
         A('    timeout: 3000');
         A('    max-failed-times: 2');      // 连续 2 次拨号失败即判坏（下一轮自愈）

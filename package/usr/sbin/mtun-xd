@@ -2217,8 +2217,11 @@ uninstall_all() {
     # 订阅 CGI 的临时文件、安装/校验日志；它们不在 $UI 里，必须单独清。
     rm -f /tmp/mihomo-sub.* /tmp/mihomo-sub-err.* \
           /tmp/mtun-xd.setup.log /tmp/mtun-xd.cfgtest /tmp/mtun-xd.raw \
-          /tmp/mtun-xd.rc /tmp/mtun-xd.install.log \
+          /tmp/mtun-xd.rc /tmp/mtun-xd.install.log /tmp/mtun-xd-install.sh \
           /tmp/mtun-xd.boot.log /tmp/mtun-xd.pm.log /tmp/mtun-xd.lock 2>/dev/null
+    # 安装脚本那一侧留下的临时物：后台模式的脚本副本、按文档下载到 /tmp 的 install.sh、
+    # 锁目录，以及被中断的 /tmp/mtun-xd-install.$$ —— 都在 /tmp 根上，不在上面那份清单里。
+    rm -rf /tmp/mtun-xd-install.* /tmp/mtun-xd.install.sh 2>/dev/null
     # 暂存目录（换面板 / 换配置工具时铺到一半剩下的）—— 正常装完就清了，装到一半被打断会留下
     rm -rf "$UINEW" "$UIOLD" "$BASE/.config.new" "$BASE/.config.old"
     # 运行期暂存目录（prerm 那条路不走 exec 分支，不在这里清就会留在 /tmp）

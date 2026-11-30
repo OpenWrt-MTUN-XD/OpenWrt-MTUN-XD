@@ -493,6 +493,9 @@ def main():
     check('/tmp/mtun-xd.boot.log' in cli and '/tmp/mtun-xd.pm.log' in cli,
           'uninstall 会清开机自检与包管理器日志')
     check('/tmp/mtun-xd.lock' in cli, 'uninstall 会清安装锁（prerm 路径也清）')
+    check('/tmp/mtun-xd-install.sh' in cli, 'uninstall 会清下载的安装脚本')
+    check('/tmp/mtun-xd-install.*' in cli and '/tmp/mtun-xd.install.sh' in cli,
+          'uninstall 会清安装脚本侧的临时物')
     check('NGINX_PREV' in cli and 'mv -f "$NGINX_PREV" "$NGINX_LOC"' in cli,
           'uninstall 会处理 nginx 遗留的 locations 与备份')
     check('rm -rf "$TMP"' in cli, 'uninstall 会清运行期暂存目录（prerm 路径）')

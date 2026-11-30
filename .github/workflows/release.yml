@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: 版本已经发过也重跑一次
+        description: 版本已发布时仍强制重跑一次
         type: boolean
         default: false
 
@@ -201,7 +201,7 @@ jobs:
         run: python3 tools/check-kit-dist.py /tmp/mihomo-deploy dist "v$VERSION"
 
       - name: 同源闸门（dist ↔ genkit）
-        # 不一致就别提交、别建 Release：宁可这版红着，也不要让用户点「工具升级」拿不到包。
+        # 不一致则不提交、不创建 Release：宁可本次构建失败，也不允许用户在「工具升级」时获取不到安装包。
         env:
           # 匿名调 GitHub API 只有 60 次/小时，runner 共享 IP 会 403；带上 token 才稳。
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

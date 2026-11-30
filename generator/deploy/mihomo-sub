@@ -221,7 +221,7 @@ set -- -sS -L $COMPRESSED_OPT \
 if [ "$route" = 'direct' ]; then
     # 直连跳的 DNS 必须绕开 mihomo 的 fake-ip：nslookup 走 UDP/53 会被劫持，
     # 只过滤 198.18/198.19 又会被自定义 fake-ip 段绕过。先走 WAN 上的 DoH，
-    # 拿不到再退回 nslookup（并过滤 fake-ip）。
+    # 获取失败时退回 nslookup（并过滤 fake-ip）。
     wan=$(ip -4 route show table main 2>/dev/null | awk '$1 == "default" { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
     case "$wan" in *tun*|*Tun*|*TUN*|Meta|*mihomo*) wan='' ;; esac
     wan=${MIHOMO_SUB_WAN:-$wan}

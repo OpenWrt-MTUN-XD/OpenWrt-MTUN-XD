@@ -149,7 +149,7 @@ body {
 
 /* ── 进阶参数（TUN / DNS / 嗅探）折叠 ─────────────────────
    三张卡一共 705px，占设置页 44%，但大多数人不动。收起后设置页从 1.8 屏降到 1 屏。
-   里面改过几项会在标题右边标出来，别让"藏起来的默认值"变成暗坑。 */
+   里面改过几项会在标题右边标出来，避免"隐藏的默认值"变成不易察觉的隐患。 */
 .adv {
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden;
@@ -473,7 +473,7 @@ input[type="number"].field-input { max-width: 120px; }
 .rules-local .field-input { width: 100%; margin-top: 8px; }
 /* 本地出口只在精准分流正常模式出现；收起后回到「主列 + 常用规则」 */
 .rules-split.no-local { grid-template-columns: minmax(0, 620px) 190px; }
-/* 「常用规则」整块不显示时（没有可用出口）同样收掉它的那一列 */
+/* 「常用规则」整块不显示时（没有可用出口）同样隐藏它的那一列 */
 .rules-split.no-common { grid-template-columns: minmax(0, 620px) 190px; }
 .rules-split.no-common.no-local { grid-template-columns: minmax(0, 620px); }
 @media (max-width: 720px) {
@@ -589,7 +589,7 @@ body:not(.headerless) #status-version { margin-left: 10px; }
 
 /* DNS 卡整张卡走同一条 3 列轨道：六组列表正好一排三个、两排摆完，
    上面「DNS 模式 / 监听地址」也落在同一组列上，整张卡竖着看是对齐的。
-   这里不能用 .grid 默认的 auto-fit —— 它会把没占满的轨道收掉（三个 item 撑成
+   这里不能用 .grid 默认的 auto-fit —— 它会把未占满的轨道压缩（三个 item 撑成
    三列、两个 item 撑成两列），上面那行反而跟下面错开。窄屏退回默认堆叠。 */
 /* 默认配置卡十个字段，排 5 列正好两排（卡宽上限 1120px 时每列约 194px）。
    同样不能用 auto-fit —— 它会按 240px 的最小列宽铺，卡宽不够时就掉成 4 列 3 排。

@@ -7,7 +7,7 @@
 #
 # 2026-10-16 在套件仓库那边真机踩过一次（一次 `git stash` / `git stash pop` +
 # core.autocrlf 把工作区洗成 CRLF，打出来的 1.0.21 包装上去 CLI 全废）——
-# 这边是同一个坑，提前把 LF 钉死。
+# 这里存在同一类问题，提前把 LF 固定。
 * text=auto eol=lf
 
 # 二进制产物（图片 / 压缩包）别被 text=auto 碰

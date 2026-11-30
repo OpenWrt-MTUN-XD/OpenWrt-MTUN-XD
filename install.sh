@@ -264,7 +264,7 @@ if [ "$ONLY_PKG" = 0 ] && [ "$cur" = "$latest" ] && [ -z "$(missing)" ]; then
             MIHOMO_KIT_NO_SELFUPGRADE=1 /usr/sbin/mtun-xd setup
         exit $?
     fi
-    say "⚠️ 套件：核心 / 面板 / 配置工具缺（$nrd 不在）—— 跑一次 setup"
+    say "⚠️ 套件：核心 / 面板 / 配置工具缺失（$nrd 不存在）—— 请执行一次 setup"
     setuprc=0
     # ⚠️ 跟下面那条 setup 用同一套环境：不许触发 kit 的「顺手升级控制台」
     #    （它会跟本脚本的安装锁打起来），步骤输出由本脚本统一接管。
@@ -279,7 +279,7 @@ if [ "$ONLY_PKG" = 0 ] && [ "$cur" = "$latest" ] && [ -z "$(missing)" ]; then
             exit 0
         fi
         say "✘ 套件：部署完成，但内核没在跑 —— 先看 tail -n 30 /tmp/mtun-xd.log，"
-        say "   再看 logread -e mihomo；修好后再跑一次这个脚本"
+        say "   再看 logread -e mihomo；修复后重新执行本脚本"
         exit 1
     fi
     [ "$setuprc" = 0 ] || say "⚠️ 套件：setup 报失败（环境 / 配置不满足，见上面）—— 重装一遍包再试"
@@ -326,7 +326,7 @@ for m in $MIRRORS; do
         got=1
     fi
 done
-[ "$got" = 1 ] || die "套件：包没下来（GitHub 和所有镜像都试过了）—— 手动下载再装吧，见 README"
+[ "$got" = 1 ] || die "套件：安装包下载失败（GitHub 和所有镜像均不可用）—— 请手动下载后安装，见 README"
 
 # ── 校验：摘要必须拿得到，且必须对上 ────────────────────────────────────────
 # 顺序：仓库 dist/SHA256SUMS → GitHub Release 资产自带的 digest。
@@ -437,7 +437,7 @@ if [ "$ONLY_PKG" = 1 ]; then
         /usr/sbin/mtun-xd seed-panel >/dev/null 2>&1 || kitok=0
         [ -f /etc/mtun-xd.expose-off ] || /usr/sbin/mtun-xd expose ensure >/dev/null 2>&1
         # ⚠️ 装包这条路上不许触发 kit 的「顺手升级控制台」—— 会跟本脚本的安装锁打起来
-        MIHOMO_KIT_NO_SELFUPGRADE=1 /usr/sbin/mtun-xd tool             || { say "⚠️ 配置工具：没对齐（网络？）—— 之后再跑一次 install.sh"; kitok=0; }
+        MIHOMO_KIT_NO_SELFUPGRADE=1 /usr/sbin/mtun-xd tool             || { say "⚠️ 配置工具：未对齐（网络异常）—— 之后重新执行 install.sh"; kitok=0; }
     fi
     # ⚠️ 「配置工具已对齐」不能无条件写：tool 失败的那趟它是在撒谎（自动化还会当成成功）
     kitrc=0
@@ -446,19 +446,19 @@ if [ "$ONLY_PKG" = 1 ]; then
         if [ "$kitok" = 1 ]; then
             say "✔ 控制台升级完成：已装${gotver:-$latest}"
         else
-            say "⚠️ 控制台升级完成：已装${gotver:-$latest}（配置工具没对齐）"
+            say "⚠️ 控制台升级完成：已装${gotver:-$latest}（配置工具未对齐）"
             kitrc=1
         fi
     elif [ "$kitok" = 1 ]; then
-        say "✔ 套件：已装${gotver:-$latest}（只换包：核心 / 面板没动；配置工具已对齐）"
+        say "✔ 套件：已装${gotver:-$latest}（仅替换套件包：核心与面板未改动，配置工具已对齐）"
     else
-        say "⚠️ 套件：已装${gotver:-$latest}（只换包：核心 / 面板没动；配置工具没对齐）"
+        say "⚠️ 套件：已装${gotver:-$latest}（仅替换套件包：核心与面板未改动，配置工具未对齐）"
         kitrc=1
     fi
     # 新机器上直接跑 pkg 模式：包装上了，但那三样一个都没有 —— 必须说清楚，
     # 不然用户看到 ✔ 会以为整套能用了。
     nrd=$(notready)
-    [ -z "$nrd" ] || say "⚠️ 核心 / 面板 / 配置工具还没装 —— 要装就再跑一次 install.sh（不带 pkg）"
+    [ -z "$nrd" ] || say "⚠️ 核心 / 面板 / 配置工具尚未安装 —— 如需安装，请再执行一次 install.sh（不带 pkg）"
     exit $kitrc
 fi
 
@@ -495,7 +495,7 @@ else
         ipk_overlay "$TMP/$FILE" || die "套件：补文件失败"
         bad=$(missing)
     fi
-    [ -z "$bad" ] || die "套件：装是装上了，但文件还是缺：$bad（之后再跑一次这个脚本试试）"
+    [ -z "$bad" ] || die "套件：装是装上了，但文件还是缺：$bad（请之后重新执行本脚本）"
 fi
 
 # postinst 被 --no-scripts / 标记文件跳过了；这里补上它原本负责、setup 又不会做的两件事。
@@ -518,7 +518,7 @@ setuprc=0
 MTUN_XD_STEPS=1 MTUN_XD_EMBEDDED=1 \
     MIHOMO_KIT_NO_SELFUPGRADE=1 /usr/sbin/mtun-xd setup || setuprc=$?
 nrd=$(notready)
-[ -z "$nrd" ] || die "套件：还是缺 $nrd（网络不通？）—— 连上网再跑一次这个脚本"
+[ -z "$nrd" ] || die "套件：仍缺 $nrd（网络异常）—— 请联网后重新执行本脚本"
 [ "$setuprc" = 0 ] || die "套件：部署失败（见上面几行）"
 
 # ── 最后一道：装完必须真的在跑 ──
@@ -536,7 +536,7 @@ if ! core_running; then
 fi
 if ! core_running; then
     say "✘ 套件：装完了，但内核没在跑 —— 先看 tail -n 30 /tmp/mtun-xd.log，"
-    say "   再看 logread -e mihomo；修好后再跑一次这个脚本"
+    say "   再看 logread -e mihomo；修复后重新执行本脚本"
     exit 1
 fi
 
@@ -547,5 +547,5 @@ fi
 #    包会直接说没事干 → 实际装的还是旧版。只在版本不一致时点一句，不给正常安装加噪音。
 gotver=$(installed_ver)
 if [ -n "$gotver" ] && [ "$(ver_base "$gotver")" != "$(ver_base "$latest")" ]; then
-    say "⚠️ 套件：装上的还是 $gotver（CF 可能还在发旧包）—— 过一两分钟再跑一次"
+    say "⚠️ 套件：装上的还是 $gotver（CF 可能还在发旧包）—— 请等待一两分钟后重新执行"
 fi

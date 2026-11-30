@@ -299,7 +299,7 @@ dl() {   # dl <github 路径> <落地文件> [期望 SHA-256]
     # ⚠️ 第一顺位是自家 CF 反代（/gh，见 wrangler.jsonc → worker/index.js）：国内直连
     #    GitHub 多半"连得上但很慢/半路断"，先走 CF，第二次起直接命中边缘缓存；
     #    GitHub 直连与两个第三方反代留在后面兜底。
-    # ⚠️ 试两次 + 连接超时 8 秒：CF 边缘偶发 5xx / 握手慢，只试一次会放弃整条路；等 15 秒又太久。
+    # ⚠️ 试两次 + 连接超时 8 秒：CF 边缘偶发 5xx / 握手慢，只试一次会中断整条下载路径；等 15 秒又太久。
     # ⚠️ 给了第三个参数就必须逐份核对；镜像返回 200 但内容不对不算成功。
     local i m got
     for i in 1 2; do
@@ -771,7 +771,7 @@ upgrade_core() {   # 换成最新（带回滚）
         # ⚠️ 备份失败就别往下走：`cp -f` 先截断目标，坏块 / 磁盘满会留下半截的 .bak，
         #    后面那句"回滚"就把半截二进制换回去、还打 ✔ —— 比不回滚更糟。
         cp -f "$BIN" "$BIN.bak" \
-            || { say "✘ 核心：备份旧版本失败（磁盘满？）—— 停止升级，现成的没动"; return 1; }
+            || { say "✘ 核心：备份旧版本失败（磁盘可能已满）—— 已停止升级，现有核心未改动"; return 1; }
     fi
     if ! fetch_core "$BIN" "$ver"; then
         [ -s "$BIN.bak" ] && { mv -f "$BIN.bak" "$BIN"; say "    ✔ 已回滚"; }
@@ -829,7 +829,7 @@ ensure_panel_tool() {
     fi
     say "→ 面板：补配置工具"
     if ! install_tool; then
-        say "✘ 配置工具：补装失败（网络？）—— 之后手动跑 mtun-xd tool"
+        say "✘ 配置工具：补装失败（网络异常）—— 请之后手动执行 mtun-xd tool"
     fi
     [ -f "$UI/config/mihomo-apply" ] && ln -sf "$UI/config/mihomo-apply" "$CGI"
     [ -f "$UI/config/mihomo-sub" ] && ln -sf "$UI/config/mihomo-sub" "$SUBCGI"
@@ -894,7 +894,7 @@ upgrade_ui() {
         src=${idx%/index.html}
         break
     done
-    [ -n "$src" ] || { say "✘ 解压出来没有 index.html，放弃（别把面板弄坏）"; rm -rf "$raw"; return 1; }
+    [ -n "$src" ] || { say "✘ 解压后缺少 index.html，已中止（原面板未改动）"; rm -rf "$raw"; return 1; }
     mv "$src" "$TMP/ui" || { say "✘ 面板：暂存目录移动失败"; rm -rf "$raw"; return 1; }
     rm -rf "$raw"
     # 版本对不上通常是镜像缓存错 / 半截包；但也可能是上游 release 打包错版
@@ -902,7 +902,7 @@ upgrade_ui() {
     # 不能因为上游 tag 写错就让全新安装留下一个空 /etc/mihomo/ui。
     got=$(sed -n 's/.*appVersion:"\([^"]*\)".*/\1/p' "$TMP/ui/index.html" | head -1 | tr -d '\r')
     if [ -z "$got" ]; then
-        say "✘ 面板：下载到的版本读不到，放弃"; return 1
+        say "✘ 面板：包内版本号读取失败，已中止"; return 1
     fi
     # ⚠️ tag 写错会一直错：包内容和现有面板同版本时不要再换一遍。
     #    这条是唯一提示：上游标记 / 包内实为 / 已校验压进一行，不再单独告警。
@@ -949,7 +949,7 @@ upgrade_ui() {
     rm -rf "$UIOLD"
     if [ -d "$UI" ]; then
         if ! mv "$UI" "$UIOLD"; then
-            say "✘ 面板：备份旧的一份失败，停止（现成的没动）"
+            say "✘ 面板：备份旧面板失败，已停止（现有面板未改动）"
             rm -rf "$UINEW"
             return 1
         fi
@@ -1019,13 +1019,13 @@ install_tool() {
                 src="$m"; break
             fi
         done
-        [ -n "$src" ] || { say "✘ 配置工具：没下来（CF 和 GitHub 都试过了）"; return 1; }
-        grep -q 'install_gen' "$TMP/generator.sh" 2>/dev/null || { say "✘ 配置工具：拉回来的不是安装脚本，放弃"; return 1; }
+        [ -n "$src" ] || { say "✘ 配置工具：下载失败（Cloudflare / GitHub 均不可用）"; return 1; }
+        grep -q 'install_gen' "$TMP/generator.sh" 2>/dev/null || { say "✘ 配置工具：下载内容不是安装脚本，已中止"; return 1; }
         # ⚠️ 包我们自己下（`dl` 会把 MIRRORS 挨个试，跟面板一个待遇），下好再交给脚本 ——
         #    交给它自己下的话它只打一个 URL：指到 github.com 会 302 到
         #    release-assets.githubusercontent.com（国内基本连不上）。
         dl "$KIT_REL/$kit" "$TMP/$kit" \
-            || { say "✘ 配置工具：包没下来（镜像都试过了）"; return 1; }
+            || { say "✘ 配置工具：安装包下载失败（镜像均不可用）"; return 1; }
     fi
     # ── 校验：脚本和包必须对上「官方摘要」──
     # 两个来源，任一匹配即可：
@@ -1127,7 +1127,7 @@ upgrade_console() {
             sleep 3
         done
     done
-    say "✘ 控制台：安装脚本没下来（CF / GitHub 都试过了）"
+    say "✘ 控制台：安装脚本下载失败（Cloudflare / GitHub 均不可用）"
     return 1
 }
 
@@ -1334,7 +1334,7 @@ show_status() {
 install_geodata() {
     local got=0 need=''
     # 真正的 GeoSite / geoip.metadb 都是几 MB；某个镜像返回 200 的 HTML / 错误页时 `dl` 也会
-    # "成功"，所以文件太小一律当没下来（不然会打印"已就位"、内核起不来）。
+    # "成功"，所以文件过小一律视为下载失败（否则会打印"已就位"、内核无法启动）。
     big() { [ -f "$1" ] && [ "$(wc -c < "$1" 2>/dev/null | tr -d ' ')" -ge 500000 ] 2>/dev/null; }
     big "$BASE/GeoSite.dat" || need="$need geosite.dat"
     big "$BASE/geoip.metadb" || need="$need geoip.metadb"
@@ -1347,7 +1347,7 @@ install_geodata() {
            || ! big "$BASE/.GeoSite.dat.part" \
            || ! mv -f "$BASE/.GeoSite.dat.part" "$BASE/GeoSite.dat"; then
             rm -f "$BASE/.GeoSite.dat.part"
-            say "✘ GEO 数据：geosite.dat 没下来"
+            say "✘ GEO 数据：geosite.dat 下载失败"
             return 1
         fi
         got=1
@@ -1357,7 +1357,7 @@ install_geodata() {
            || ! big "$BASE/.geoip.metadb.part" \
            || ! mv -f "$BASE/.geoip.metadb.part" "$BASE/geoip.metadb"; then
             rm -f "$BASE/.geoip.metadb.part"
-            say "✘ GEO 数据：geoip.metadb 没下来"
+            say "✘ GEO 数据：geoip.metadb 下载失败"
             return 1
         fi
         got=1
@@ -1420,17 +1420,17 @@ selfcheck() {
             if sh "$tmp" >/dev/null 2>&1; then
                 say "✔ 开机自检：已重装"
             else
-                say "✘ 开机自检：重装失败（网络？）—— 下次开机再试"
+                say "✘ 开机自检：重装失败（网络异常）—— 下次开机重试"
             fi
         else
-            say "✘ 开机自检：安装脚本没下来（网络？）—— 下次开机再试"
+            say "✘ 开机自检：安装脚本下载失败（网络异常），下次开机重试"
         fi
         rm -f "$tmp"
         return 0
     fi
 
     if [ ! -x "$BIN" ] || [ ! -s "$CFG" ] || [ ! -f "$UI/index.html" ] || [ ! -x "$CGI" ]; then
-        say "→ 开机自检：核心 / 面板 / 配置工具有缺，跑一次 setup"
+        say "→ 开机自检：核心 / 面板 / 配置工具存在缺失，请执行一次 setup"
         setup
         return 0
     fi
@@ -1813,7 +1813,7 @@ expose_off() {
     : > "$EXPOSE_OFF_MARK"            # 记下"是人主动关的" ⇒ setup / install.sh 不再自动开回来
     [ "$changed" = 1 ] && /etc/init.d/uhttpd restart >/dev/null 2>&1
     if [ "$failed" = 1 ]; then
-        say "✘ 80 端口：没完全还原（看上面）—— 再跑一次 mtun-xd expose off；快照没删"
+        say "✘ 80 端口：未完全还原（见上）—— 请重新执行 mtun-xd expose off；快照未删除"
         return 1
     fi
     say "✔ 80 端口：已还原"
@@ -2015,7 +2015,7 @@ setup() {
     fi
     # GEO 数据（12 MB）必须赶在起服务之前，否则内核第一次启动会自己去 GitHub 拉，
     # 国内那一趟就把启动卡住了。失败只警告：内核之后自己也会试着拉（慢，但能起来）。
-    install_geodata || say "⚠️ GEO 数据：没下来（网络？）—— 内核启动可能自己去拉"
+    install_geodata || say "⚠️ GEO 数据：下载失败（网络异常），内核启动时会自行重试"
     if [ "$STEP_MODE" = 1 ]; then
         STEP_QUIET=0
         if [ -s "$BASE/GeoSite.dat" ] && [ -s "$BASE/geoip.metadb" ]; then
@@ -2028,7 +2028,7 @@ setup() {
     fi
     # 面板不在包里（塞进去的那一刻就过时了）→ 装的时候去官方拉最新的；已经是最新就跳过。
     # ⚠️ 失败只警告、保留现成那份，绝不把面板弄没。
-    upgrade_ui || { say "⚠️ 面板：没下来（网络？）—— 保留现成那份"; [ -f "$UI/index.html" ] || ok=0; }
+    upgrade_ui || { say "⚠️ 面板：更新失败（网络异常），保留现有面板"; [ -f "$UI/index.html" ] || ok=0; }
     # TUN：没有 /dev/net/tun 的固件（自编译 / 精简版）先补上 —— 补不上只警告，
     # 但要说清"核心可能起不来"，别让人对着日志猜。
     ensure_tun || say "⚠️ TUN：没就绪 —— 内核可能起不来（见上面的说明）"
@@ -2052,7 +2052,7 @@ setup() {
         fi
     fi
     if [ "$cfg_bad" = 1 ]; then
-        say "   配置没动、服务也没重启 —— 改好 config.yaml 再跑一次 mtun-xd setup"
+        say "   配置未改动、服务未重启 —— 修改 config.yaml 后重新执行 mtun-xd setup"
     elif [ -x /etc/init.d/mihomo ]; then
         /etc/init.d/mihomo enable >/dev/null 2>&1
         # ⚠️ 只在真有必要时重启（核心换过 / 配置改过 / 没在跑）。
@@ -2072,7 +2072,7 @@ setup() {
     # ⚠️ 失败只是警告，不破坏现成那份：生成器的安装脚本先下好、验过 index.html +
     #    mihomo-apply 才 rm -rf $G。upgrade_ui 刚补过就别再来一遍（会连打两遍）。
     if [ "${TOOL_JUST_DONE:-0}" != 1 ]; then
-        install_tool || { say "⚠️ 配置工具：没对齐（网络？）—— 之后重跑 mtun-xd setup"; [ -f "$UI/config/index.html" ] || ok=0; }
+        install_tool || { say "⚠️ 配置工具：未对齐（网络异常）—— 之后重新执行 mtun-xd setup"; [ -f "$UI/config/index.html" ] || ok=0; }
     fi
     [ -f "$UI/config/mihomo-apply" ] && { chmod 755 "$UI/config/mihomo-apply" 2>/dev/null; mkdir -p /www/cgi-bin; ln -sf "$UI/config/mihomo-apply" "$CGI"; }
     [ -f "$UI/config/mihomo-sub" ] && { chmod 755 "$UI/config/mihomo-sub" 2>/dev/null; mkdir -p /www/cgi-bin; ln -sf "$UI/config/mihomo-sub" "$SUBCGI"; }

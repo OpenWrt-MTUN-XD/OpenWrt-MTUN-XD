@@ -6,22 +6,15 @@
 
 ## 当前上线地址
 
-```text
-https://docs.mtun-xd.wxcircle.top/
-```
-
-由 `.github/workflows/docs-pages.yml` 自动构建并部署到 GitHub Pages。默认地址 `https://openwrt-mtun-xd.github.io/OpenWrt-MTUN-XD/` 会 301 跳转至 `docs.mtun-xd.wxcircle.top`。
+站点地址为 <https://docs.mtun-xd.wxcircle.top/>，由 `.github/workflows/docs-pages.yml` 自动构建并部署至 GitHub Pages。默认地址 `https://openwrt-mtun-xd.github.io/OpenWrt-MTUN-XD/` 会 301 跳转至该自定义域。
 
 ## 自定义域配置
 
-当前已生效：
-
-```text
-GitHub Pages → Custom domain → docs.mtun-xd.wxcircle.top
-DNS → CNAME docs.mtun-xd → openwrt-mtun-xd.github.io
-```
-
-DNS 为 Cloudflare 的 `wxcircle.top` 区域，代理状态使用 DNS only。
+| 项目 | 配置 |
+| --- | --- |
+| GitHub Pages | Custom domain 设为 `docs.mtun-xd.wxcircle.top` |
+| DNS | `CNAME docs.mtun-xd → openwrt-mtun-xd.github.io` |
+| Cloudflare | `wxcircle.top` 区域，代理状态为 DNS only |
 
 ## 本地构建
 
@@ -31,19 +24,15 @@ npm install
 npm run docs:build
 ```
 
-产物：
-
-```text
-docs-site/.vitepress/dist
-```
+产物位于 `docs-site/.vitepress/dist`。
 
 ## 内容维护
 
-```text
-docs-site/guide/        安装、升级、卸载、节点导入
-docs-site/config/       TUN、DNS、分流、80
-docs-site/reference/    命令、路径、发布
-docs-site/troubleshooting.md
-```
+| 目录 | 内容 |
+| --- | --- |
+| `docs-site/guide/` | 安装、升级、卸载、节点导入 |
+| `docs-site/config/` | TUN、DNS、分流、80 端口 |
+| `docs-site/reference/` | 命令、路径、发布 |
+| `docs-site/troubleshooting.md` | 排错 |
 
-修改后重新构建并部署；不要手工修改 `.vitepress/dist`。
+修改后重新构建并部署，不要手工修改 `.vitepress/dist`。

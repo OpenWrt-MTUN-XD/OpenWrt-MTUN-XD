@@ -10,13 +10,11 @@ mtun-xd uninstall
 
 默认保留：
 
-```text
-/etc/mihomo/config.yaml
-GEO 数据
-/etc/mihomo-toolpass
-```
+- `/etc/mihomo/config.yaml`
+- GEO 数据
+- `/etc/mihomo-toolpass`
 
-面板、配置工具、CGI、80 端口挂载和自检服务会被移除。
+面板、配置工具、CGI、80 端口挂载与自检服务会被移除。
 
 ## 彻底卸载
 
@@ -24,11 +22,11 @@ GEO 数据
 mtun-xd uninstall --purge
 ```
 
-`--purge` 会连同配置、工具密码和 GEO 一起删除，不可恢复。
+`--purge` 会连同配置、工具密码与 GEO 数据一并删除，且不可恢复。
 
 ## 卸载后检查
 
-套件卸载后 `mtun-xd` 命令已经不存在，不能再跑 `mtun-xd doctor`。用 shell 检查：
+套件卸载后 `mtun-xd` 命令已不存在，不能再执行 `mtun-xd doctor`，改用 shell 检查：
 
 ```sh
 ls -l /www/cgi-bin/mihomo-apply /www/cgi-bin/mihomo-sub
@@ -41,18 +39,16 @@ find /tmp -maxdepth 1 -name 'mtun-xd*' -o -name 'mihomo-sub*'
 
 ## 残留范围
 
-卸载会清理：
+卸载会清理以下内容：
 
-```text
-$UI / 面板与配置工具
-/www/cgi-bin/mihomo-apply
-/www/cgi-bin/mihomo-sub
-/etc/mtun-xd.*
-/tmp/mtun-xd.*
-/tmp/mihomo-sub.*
-/etc/init.d 与 /etc/rc.d 相关项
-uhttpd / nginx / HAProxy 相关挂载
-crontab 的 mihomo-gen-pull
-```
+- `$UI` 下的面板与配置工具
+- `/www/cgi-bin/mihomo-apply`
+- `/www/cgi-bin/mihomo-sub`
+- `/etc/mtun-xd.*`
+- `/tmp/mtun-xd.*`
+- `/tmp/mihomo-sub.*`
+- `/etc/init.d` 与 `/etc/rc.d` 的相关项
+- uhttpd、nginx、HAProxy 的相关挂载
+- crontab 中的 `mihomo-gen-pull`
 
 `doctor` 的残留检查只报告，不删除。

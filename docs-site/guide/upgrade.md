@@ -11,7 +11,7 @@ curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh
 sh /tmp/mtun-xd-install.sh
 ```
 
-配置与核心均无变化时，安装器不重启内核。
+配置与内核均无变化时，安装器不重启内核。
 
 ## 只更新面板
 
@@ -19,7 +19,7 @@ sh /tmp/mtun-xd-install.sh
 mtun-xd ui
 ```
 
-面板会从上游 MetaCubeXD Release 拉取，并校验 SHA-256。
+面板从上游 MetaCubeXD Release 拉取，并校验 SHA-256。
 
 ## 只更新配置工具
 
@@ -27,16 +27,14 @@ mtun-xd ui
 mtun-xd tool
 ```
 
-配置工具更新后会保留：
+配置工具更新后保留：
 
-```text
-/etc/mihomo/config.yaml
-/etc/mihomo/ui/config
-```
+- `/etc/mihomo/config.yaml`
+- `/etc/mihomo/ui/config`
 
 ## 版本检查
 
-套件版本只查包登记，一行：
+套件版本只查包登记，输出一行：
 
 ```sh
 mtun-xd version
@@ -48,4 +46,4 @@ mtun-xd version
 mtun-xd status
 ```
 
-四行依次是内核、面板、控制台、配置工具。控制台版本随套件包登记，配置工具版本取自 `state.js` 的 `APP_VERSION`，这两项应与套件版本一致；面板来自上游 MetaCubeX/metacubexd，版本独立演进，不要求和套件对齐。
+输出四行，依次为内核、面板、控制台、配置工具。控制台版本随套件包登记，配置工具版本取自 `state.js` 的 `APP_VERSION`，两者应与套件版本一致；面板来自上游 MetaCubeX/metacubexd，版本独立演进，不要求与套件对齐。

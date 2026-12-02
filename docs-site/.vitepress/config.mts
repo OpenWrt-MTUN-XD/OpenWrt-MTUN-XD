@@ -5,6 +5,7 @@ export default defineConfig({
   title: 'MTUN-XD 文档',
   description: 'MTUN-XD 的安装、配置、订阅、TUN 与排错文档',
   cleanUrls: true,
+  base: process.env.DOCS_BASE || '/',
   lastUpdated: true,
 
   head: [

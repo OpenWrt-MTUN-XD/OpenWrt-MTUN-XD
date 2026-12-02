@@ -31,7 +31,7 @@ Start TUN listening error: auto redirect:
 conn.Receive: netlink receive: no such file or directory
 ```
 
-这通常不是 TUN 设备缺失，而是：
+通常并非 TUN 设备缺失，而是：
 
 ```text
 nftables 模块未加载
@@ -77,4 +77,4 @@ WAN 扫描或未开放的端口被 `auto-redirect` 接给 mihomo 时，会看到
 dial DIRECT ... connection refused
 ```
 
-这表示目标没有服务，不代表端口被开放。
+该日志表示目标无监听服务，不代表端口已开放。

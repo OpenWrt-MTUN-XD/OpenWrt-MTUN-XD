@@ -15,7 +15,7 @@ dns:
 
 ## 直连订阅的 DNS
 
-机场订阅的 `direct` 跳不能直接使用系统 `nslookup`：mihomo 的 DNS 劫持可能返回 fake-ip。
+直连链路不能直接使用系统 `nslookup`：可能被 DNS 劫持返回 fake-IP。
 
 实现顺序：
 

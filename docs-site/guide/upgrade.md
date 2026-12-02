@@ -9,7 +9,7 @@ curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh
 sh /tmp/mtun-xd-install.sh
 ```
 
-配置和核心没有变化时，安装器不会重启内核。
+配置与核心均无变化时，安装器不重启内核。
 
 ## 只更新面板
 

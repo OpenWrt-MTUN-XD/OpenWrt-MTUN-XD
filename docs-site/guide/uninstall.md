@@ -35,7 +35,7 @@ ls -l /etc/init.d /etc/rc.d | grep -E 'mtun|mihomo'
 find /tmp -maxdepth 1 -name 'mtun-xd*' -o -name 'mihomo-sub*'
 ```
 
-想保留自检能力，可以在卸载前先跑一次 `mtun-xd doctor` 并记录结果。
+如需保留自检结论，应在卸载前执行一次 `mtun-xd doctor` 并记录结果。
 
 ## 残留范围
 

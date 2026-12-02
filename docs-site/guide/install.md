@@ -49,4 +49,4 @@ mtun-xd doctor
 
 ## 包下载顺序
 
-安装器优先从 Cloudflare 的 `dist/` 取安装包，顺序是 `CF dist/` → GitHub Release / 镜像。CF 正在部署新版本时，可能短暂回退 GitHub；只要 SHA-256 校验通过，安装结果相同。
+安装器优先从 Cloudflare 的 `dist/` 取安装包，顺序是 `CF dist/` → GitHub Release / 镜像。Cloudflare 部署新版本期间，可能短暂回退至 GitHub；SHA-256 校验通过时，安装结果一致。

@@ -2,8 +2,8 @@
 layout: home
 
 hero:
-  name: MTUN-XD
-  text: 墨枢云境
+  name: 墨枢云境
+  text: MTUN-XD
   tagline: OpenWrt / iStoreOS 上的 Mihomo 核心、面板与配置工具
   image:
     src: /logo.svg

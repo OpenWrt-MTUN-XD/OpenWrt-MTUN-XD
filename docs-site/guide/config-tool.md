@@ -184,7 +184,16 @@
 
 ### 常用规则
 
-预置 AI 服务、TikTok、腾讯（Tencent）三类规则，动作可选择直连、单个节点或多节点组。
+预置规则共四项：
+
+| 规则 | 匹配范围 | 说明 |
+| --- | --- | --- |
+| TikTok | GeoSite `tiktok` | 不随回国模式切换 |
+| 腾讯（Tencent） | GeoSite `tencent` | 含微信、QQ 等腾讯服务 |
+| 奈飞（Netflix） | GeoSite `netflix` 与 GeoIP `netflix` | 域名与 IP 分别生成 |
+| AI 服务 | `category-ai-!cn` / `category-ai-cn` | 默认使用海外 AI 分类，回国模式切换为国内 AI 分类 |
+
+输出顺序固定为 TikTok → 腾讯 → 奈飞 → AI 服务，与勾选先后无关。动作可选择直连、单个节点或多节点组。
 
 ### 本地出口
 

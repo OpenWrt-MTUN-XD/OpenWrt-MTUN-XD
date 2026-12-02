@@ -31,7 +31,7 @@ features:
     details: apk / ipk、dist、kit 与 Release 由 CI 统一生成并校验。
 ---
 
-<p align="center" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:28px 0 8px">
+<p class="doc-badges">
   <a href="https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/releases/latest" target="_blank" rel="noreferrer">
     <img alt="latest release" src="https://img.shields.io/github/v/release/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD?label=release&color=6366f1">
   </a>
@@ -41,6 +41,15 @@ features:
     <img alt="docs online" src="https://img.shields.io/badge/docs-online-6366f1">
   </a>
 </p>
+
+<div class="quick-install">
+  <div class="quick-install-title">
+    <span>快速开始</span>
+    <em>复制到路由器执行</em>
+  </div>
+  <pre><code>curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh
+sh /tmp/mtun-xd-install.sh</code></pre>
+</div>
 
 ## 从这里开始
 

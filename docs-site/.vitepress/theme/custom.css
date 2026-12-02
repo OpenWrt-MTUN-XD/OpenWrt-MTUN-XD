@@ -1,0 +1,483 @@
+/* ── MTUN-XD docs theme ─────────────────────────────────────────────────── */
+
+:root {
+  --vp-c-brand-1: #4f46e5;
+  --vp-c-brand-2: #6366f1;
+  --vp-c-brand-3: #818cf8;
+  --vp-c-brand-soft: rgba(99, 102, 241, 0.12);
+
+  --vp-c-bg: #fbfbfd;
+  --vp-c-bg-alt: #f3f3f8;
+  --vp-c-bg-soft: #f7f7fb;
+  --vp-c-divider: rgba(24, 24, 32, 0.08);
+  --vp-c-gutter: rgba(24, 24, 32, 0.06);
+  --vp-c-text-1: #17181d;
+  --vp-c-text-2: #4d4f5c;
+  --vp-c-text-3: #7b7d8c;
+
+  --vp-font-family-base: "Inter", "SF Pro Display", "Segoe UI",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --vp-font-family-mono: "SFMono-Regular", "Cascadia Code", "JetBrains Mono",
+    Consolas, monospace;
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(
+    115deg,
+    #312e81 0%,
+    #4f46e5 42%,
+    #7c3aed 72%,
+    #a855f7 100%
+  );
+  --vp-home-hero-image-background-image: radial-gradient(
+    circle at 35% 35%,
+    rgba(99, 102, 241, 0.35),
+    rgba(168, 85, 247, 0.12) 45%,
+    transparent 70%
+  );
+  --vp-home-hero-image-filter: blur(44px);
+
+  --vp-nav-bg-color: rgba(251, 251, 253, 0.78);
+  --vp-code-block-bg: #f4f4f9;
+}
+
+.dark {
+  --vp-c-brand-1: #a5b4fc;
+  --vp-c-brand-2: #818cf8;
+  --vp-c-brand-3: #6366f1;
+  --vp-c-brand-soft: rgba(129, 140, 248, 0.14);
+
+  --vp-c-bg: #0c0d12;
+  --vp-c-bg-alt: #12131a;
+  --vp-c-bg-soft: #15161f;
+  --vp-c-divider: rgba(255, 255, 255, 0.08);
+  --vp-c-gutter: rgba(255, 255, 255, 0.06);
+  --vp-c-text-1: #f1f2f7;
+  --vp-c-text-2: #b7b9c6;
+  --vp-c-text-3: #858797;
+
+  --vp-home-hero-name-background: linear-gradient(
+    115deg,
+    #c7d2fe 0%,
+    #a5b4fc 38%,
+    #c4b5fd 72%,
+    #e9d5ff 100%
+  );
+  --vp-home-hero-image-background-image: radial-gradient(
+    circle at 35% 35%,
+    rgba(129, 140, 248, 0.34),
+    rgba(192, 132, 252, 0.12) 45%,
+    transparent 70%
+  );
+  --vp-nav-bg-color: rgba(12, 13, 18, 0.74);
+  --vp-code-block-bg: #11121a;
+}
+
+/* ── base ───────────────────────────────────────────────────────────────── */
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background:
+    radial-gradient(1100px 560px at 50% -12%, rgba(99, 102, 241, 0.08), transparent 70%),
+    var(--vp-c-bg);
+}
+
+::selection {
+  background: rgba(99, 102, 241, 0.24);
+}
+
+/* ── navbar ─────────────────────────────────────────────────────────────── */
+
+.VPNavBar {
+  border-bottom: 1px solid var(--vp-c-divider);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+
+.VPNavBar .title {
+  letter-spacing: -0.02em;
+}
+
+.VPNavBar .VPNavBarTitle .title {
+  font-weight: 700;
+}
+
+.VPNavBarMenuLink {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.VPNavBarMenuLink.active {
+  color: var(--vp-c-brand-1);
+}
+
+.VPSocialLink {
+  opacity: 0.72;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.VPSocialLink:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+/* ── home hero ──────────────────────────────────────────────────────────── */
+
+.VPHome {
+  background:
+    radial-gradient(900px 480px at 18% 0%, rgba(99, 102, 241, 0.08), transparent 65%),
+    radial-gradient(760px 420px at 88% 8%, rgba(168, 85, 247, 0.07), transparent 65%);
+}
+
+.VPHomeHero {
+  padding-top: 92px;
+}
+
+.VPHero .name {
+  font-size: clamp(3.6rem, 8.4vw, 7rem);
+  line-height: 1.02;
+  letter-spacing: -0.075em;
+  font-weight: 800;
+}
+
+.VPHero .text {
+  margin-top: 10px;
+  font-size: clamp(1.5rem, 3.4vw, 2.7rem);
+  line-height: 1.25;
+  letter-spacing: 0.18em;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.VPHero .tagline {
+  max-width: 660px;
+  margin-top: 22px;
+  font-size: clamp(1rem, 1.4vw, 1.18rem);
+  line-height: 1.9;
+  color: var(--vp-c-text-2);
+}
+
+.VPHero .image-bg {
+  background-image: var(--vp-home-hero-image-background-image);
+}
+
+.VPHero .image-src {
+  width: 190px;
+  height: 190px;
+  max-width: 190px;
+  max-height: 190px;
+  border-radius: 28px;
+  filter: drop-shadow(0 24px 55px rgba(79, 70, 229, 0.38));
+}
+
+.VPHero .actions {
+  gap: 12px;
+  padding-top: 30px;
+}
+
+.VPButton {
+  border-radius: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.VPButton.brand {
+  border: 0;
+  background: linear-gradient(120deg, #4f46e5, #7c3aed);
+  box-shadow: 0 10px 28px rgba(79, 70, 229, 0.28);
+}
+
+.VPButton.brand:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 36px rgba(79, 70, 229, 0.36);
+}
+
+.VPButton.alt {
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  backdrop-filter: blur(10px);
+}
+
+.VPButton.alt:hover {
+  border-color: var(--vp-c-brand-2);
+  transform: translateY(-2px);
+}
+
+/* ── badges ─────────────────────────────────────────────────────────────── */
+
+.doc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 34px 0 6px;
+}
+
+.doc-badges a,
+.doc-badges img {
+  display: block;
+}
+
+.doc-badges img {
+  height: 22px;
+  border-radius: 5px;
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.doc-badges a:hover img {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+}
+
+/* ── quick install ──────────────────────────────────────────────────────── */
+
+.quick-install {
+  max-width: 820px;
+  margin: 34px auto 18px;
+  overflow: hidden;
+  border: 1px solid rgba(129, 140, 248, 0.2);
+  border-radius: 16px;
+  background:
+    radial-gradient(600px 200px at 0% 0%, rgba(99, 102, 241, 0.22), transparent 65%),
+    #0b1020;
+  box-shadow: 0 22px 55px rgba(15, 23, 42, 0.2);
+}
+
+.dark .quick-install {
+  border-color: rgba(165, 180, 252, 0.18);
+  box-shadow: 0 22px 55px rgba(0, 0, 0, 0.4);
+}
+
+.quick-install-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 22px 0;
+}
+
+.quick-install-title span {
+  color: #c7d2fe;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.quick-install-title em {
+  color: #64748b;
+  font-size: 11px;
+  font-style: normal;
+}
+
+.quick-install pre {
+  margin: 0;
+  padding: 10px 22px 22px;
+  background: transparent;
+  overflow-x: auto;
+}
+
+.quick-install code {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #e2e8f0;
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.quick-install code::before,
+.quick-install code::after {
+  content: none;
+}
+
+/* ── feature cards ──────────────────────────────────────────────────────── */
+
+.VPFeatures {
+  padding-top: 44px;
+}
+
+.VPFeature {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.68), transparent 55%),
+    var(--vp-c-bg-soft);
+  transition: transform 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+}
+
+.dark .VPFeature {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 55%),
+    var(--vp-c-bg-soft);
+}
+
+.VPFeature:hover {
+  transform: translateY(-5px);
+  border-color: rgba(99, 102, 241, 0.4);
+  box-shadow: 0 18px 42px rgba(30, 27, 75, 0.1);
+}
+
+.dark .VPFeature:hover {
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32);
+}
+
+.VPFeature .icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 50px;
+  border: 1px solid rgba(99, 102, 241, 0.16);
+  border-radius: 14px;
+  background: var(--vp-c-brand-soft);
+  font-size: 24px;
+}
+
+.VPFeature .title {
+  letter-spacing: -0.01em;
+}
+
+.VPFeature .details {
+  line-height: 1.75;
+}
+
+/* ── sidebar ────────────────────────────────────────────────────────────── */
+
+.VPSidebar {
+  background: var(--vp-c-bg);
+}
+
+.VPSidebarItem.level-1.is-active {
+  border-radius: 9px;
+  background: var(--vp-c-brand-soft);
+}
+
+.VPSidebarItem.level-1.is-active .text {
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
+}
+
+.VPSidebarItem .text {
+  line-height: 1.55;
+}
+
+.VPSidebarItem.level-0 > .item > .text {
+  letter-spacing: 0.02em;
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--vp-c-text-3);
+}
+
+/* ── document ───────────────────────────────────────────────────────────── */
+
+.vp-doc h1 {
+  letter-spacing: -0.04em;
+  font-size: clamp(2rem, 3.2vw, 2.6rem);
+  line-height: 1.18;
+}
+
+.vp-doc h2 {
+  margin-top: 2.6rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--vp-c-divider);
+  letter-spacing: -0.025em;
+}
+
+.vp-doc h3 {
+  margin-top: 1.8rem;
+  letter-spacing: -0.015em;
+}
+
+.vp-doc p,
+.vp-doc li {
+  line-height: 1.85;
+}
+
+.vp-doc a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
+
+.vp-doc tr:nth-child(2n) {
+  background: var(--vp-c-bg-soft);
+}
+
+.vp-doc th {
+  background: var(--vp-c-bg-alt);
+  letter-spacing: 0.01em;
+}
+
+.vp-doc div[class*='language-'] {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 13px;
+  box-shadow: 0 8px 24px rgba(30, 27, 75, 0.04);
+}
+
+.dark .vp-doc div[class*='language-'] {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.vp-doc :not(pre) > code {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 5px;
+  background: var(--vp-c-bg-alt);
+  color: var(--vp-c-brand-1);
+}
+
+.custom-block {
+  border-radius: 12px;
+}
+
+/* ── outline / footer ───────────────────────────────────────────────────── */
+
+.VPDocAsideOutline .outline-title {
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--vp-c-text-3);
+}
+
+.VPFooter {
+  border-top: 1px solid var(--vp-c-divider);
+  background: transparent;
+}
+
+.VPFooter .message {
+  letter-spacing: 0.01em;
+}
+
+/* ── responsive ─────────────────────────────────────────────────────────── */
+
+@media (max-width: 768px) {
+  .VPHomeHero {
+    padding-top: 56px;
+  }
+
+  .VPHero .text {
+    letter-spacing: 0.12em;
+  }
+
+  .VPHero .image-src {
+    max-width: 150px;
+    max-height: 150px;
+  }
+
+  .VPFeatures {
+    padding-top: 26px;
+  }
+}

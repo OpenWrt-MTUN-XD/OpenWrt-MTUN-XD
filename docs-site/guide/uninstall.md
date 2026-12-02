@@ -26,11 +26,7 @@ mtun-xd uninstall --purge
 
 ## 卸载后检查
 
-```sh
-mtun-xd doctor
-```
-
-或者自行检查：
+套件卸载后 `mtun-xd` 命令已经不存在，不能再跑 `mtun-xd doctor`。用 shell 检查：
 
 ```sh
 ls -l /www/cgi-bin/mihomo-apply /www/cgi-bin/mihomo-sub
@@ -38,6 +34,8 @@ ls -ld /etc/mihomo /etc/mihomo-toolpass
 ls -l /etc/init.d /etc/rc.d | grep -E 'mtun|mihomo'
 find /tmp -maxdepth 1 -name 'mtun-xd*' -o -name 'mihomo-sub*'
 ```
+
+想保留自检能力，可以在卸载前先跑一次 `mtun-xd doctor` 并记录结果。
 
 ## 残留范围
 

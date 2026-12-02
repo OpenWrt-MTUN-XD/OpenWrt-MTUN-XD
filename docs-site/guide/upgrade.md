@@ -27,7 +27,7 @@ mtun-xd ui
 mtun-xd tool
 ```
 
-更新会整目录重铺 `/etc/mihomo/ui/config`，对该目录的本地修改不保留；负责面板主题跟随的 `theme-hint.js` 由安装流程重新补写。
+更新会整目录重铺 `/etc/mihomo/ui/config`，对该目录的本地修改不保留。主题相关脚本有两份：`/etc/mihomo/ui/config/theme.js` 负责面板跟随 LuCI 明暗，重铺后由套件重新写入；`/etc/mihomo/ui/config/theme-hint.js` 负责配置工具页的明暗判断，随安装包一起铺回。
 
 需要保留的只有 `/etc/mihomo/config.yaml`。页面中的节点与规则不写入浏览器存储，刷新或关闭页面即清空。
 

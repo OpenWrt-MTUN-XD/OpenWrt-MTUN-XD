@@ -5,27 +5,21 @@
 ## 当前上线地址
 
 ```text
-https://openwrt-mtun-xd.github.io/OpenWrt-MTUN-XD/
+https://docs.mtun-xd.wxcircle.top/
 ```
 
-由 `.github/workflows/docs-pages.yml` 自动构建并部署到 GitHub Pages。
+由 `.github/workflows/docs-pages.yml` 自动构建并部署到 GitHub Pages。默认地址 `https://openwrt-mtun-xd.github.io/OpenWrt-MTUN-XD/` 会 301 跳转至 `docs.mtun-xd.wxcircle.top`。
 
-## 自定义域
+## 自定义域配置
 
-目标：
-
-```text
-https://docs.mtun-xd.wxcircle.top
-```
-
-需要两条记录：
+当前已生效：
 
 ```text
 GitHub Pages → Custom domain → docs.mtun-xd.wxcircle.top
-DNS → CNAME docs → openwrt-mtun-xd.github.io
+DNS → CNAME docs.mtun-xd → openwrt-mtun-xd.github.io
 ```
 
-DNS 配好后 GitHub Pages 会签发证书。
+DNS 为 Cloudflare 的 `wxcircle.top` 区域，代理状态使用 DNS only。
 
 ## 本地构建
 
@@ -41,33 +35,10 @@ npm run docs:build
 docs-site/.vitepress/dist
 ```
 
-## Cloudflare Pages
-
-新建 Pages 项目：
-
-```text
-项目名：mtun-xd-docs
-构建命令：npm run docs:build
-输出目录：.vitepress/dist
-根目录：docs-site
-```
-
-绑定自定义域：
-
-```text
-docs.mtun-xd.wxcircle.top
-```
-
-也可以把 `docs-site/.vitepress/dist` 作为静态目录，用 Wrangler 部署到独立 Worker：
-
-```sh
-npx wrangler pages deploy docs-site/.vitepress/dist --project-name mtun-xd-docs
-```
-
 ## 内容维护
 
 ```text
-docs-site/guide/        安装、升级、卸载、订阅
+docs-site/guide/        安装、升级、卸载、节点导入
 docs-site/config/       TUN、DNS、分流、80
 docs-site/reference/    命令、路径、发布
 docs-site/troubleshooting.md

@@ -47,9 +47,23 @@ ls -l /etc/mihomo/ui/config/mihomo-sub
 
 CGI 必须可执行，且软链目标存在。
 
-## 上游面板版本错标
+## 上游 Release 的 tag 与包内版本不一致
 
-安装器会校验 SHA-256；如果 tag 与包内 `appVersion` 不一致，会按包内实际版本安装并提示。
+触发条件：MetaCubeX/metacubexd 的 Release tag 与压缩包内 `index.html` 的 `appVersion` 不同。
+
+安装器会先校验 Release 资产的 SHA-256，再读取包内实际版本。提示有两种：
+
+```text
+✔ 面板：已装 <实际版本>（上游标记 <tag 版本>，SHA-256 已校验；内容相同，未替换）
+⚠️ 面板：上游标记 <tag 版本>、包内实为 <实际版本>（SHA-256 已校验）
+```
+
+处理方式：
+
+- 安装器以包内实际版本为准，不中止安装。
+- 已安装且内容相同时不会重复替换。
+- 需要确认版本时执行 `mtun-xd status`，不要以 Release tag 为准。
+- 这是上游发版问题，不需要修改本地配置；等上游发布修正版后再执行 `mtun-xd ui`。
 
 ## 彻底清理
 

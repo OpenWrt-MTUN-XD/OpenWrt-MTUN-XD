@@ -53,4 +53,10 @@ mtun-xd uninstall --keep-config
 mtun-xd selfcheck
 mtun-xd seed-panel
 mtun-xd install-log
+mtun-xd update-panel
 ```
+
+- `selfcheck`：执行开机自检，检查并修复套件状态；会获取安装锁，抢不到时安静退出。等同于开机 `mtun-xd-selfcheck` 执行的那一步。
+- `seed-panel`：按当前配置重写面板的 `config.js`，会获取安装锁，避免和换面板并发。
+- `install-log [行数]`：读取 `/tmp/mtun-xd.install.log`，默认最后 40 行；只有以 `sh -s -- bg` 后台安装时才生成，日志不存在时返回失败。
+- `update-panel`：只更新 MetaCubeXD 面板，不碰核心和配置工具；会获取安装锁。

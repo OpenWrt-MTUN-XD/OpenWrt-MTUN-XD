@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/actions/workflows/ci.yml"><img src="https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://docs.mtun-xd.wxcircle.top/"><img src="https://img.shields.io/badge/docs-online-6366f1" alt="文档"></a>
 </p>
 
 ---

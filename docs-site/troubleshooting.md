@@ -35,7 +35,7 @@ auto redirect: netlink receive: no such file or directory
 菜单入口：
 
 ```text
-LuCI → 配置工具 → 机场订阅
+LuCI → 配置工具 → 节点导入 → 机场订阅
 ```
 
 如果提示“无法连接订阅拉取接口”：

@@ -36,9 +36,9 @@ export default defineConfig({
           items: [
             { text: '安装', link: '/guide/install' },
             { text: '升级', link: '/guide/upgrade' },
+            { text: '节点导入', link: '/guide/import' },
             { text: '配置工具使用', link: '/guide/config-tool' },
             { text: '卸载', link: '/guide/uninstall' },
-            { text: '机场订阅', link: '/guide/subscription' },
           ],
         },
       ],

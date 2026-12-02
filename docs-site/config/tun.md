@@ -47,7 +47,7 @@ lsmod | grep nf_tables
 nft list tables
 ```
 
-nftables 不可用时，将配置中的 `auto-redirect` 设为 `false`，然后重启内核：
+nftables 不可用时，将配置中的 `auto-redirect` 设为 `false`，随后重启内核：
 
 ```sh
 /etc/init.d/mihomo restart

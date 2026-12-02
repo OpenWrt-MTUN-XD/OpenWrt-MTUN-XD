@@ -36,9 +36,7 @@ auto redirect: netlink receive: no such file or directory
 
 菜单入口：
 
-```text
-LuCI → 配置工具 → 节点导入 → 机场订阅
-```
+`LuCI → 配置工具 → 节点导入 → 机场订阅`
 
 若提示「无法连接订阅拉取接口」：
 
@@ -48,6 +46,8 @@ ls -l /etc/mihomo/ui/config/mihomo-sub
 ```
 
 CGI 必须可执行，且软链目标存在。
+
+各状态码与标识的含义见[节点导入](/guide/import#常见失败)。
 
 ## 上游 Release 的 tag 与包内版本不一致
 

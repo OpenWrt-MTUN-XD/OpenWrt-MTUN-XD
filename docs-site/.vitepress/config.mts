@@ -69,6 +69,7 @@ export default defineConfig({
             { text: '命令行', link: '/reference/cli' },
             { text: '文件与路径', link: '/reference/files' },
             { text: '发布与校验', link: '/reference/release' },
+        { text: '术语表', link: '/reference/glossary' },
           ],
         },
       ],

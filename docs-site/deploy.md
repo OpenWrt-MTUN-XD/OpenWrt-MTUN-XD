@@ -2,11 +2,30 @@
 
 本文档站是独立 VitePress 站点，不放进安装产物 `dist/`。
 
-## 目标
+## 当前上线地址
+
+```text
+https://openwrt-mtun-xd.github.io/OpenWrt-MTUN-XD/
+```
+
+由 `.github/workflows/docs-pages.yml` 自动构建并部署到 GitHub Pages。
+
+## 自定义域
+
+目标：
 
 ```text
 https://docs.mtun-xd.wxcircle.top
 ```
+
+需要两条记录：
+
+```text
+GitHub Pages → Custom domain → docs.mtun-xd.wxcircle.top
+DNS → CNAME docs → openwrt-mtun-xd.github.io
+```
+
+DNS 配好后 GitHub Pages 会签发证书。
 
 ## 本地构建
 

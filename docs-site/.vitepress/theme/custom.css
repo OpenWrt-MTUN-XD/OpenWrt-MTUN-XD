@@ -164,6 +164,12 @@ body {
   opacity: 0.92;
 }
 
+/* 墨色标识在暗色下反相，和纸色底的关系保持一致 */
+.dark .VPNavBarTitle .title img,
+.dark .VPHero .image-src {
+  filter: invert(1);
+}
+
 .VPHero .actions {
   gap: 10px;
   padding-top: 32px;

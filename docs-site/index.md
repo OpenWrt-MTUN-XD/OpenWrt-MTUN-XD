@@ -5,7 +5,7 @@ hero:
   name: 墨枢云境
   tagline: OpenWrt / iStoreOS 上的 Mihomo 核心、面板与配置工具
   image:
-    src: /logo.svg
+    src: /logo-ink.svg
     alt: MTUN-XD
   actions:
     - theme: brand

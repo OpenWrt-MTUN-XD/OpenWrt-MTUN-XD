@@ -16,15 +16,15 @@ export default defineConfig({
   },
 
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
-    ['link', { rel: 'apple-touch-icon', href: '/logo.svg' }],
-    ['meta', { name: 'theme-color', content: '#6366f1' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-ink.svg' }],
+    ['link', { rel: 'apple-touch-icon', href: '/logo-ink.svg' }],
+    ['meta', { name: 'theme-color', content: '#17181a' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'MTUN-XD 文档' }],
   ],
 
   themeConfig: {
-    logo: '/logo.svg',
+    logo: '/logo-ink.svg',
     siteTitle: 'MTUN-XD',
 
     nav: [

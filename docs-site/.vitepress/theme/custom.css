@@ -417,13 +417,16 @@ body {
 
 .VPSidebarItem.level-1.is-active {
   background: transparent;
-  box-shadow: inset 2px 0 0 var(--vp-c-brand-1);
   border-radius: 0;
 }
 
 .VPSidebarItem.level-1.is-active .text {
   color: var(--vp-c-brand-1);
   font-weight: 600;
+}
+
+.VPSidebarItem.level-1:not(.is-active) .item:hover .text {
+  color: var(--vp-c-text-1);
 }
 
 .VPSidebarItem .text {

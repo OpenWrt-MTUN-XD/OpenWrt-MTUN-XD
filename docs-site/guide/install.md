@@ -1,5 +1,7 @@
 # 安装
 
+本文说明 MTUN-XD 在 OpenWrt / iStoreOS 上的安装步骤与安装后检查方法。
+
 ## 支持环境
 
 - OpenWrt / iStoreOS，x86_64 或 aarch64

@@ -1,5 +1,7 @@
 # TUN
 
+本文说明默认 TUN 配置、auto-route 与 auto-redirect 的依赖关系及启动失败的排查方法。
+
 MTUN-XD 默认生成开启 TUN 的配置：
 
 ```yaml

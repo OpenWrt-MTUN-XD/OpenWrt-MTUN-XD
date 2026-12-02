@@ -2,22 +2,22 @@
 
 本文说明 80 端口的挂载方案与适配顺序。
 
-MTUN-XD 把面板和 API 统一挂到 80 端口：
+MTUN-XD 将面板与 API 统一挂载到 80 端口：
 
-```text
-/            LuCI
-/ui/         MetaCubeXD
-/version     mihomo API
-```
+| 路径 | 服务 |
+| --- | --- |
+| `/` | LuCI |
+| `/ui/` | MetaCubeXD |
+| `/version` | mihomo API |
 
 ## 适配顺序
 
-```text
-1. uhttpd 支持 Proxy raw stream → 原生 proxy_prefix
-2. nginx 占用 80 → nginx locations
-3. 否则 → 独立 HAProxy 实例
-4. 都不可用 → 明确提示直接访问 :9090
-```
+按以下顺序尝试，命中即停止：
+
+1. uhttpd 支持 `Proxy raw stream`：使用原生 `proxy_prefix`
+2. nginx 占用 80：写入 nginx locations
+3. 以上均不适用：启动独立 HAProxy 实例
+4. 全部不可用：提示直接访问 `:9090`
 
 ## 检查
 
@@ -27,11 +27,11 @@ uci show uhttpd.main.proxy_prefix
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/ui/
 ```
 
-## nginx / HAProxy 注意
+## nginx 与 HAProxy 注意事项
 
-- nginx 方案会生成 `/etc/nginx/conf.d/mtun-xd.locations`
-- HAProxy 使用独立配置、PID 和 init
+- nginx 方案生成 `/etc/nginx/conf.d/mtun-xd.locations`
+- HAProxy 使用独立配置、PID 与 init 脚本
 - 不覆盖外部 `/etc/haproxy.cfg`
-- 卸载或 `expose off` 会还原 uhttpd 监听
+- 卸载或执行 `expose off` 时还原 uhttpd 监听
 
-若 80 已被其他服务占用，不应强制覆盖；改用面板 9090 地址，或先调整端口占用。
+80 端口已被其他服务占用时不应强制覆盖，应改用面板 9090 地址，或先调整端口占用。

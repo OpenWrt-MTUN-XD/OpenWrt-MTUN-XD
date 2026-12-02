@@ -31,6 +31,17 @@ features:
     details: apk / ipk、dist、kit 与 Release 由 CI 统一生成并校验。
 ---
 
+<p align="center" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:28px 0 8px">
+  <a href="https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/releases/latest" target="_blank" rel="noreferrer">
+    <img alt="latest release" src="https://img.shields.io/github/v/release/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD?label=release&color=6366f1">
+  </a>
+  <img alt="OpenWrt / iStoreOS" src="https://img.shields.io/badge/OpenWrt-iStoreOS-00a98f">
+  <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue">
+  <a href="https://docs.mtun-xd.wxcircle.top/" target="_blank" rel="noreferrer">
+    <img alt="docs online" src="https://img.shields.io/badge/docs-online-6366f1">
+  </a>
+</p>
+
 ## 从这里开始
 
 - [安装 MTUN-XD](/guide/install)

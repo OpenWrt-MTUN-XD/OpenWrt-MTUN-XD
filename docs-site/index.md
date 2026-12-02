@@ -33,7 +33,7 @@ features:
 <div class="quick-install">
   <div class="quick-install-title">
     <span>快速开始</span>
-    <em>复制到路由器执行</em>
+    <button type="button" class="quick-install-copy" aria-label="复制快速开始命令">复制</button>
   </div>
   <pre><code>curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh
 sh /tmp/mtun-xd-install.sh</code></pre>

@@ -34,6 +34,7 @@ features:
 ## 从这里开始
 
 - [安装 MTUN-XD](/guide/install)
+- [配置工具使用](/guide/config-tool)
 - [拉取机场订阅](/guide/subscription)
 - [配置 TUN](/config/tun)
 - [卸载与残留检查](/guide/uninstall)

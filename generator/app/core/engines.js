@@ -797,14 +797,16 @@
       A('    type: select');
       A('    hidden: ' + (showStandalone ? 'false' : 'true'));
       A('    proxies:');
-      A('      - DIRECT');
-      A('      - REJECT');
       if (showStandalone) {
+        // 可见的 GLOBAL 只承载单独节点；默认选中第一个，切全局模式时不会落回 DIRECT。
         for (var sm = 0; sm < standalone.length; sm++) {
           A('      - ' + yq(standalone[sm].name));
         }
-        // 面板测速 / 组健康检查需要 url；GLOBAL 可见时才写。
-        A('    url: "' + health_url + '"');
+        // 面板测速 / 组健康检查固定走 gstatic。
+        A('    url: "' + HEALTH_URL_INTL + '"');
+      } else {
+        A('      - DIRECT');
+        A('      - REJECT');
       }
       A('');
       for (var gj = 0; gj < groupDefs.length; gj++) {

@@ -150,7 +150,7 @@ describe('buildConfig：模式分派', () => {
     const d = yamlOf();
     const g = d['proxy-groups'].find((x) => x.name === 'GLOBAL');
     expect(g.hidden).toBe(false);
-    expect(g.proxies).toEqual(['DIRECT', 'REJECT', names[0]]);
+    expect(g.proxies).toEqual([names[0]]);
     expect(g.url).toBe('https://www.gstatic.com/generate_204');
     expect(d.rules).toContain('DOMAIN,a.com,' + names[0]);
     const smart = d['proxy-groups'].find((x) => x.name === '目标⚡固定');
@@ -167,7 +167,7 @@ describe('buildConfig：模式分派', () => {
     ];
     const g = yamlOf()['proxy-groups'].find((x) => x.name === 'GLOBAL');
     expect(g.hidden).toBe(false);
-    expect(g.proxies).toEqual(['DIRECT', 'REJECT', names[0], names[1]]);
+    expect(g.proxies).toEqual([names[0], names[1]]);
   });
 
   test('一机一IP：未入组节点计入 GLOBAL', () => {
@@ -176,7 +176,7 @@ describe('buildConfig：模式分派', () => {
     s.customRules = [{ target: 'a.com', actions: [names[0], names[1]] }];
     const g = yamlOf()['proxy-groups'].find((x) => x.name === 'GLOBAL');
     expect(g.hidden).toBe(false);
-    expect(g.proxies).toEqual(['DIRECT', 'REJECT'].concat(names.slice(2)));
+    expect(g.proxies).toEqual(names.slice(2));
   });
 
   test('没有组时不定义 GLOBAL（内置那个本来就只有节点 + 内置出站）', () => {

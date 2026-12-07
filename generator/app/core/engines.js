@@ -427,7 +427,7 @@
     this.auto_select_exclude = [];
     // 自定义规则的多节点出口 → 额外的负载均衡组：[{name, proxies:[节点名...]}]；默认空 = 不输出。
     this.custom_groups = [];
-    // 独立组：把单独节点拆成用户命名的 select 组：[{name, members:[节点名...]}]。
+    // 独享出口组：把单独节点拆成用户命名的 select 组：[{name, members:[节点名...]}]。
     this.standalone_groups = [];
     // true = 所有节点都算被引用（一机一IP 用）；精准分流只写真正引用到的节点
     this.all_proxies_used = false;
@@ -484,7 +484,7 @@
   SplitEngine.AUTO_GROUP = '自动优选';
   // 单独节点（默认出口 / 本地出口 / 规则直接引用）的可见容器。
   // 名称遵循 4 个汉字 + 中间图标；不占用系统保留的 GLOBAL。
-  SplitEngine.STANDALONE_GROUP = '独立🌐节点';
+  SplitEngine.STANDALONE_GROUP = '独享🌐出口';
   // 输出组名：策略名 + 实例图标。界面继续用旧组名，只在生成配置时映射。
   var GROUP_ICONS = ['⚡', '🚀', '💨', '🔥', '🚗', '💎', '💫', '🌠', '🏁', '🌀'];
   // 单测据此校验：每枚图标必须单码点，避免带 U+FE0F 变体选择符导致面板显示不齐。
@@ -537,7 +537,7 @@
       var members = (groups[i] && groups[i].proxies) || [];
       for (j = 0; j < members.length; j++) mark(members[j]);
     }
-    // 独立组选中的单独节点也必须有 proxies 定义
+    // 独享出口组选中的单独节点也必须有 proxies 定义
     var sgroups = this.standalone_groups || [];
     for (i = 0; i < sgroups.length; i++) {
       var smembers = (sgroups[i] && sgroups[i].members) || [];
@@ -777,7 +777,7 @@
         groupedNames[groupDefs[gm].members[gmj]] = true;
       }
     }
-    // 用户配置的独立组：先吃掉成员，剩余节点再进默认「独立🌐节点」。
+    // 用户配置的独享出口组：先吃掉成员，剩余节点再进默认「独享🌐出口」。
     var explicitGroups = [];
     var explicitGroupNames = Object.create(null);
     var assignedMembers = Object.create(null);
@@ -823,7 +823,7 @@
       A('proxy-groups:');
       // ── GLOBAL ─────────────────────────────────────────────────────────
       // 自己定义 GLOBAL（mihomo 认，会跳过内置那个），只放 DIRECT/REJECT 并隐藏。
-      // 单独节点交给用户命名的独立组或默认「独立🌐节点」，不要占用系统保留组。
+      // 单独节点交给用户命名的独享出口组或默认「独享🌐出口」，不要占用系统保留组。
       A('  - name: GLOBAL');
       A('    type: select');
       A('    hidden: true');
@@ -831,7 +831,7 @@
       A('      - DIRECT');
       A('      - REJECT');
       A('');
-      // 用户创建的独立组
+      // 用户创建的独享出口组
       for (var eg = 0; eg < explicitGroups.length; eg++) {
         var egroup = explicitGroups[eg];
         A('  - name: ' + yq(egroup.name));
@@ -843,7 +843,7 @@
         A('    url: "' + HEALTH_URL_INTL + '"');
         A('');
       }
-      // 未分配给任何独立组的单独节点，进入默认独立组
+      // 未分配给任何独享出口组的单独节点，进入默认独享出口组
       if (showStandalone && !explicitGroupNames[SplitEngine.STANDALONE_GROUP]) {
         A('  - name: ' + yq(SplitEngine.STANDALONE_GROUP));
         A('    type: select');

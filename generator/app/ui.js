@@ -1108,9 +1108,9 @@
     box.title = box.disabled ? '先选好节点' : '';
   }
 
-  // ── 独立组 ──────────────────────────────────────────────────
+  // ── 独享出口组 ──────────────────────────────────────────────────
   /**
-   * 独立组只负责把未入组节点拆成多个可见 select 组；成员可多选。
+   * 独享出口组只负责把未入组节点拆成多个可见 select 组；成员可多选。
    * 组名必须为 4 个汉字 + 中间图标，且不能占用 GLOBAL。
    */
   function renderStandaloneGroups() {
@@ -1162,11 +1162,11 @@
     if (!nameEl || !sel) return;
     var name = String(nameEl.value || '').trim();
     if (!MH.validStandaloneGroupName(name)) {
-      toast('独立组名称须为 4 个汉字 + 中间图标，例如 独立🌐节点', 'err');
+      toast('独享出口组名称须为 4 个汉字 + 中间图标，例如 独享🌐出口', 'err');
       return;
     }
     if ((state.standaloneGroups || []).some(function (g) { return g.name === name; })) {
-      toast('独立组名称已存在', 'err');
+      toast('独享出口组名称已存在', 'err');
       return;
     }
     var members = Array.prototype.map.call(sel.selectedOptions || [], function (o) { return o.value; });
@@ -1174,7 +1174,7 @@
       toast('请选择至少一个节点', 'err');
       return;
     }
-    // 独立组成员不再进入智能选择组，避免同一节点在两个组里重复出现
+    // 独享出口组成员不再进入智能选择组，避免同一节点在两个组里重复出现
     members.forEach(function (n) {
       if (state.autoSelectExclude.indexOf(n) === -1) state.autoSelectExclude.push(n);
     });
@@ -1184,7 +1184,7 @@
     renderNodeRoles();
     renderStandaloneGroups();
     refresh();
-    toast('已添加独立组：' + name, 'ok');
+    toast('已添加独享出口组：' + name, 'ok');
   }
 
   // ── 自定义规则列表 ──────────────────────────────────────────
@@ -1292,7 +1292,7 @@
     var rules = splitCustomRules(state.customRules, ['DIRECT'].concat(names));
     // 多节点出口 → 负载均衡组（成员相同的规则共用一个组）
     var groups = makeRuleGroups(rules.nodeRules, names);
-    // 独立组：仅保留当前存在的成员，名称按 4 个汉字 + 图标校验
+    // 独享出口组：仅保留当前存在的成员，名称按 4 个汉字 + 图标校验
     var standaloneGroups = [];
     (state.standaloneGroups || []).forEach(function (g) {
       if (!g || !MH.validStandaloneGroupName(g.name)) return;

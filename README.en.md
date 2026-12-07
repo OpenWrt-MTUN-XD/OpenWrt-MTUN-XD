@@ -41,7 +41,7 @@ predictable behaviour.
 
 ```sh
 python tests/test_package.py      # 212 packaging checks (views, scripts, conventions)
-bun test generator/tests/unit     # 322 unit tests, including byte-exact Golden baselines
+bun test generator/tests/unit     # 324 unit tests, including byte-exact Golden baselines
 sh tools/check-shell.sh           # shell syntax check
 ```
 

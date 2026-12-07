@@ -449,6 +449,30 @@ describe('buildConfig：选项搬运', () => {
     expect(d.rules).not.toContain('DOMAIN,a.com,DIRECT');
   });
 
+  test('后缀与精确同目标共存，不互相吞掉', () => {
+    const s = reset({ mode: 'split', autoSelect: false });
+    const names = s.nodes.map((n) => n.name);
+    s.customRules = [
+      { target: 'a.com', type: 'domain-suffix', action: names[0] },
+      { target: 'a.com', action: names[0] },
+    ];
+    const d = yamlOf();
+    expect(d.rules).toContain('DOMAIN-SUFFIX,a.com,' + names[0]);
+    expect(d.rules).toContain('DOMAIN,a.com,' + names[0]);
+  });
+
+  test('同动作重复后缀只出一条', () => {
+    const s = reset({ mode: 'split', autoSelect: false });
+    const names = s.nodes.map((n) => n.name);
+    s.customRules = [
+      { target: '*.a.com', action: names[0] },
+      { target: '.a.com', action: names[0] },
+    ];
+    const d = yamlOf();
+    const suffixRules = d.rules.filter((r) => r.indexOf('DOMAIN-SUFFIX,a.com,') === 0);
+    expect(suffixRules).toHaveLength(1);
+  });
+
   test('自定义规则：多选节点 → 生成目标🚀固定组，规则指向组名', () => {
     const s = reset({ mode: 'split', autoSelect: false });
     const names = s.nodes.map((n) => n.name);

@@ -203,8 +203,11 @@
 | 域名 | `DOMAIN` / `DOMAIN-SUFFIX` |
 | 公网 IP | `IP-CIDR` / `IP-CIDR6` |
 | 内网 IP | `SRC-IP-CIDR`，按来源设备匹配 |
+| IPv6 | `IP-CIDR6` / `SRC-IP-CIDR`（需开启 IPv6；一机一IP 不支持） |
 
 规则按添加顺序生效，越靠前优先级越高。选择多个节点会生成一个负载均衡组。
+
+一机一IP 恒定关闭 IPv6，IPv6 目标在输入处拦截；精准分流关闭 IPv6 时同样拦截，并提示开启 IPv6 或改用 IPv4。
 
 ### 常用规则
 

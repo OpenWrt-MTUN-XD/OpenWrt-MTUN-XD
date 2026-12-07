@@ -432,6 +432,23 @@ describe('buildConfig：选项搬运', () => {
     expect(rules).toContain('DOMAIN,b.com,DIRECT');
   });
 
+  test('域名后缀 → 节点：生成 DOMAIN-SUFFIX', () => {
+    const s = reset({ mode: 'split', autoSelect: false });
+    const names = s.nodes.map((n) => n.name);
+    s.customRules = [{ target: '*.a.com', action: names[0] }];
+    const d = yamlOf();
+    expect(d.rules).toContain('DOMAIN-SUFFIX,a.com,' + names[0]);
+    expect(d.rules).not.toContain('DOMAIN,a.com,' + names[0]);
+  });
+
+  test('域名后缀 → 直连：留在自定义规则块', () => {
+    const s = reset({ mode: 'split', autoSelect: false });
+    s.customRules = [{ target: '.a.com', actions: ['DIRECT'] }];
+    const d = yamlOf();
+    expect(d.rules).toContain('DOMAIN-SUFFIX,a.com,DIRECT');
+    expect(d.rules).not.toContain('DOMAIN,a.com,DIRECT');
+  });
+
   test('自定义规则：多选节点 → 生成目标🚀固定组，规则指向组名', () => {
     const s = reset({ mode: 'split', autoSelect: false });
     const names = s.nodes.map((n) => n.name);

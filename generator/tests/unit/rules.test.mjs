@@ -50,3 +50,31 @@ describe('IPv6 规则目标拦截', () => {
     expect(ui.v6TargetBlocked('split', false, '')).toBe('');
   });
 });
+
+describe('域名后缀目标', () => {
+  test('suffixTarget：*. 与 . 等价，去除前缀', () => {
+    expect(MH.suffixTarget('*.a.com')).toBe('a.com');
+    expect(MH.suffixTarget('.a.com')).toBe('a.com');
+  });
+
+  test('suffixTarget：裸域名 / IP / 空值不识别', () => {
+    expect(MH.suffixTarget('a.com')).toBe('');
+    expect(MH.suffixTarget('1.2.3.4')).toBe('');
+    expect(MH.suffixTarget('')).toBe('');
+  });
+
+  test('suffixTarget：拒绝非最左通配符与残缺写法', () => {
+    expect(MH.suffixTarget('*.a.*.com')).toBe('');
+    expect(MH.suffixTarget('*')).toBe('');
+    expect(MH.suffixTarget('*.')).toBe('');
+    expect(MH.suffixTarget('a.*.com')).toBe('');
+    expect(MH.suffixTarget('example.*')).toBe('');
+  });
+
+  test('ruleEntryForTarget：两种写法归一为同一条后缀规则', () => {
+    const a = ui.ruleEntryForTarget('*.a.com', ['N']);
+    const b = ui.ruleEntryForTarget('.a.com', ['N']);
+    expect(a).toEqual({ target: 'a.com', type: 'domain-suffix', actions: ['N'] });
+    expect(b).toEqual(a);
+  });
+});

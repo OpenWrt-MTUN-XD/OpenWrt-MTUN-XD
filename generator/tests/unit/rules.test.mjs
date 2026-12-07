@@ -30,3 +30,23 @@ describe('自定义规则出口', () => {
     expect(ui.narrowRuleActions(['DIRECT'], ['A'])).toEqual(['DIRECT']);
   });
 });
+
+describe('IPv6 规则目标拦截', () => {
+  test('内网控制：IPv6 目标被拦截', () => {
+    expect(ui.v6TargetBlocked('oneip', false, 'fd00::/64')).toBe('oneip');
+  });
+
+  test('精准分流关闭 IPv6：IPv6 目标被拦截', () => {
+    expect(ui.v6TargetBlocked('split', false, 'fd00::/64')).toBe('ipv6-off');
+  });
+
+  test('精准分流开启 IPv6：IPv6 目标放行', () => {
+    expect(ui.v6TargetBlocked('split', true, 'fd00::/64')).toBe('');
+  });
+
+  test('IPv4 / 域名 / 空目标不拦截', () => {
+    expect(ui.v6TargetBlocked('split', false, '192.168.1.0/24')).toBe('');
+    expect(ui.v6TargetBlocked('split', false, 'example.com')).toBe('');
+    expect(ui.v6TargetBlocked('split', false, '')).toBe('');
+  });
+});

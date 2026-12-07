@@ -32,6 +32,9 @@
       // `GEOSITE,<分类>,<出口>`。一个节点 = 直接走它，多个 = 生成负载均衡组（智能选择 /
       // 默认出口已占用的节点不出现在出口选项里）。旧形态 { target, action } 仍兼容。
       customRules: [],
+    // 独立组：把单独节点拆成多个可见 select 组。
+    // 每项 { name: '独立🌐节点', members: ['节点名'] }；名称由用户填写，4 个汉字 + 中间图标。
+    standaloneGroups: [],
 
       secret: '123456',
       port: 9090,
@@ -209,6 +212,20 @@
    * 注意：单行 `<input>` 的 value 里换行早被浏览器吃掉了，所以 ui.js 那边还得在 `paste`
    * 事件里先用 clipboardData 拿原始文本。
    */
+  /**
+   * 独立组名称：4 个汉字 + 中间至少 1 个图标。
+   * 允许旗帜等多码点图标；不允许空白，也不允许占用系统保留的 GLOBAL。
+   */
+  function validStandaloneGroupName(name) {
+    var s = String(name == null ? '' : name).trim();
+    if (!s || s.toUpperCase() === 'GLOBAL' || /\s/.test(s)) return false;
+    var chars = Array.from(s);
+    var han = chars.filter(function (c) { return /^[\u3400-\u9fff]$/.test(c); }).length;
+    return han === 4 && chars.length > 4;
+  }
+
+  MH.validStandaloneGroupName = validStandaloneGroupName;
+
   function splitRuleTargets(text) {
     return String(text == null ? '' : text)
       .split(/[\s,;，；、]+/)

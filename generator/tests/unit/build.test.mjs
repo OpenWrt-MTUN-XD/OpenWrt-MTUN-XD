@@ -172,6 +172,36 @@ describe('buildConfig：模式分派', () => {
     expect(ig.proxies).toEqual([names[0], names[1]]);
   });
 
+  test('独立组：多个自定义名称与成员分别生成 select 组', () => {
+    const s = reset({ mode: 'split', autoSelect: true });
+    const names = s.nodes.map((n) => n.name);
+    s.autoSelectExclude = [names[0], names[1]];
+    s.standaloneGroups = [
+      { name: '独立🚀节点', members: [names[0]] },
+      { name: '独立💨节点', members: [names[1]] },
+    ];
+    const d = yamlOf();
+    const a = d['proxy-groups'].find((x) => x.name === '独立🚀节点');
+    const b = d['proxy-groups'].find((x) => x.name === '独立💨节点');
+    expect(a.type).toBe('select');
+    expect(a.proxies).toEqual([names[0]]);
+    expect(b.type).toBe('select');
+    expect(b.proxies).toEqual([names[1]]);
+    expect(d['proxy-groups'].some((x) => x.name === '独立🌐节点')).toBe(false);
+  });
+
+  test('独立组：未分配成员进入默认独立组', () => {
+    const s = reset({ mode: 'split', autoSelect: true });
+    const names = s.nodes.map((n) => n.name);
+    s.autoSelectExclude = [names[0], names[1]];
+    s.standaloneGroups = [{ name: '独立🚀节点', members: [names[0]] }];
+    s.customRules = [{ target: 'b.com', action: names[1] }];
+    const d = yamlOf();
+    const auto = d['proxy-groups'].find((x) => x.name === '独立🌐节点');
+    expect(auto).toBeDefined();
+    expect(auto.proxies).toEqual([names[1]]);
+  });
+
   test('一机一IP：未入组节点进入独立组', () => {
     const s = reset({ mode: 'oneip' });
     const names = s.nodes.map((n) => n.name);

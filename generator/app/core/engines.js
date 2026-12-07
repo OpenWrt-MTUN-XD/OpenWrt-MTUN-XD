@@ -427,6 +427,8 @@
     this.auto_select_exclude = [];
     // 自定义规则的多节点出口 → 额外的负载均衡组：[{name, proxies:[节点名...]}]；默认空 = 不输出。
     this.custom_groups = [];
+    // 独立组：把单独节点拆成用户命名的 select 组：[{name, members:[节点名...]}]。
+    this.standalone_groups = [];
     // true = 所有节点都算被引用（一机一IP 用）；精准分流只写真正引用到的节点
     this.all_proxies_used = false;
     this.controller_listen = DEFAULT_LISTEN;
@@ -534,6 +536,12 @@
     for (i = 0; i < groups.length; i++) {
       var members = (groups[i] && groups[i].proxies) || [];
       for (j = 0; j < members.length; j++) mark(members[j]);
+    }
+    // 独立组选中的单独节点也必须有 proxies 定义
+    var sgroups = this.standalone_groups || [];
+    for (i = 0; i < sgroups.length; i++) {
+      var smembers = (sgroups[i] && sgroups[i].members) || [];
+      for (j = 0; j < smembers.length; j++) mark(smembers[j]);
     }
     return this.proxies.filter(function (p) { return used[p.name]; });
   };
@@ -769,11 +777,35 @@
         groupedNames[groupDefs[gm].members[gmj]] = true;
       }
     }
+    // 用户配置的独立组：先吃掉成员，剩余节点再进默认「独立🌐节点」。
+    var explicitGroups = [];
+    var explicitGroupNames = Object.create(null);
+    var assignedMembers = Object.create(null);
+    var rawStandaloneGroups = this.standalone_groups || [];
+    for (var sg = 0; sg < rawStandaloneGroups.length; sg++) {
+      var one = rawStandaloneGroups[sg];
+      if (!one || !one.name || !one.members || !one.members.length) continue;
+      if (String(one.name).toUpperCase() === 'GLOBAL') continue;
+      if (explicitGroupNames[one.name]) continue;
+      var oneMembers = [];
+      for (var sgm = 0; sgm < one.members.length; sgm++) {
+        var memberName = one.members[sgm];
+        if (!memberName || assignedMembers[memberName]) continue;
+        oneMembers.push(memberName);
+        assignedMembers[memberName] = true;
+        groupedNames[memberName] = true;
+      }
+      if (oneMembers.length) {
+        explicitGroupNames[one.name] = true;
+        explicitGroups.push({ name: one.name, members: oneMembers });
+      }
+    }
     var standalone = [];
     for (var ai = 0; ai < active.length; ai++) {
       if (!groupedNames[active[ai].name]) standalone.push(active[ai]);
     }
-    var showStandalone = groupDefs.length > 0 && standalone.length > 0;
+    var hasGroups = groupDefs.length > 0 || explicitGroups.length > 0;
+    var showStandalone = hasGroups && standalone.length > 0;
 
     // 旧组名 → 输出组名（策略名 + 图标）；规则里的引用同步映射。
     var groupMap = Object.create(null);
@@ -787,15 +819,11 @@
     // 其余（出国 / 全局代理）走 gstatic。详见文件顶部 HEALTH_URL_* 的注释。
     var health_url = (this.return_mode || this.mainland) ? HEALTH_URL_CN : HEALTH_URL_INTL;
 
-    if (groupDefs.length) {
+    if (hasGroups) {
       A('proxy-groups:');
       // ── GLOBAL ─────────────────────────────────────────────────────────
-      // 内核默认会把组也塞进 GLOBAL，面板里 GLOBAL 下面就挂着「智能选择 / 负载均衡」，看着乱。
-      // 所以自己定义 GLOBAL（mihomo 认，会跳过内置那个），默认只放 DIRECT/REJECT。
-      // 注意：不写 `include-all-proxies` —— 那行会把所有节点都塞进 GLOBAL；只有真的建了组才这么写。
-      // 注意：代价是全局模式下 GLOBAL 里只有 DIRECT/REJECT，选不到节点/组。
-      // 注意：`hidden: true` 让面板不画这张卡；既然不展示，`url` 也不需要（它只为面板测速服务）。
-      // 例外：有组、同时有未入组的单独节点时，GLOBAL 必须可见并承载这些节点，否则面板无处显示。
+      // 自己定义 GLOBAL（mihomo 认，会跳过内置那个），只放 DIRECT/REJECT 并隐藏。
+      // 单独节点交给用户命名的独立组或默认「独立🌐节点」，不要占用系统保留组。
       A('  - name: GLOBAL');
       A('    type: select');
       A('    hidden: true');
@@ -803,8 +831,20 @@
       A('      - DIRECT');
       A('      - REJECT');
       A('');
-      if (showStandalone) {
-        // 单独节点由独立自定义组承载；GLOBAL 保持系统保留组语义。
+      // 用户创建的独立组
+      for (var eg = 0; eg < explicitGroups.length; eg++) {
+        var egroup = explicitGroups[eg];
+        A('  - name: ' + yq(egroup.name));
+        A('    type: select');
+        A('    proxies:');
+        for (var egm = 0; egm < egroup.members.length; egm++) {
+          A('      - ' + yq(egroup.members[egm]));
+        }
+        A('    url: "' + HEALTH_URL_INTL + '"');
+        A('');
+      }
+      // 未分配给任何独立组的单独节点，进入默认独立组
+      if (showStandalone && !explicitGroupNames[SplitEngine.STANDALONE_GROUP]) {
         A('  - name: ' + yq(SplitEngine.STANDALONE_GROUP));
         A('    type: select');
         A('    proxies:');
@@ -1232,6 +1272,7 @@
     eng.port = this.port;
     eng.controller_listen = this.controller_listen;
     eng.custom_groups = this.custom_groups || [];
+    eng.standalone_groups = this.standalone_groups || [];
     // 不设 webrtc_protect：只有 SplitEngine.genRules 会读，一机一IP 用自己的 genRules。
     // 这里关的是本机 IPv6：一机一IP 只用 IPv4 源 IP 分流，用不上 AAAA。
     eng.ipv6_enabled = false;

@@ -675,3 +675,23 @@ describe('Clash YAML 的出站类型校验', () => {
     expect(MH.yamlDropped()).toBe(0);
   });
 });
+
+describe('保留名与固定组名冲突时改名', () => {
+  test('内核保留名追加 (节点)', () => {
+    expect(MH.dedupeNames([{ name: 'GLOBAL' }])[0].name).toBe('GLOBAL (节点)');
+    for (const n of ['DIRECT', 'REJECT', '自动优选', '独享🌐出口']) {
+      expect(MH.dedupeNames([{ name: n }])[0].name).toBe(n + ' (节点)');
+    }
+  });
+
+  test('大小写与普通组名不误伤', () => {
+    expect(MH.dedupeNames([{ name: 'direct' }])[0].name).toBe('direct');
+    expect(MH.dedupeNames([{ name: '负载均衡' }])[0].name).toBe('负载均衡');
+  });
+
+  test('已存在的 (节点) 名与保留名再冲突时继续递增', () => {
+    const out = MH.dedupeNames([{ name: 'GLOBAL (节点)' }, { name: 'GLOBAL' }]);
+    expect(out[0].name).toBe('GLOBAL (节点)');
+    expect(out[1].name).toBe('GLOBAL (节点) (2)');
+  });
+});

@@ -160,12 +160,25 @@
     return m ? m[1] : s;
   }
 
+  // 内核内置出站与系统组：同名节点会让规则引用落到内置出站，或被内核拒载。
+  var RESERVED_NAMES = ['GLOBAL', 'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE'];
+  // 本工具固定组名：负载均衡N 由 makeRuleGroups 避让节点名，这两个组名固定，只能改节点名。
+  var FIXED_GROUPS = ['自动优选', '独享🌐出口'];
+
+  /** 节点名是否与内核保留名或固定组名冲突（精确匹配，大小写敏感）。 */
+  function isReservedName(n) {
+    var s = String(n == null ? '' : n);
+    return RESERVED_NAMES.indexOf(s) !== -1 || FIXED_GROUPS.indexOf(s) !== -1;
+  }
+  MH.isReservedName = isReservedName;
+
   /** 同名节点加 `(2)` `(3)` 后缀 —— proxy-groups / MATCH 是按名字引用节点的。 */
   function dedupeNames(proxies) {
     var seen = Object.create(null);
     for (var i = 0; i < proxies.length; i++) {
       var p = proxies[i];
-      var base = p.name;
+      // 保留名 / 固定组名冲突时先加 (节点)，再走正常的同名递增。
+      var base = isReservedName(p.name) ? p.name + ' (节点)' : p.name;
       var n = base;
       var k = 2;
       while (seen[n]) { n = base + ' (' + k + ')'; k += 1; }

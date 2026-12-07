@@ -151,6 +151,7 @@ describe('buildConfig：模式分派', () => {
     const g = d['proxy-groups'].find((x) => x.name === 'GLOBAL');
     expect(g.hidden).toBe(false);
     expect(g.proxies).toEqual(['DIRECT', 'REJECT', names[0]]);
+    expect(g.url).toBe('https://www.gstatic.com/generate_204');
     expect(d.rules).toContain('DOMAIN,a.com,' + names[0]);
     const smart = d['proxy-groups'].find((x) => x.name === '目标⚡固定');
     expect(smart.proxies).not.toContain(names[0]);

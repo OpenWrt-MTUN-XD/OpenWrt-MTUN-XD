@@ -169,13 +169,13 @@ describe('buildConfig：模式分派', () => {
     expect(g.proxies).toEqual(['DIRECT', 'REJECT', names[0], names[1]]);
   });
 
-  test('一机一IP：全部节点计入使用中，GLOBAL 列出所有节点', () => {
+  test('一机一IP：未入组节点计入 GLOBAL', () => {
     const s = reset({ mode: 'oneip' });
     const names = s.nodes.map((n) => n.name);
     s.customRules = [{ target: 'a.com', actions: [names[0], names[1]] }];
     const g = yamlOf()['proxy-groups'].find((x) => x.name === 'GLOBAL');
     expect(g.hidden).toBe(false);
-    expect(g.proxies).toEqual(['DIRECT', 'REJECT'].concat(names));
+    expect(g.proxies).toEqual(['DIRECT', 'REJECT'].concat(names.slice(2)));
   });
 
   test('没有组时不定义 GLOBAL（内置那个本来就只有节点 + 内置出站）', () => {

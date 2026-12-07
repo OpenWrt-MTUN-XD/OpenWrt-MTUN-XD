@@ -200,7 +200,8 @@
 
 | 规则类型 | 生成结果 |
 | --- | --- |
-| 域名 | `DOMAIN`，精确匹配，不含子域 |
+| 域名（精确） | `DOMAIN`，精确匹配，不含子域 |
+| 域名后缀 | `DOMAIN-SUFFIX`，包含根域本身与其所有子域 |
 | 公网 IP | `IP-CIDR`；IPv6 为 `IP-CIDR6` |
 | 内网 IP | `SRC-IP-CIDR`，按来源设备匹配 |
 | IPv6 目标 | 需开启 IPv6；一机一IP 不支持，输入处拦截 |
@@ -208,6 +209,15 @@
 规则按添加顺序生效，越靠前优先级越高。选择多个节点会生成一个负载均衡组。
 
 一机一IP 恒定关闭 IPv6，IPv6 目标在输入处拦截；精准分流关闭 IPv6 时同样拦截，并提示开启 IPv6 或改用 IPv4。
+
+后缀匹配写法：
+
+| 输入写法 | 生成结果 | 匹配范围 |
+| --- | --- | --- |
+| `example.com` | `DOMAIN,example.com` | 仅精确匹配该域名 |
+| `*.example.com` | `DOMAIN-SUFFIX,example.com` | 根域 `example.com` 及其所有子域 |
+| `.example.com` | `DOMAIN-SUFFIX,example.com` | 与 `*.example.com` 等价 |
+| `a.*.com` / `*` / `*.` / `example.*` | 拒绝 | 通配符只允许最左一段 |
 
 ### 常用规则
 

@@ -156,6 +156,28 @@ describe('buildConfig：模式分派', () => {
     expect(smart.proxies).not.toContain(names[0]);
   });
 
+  test('两个单独节点：按配置顺序挂在 GLOBAL 之后', () => {
+    const s = reset({ mode: 'split', autoSelect: true });
+    const names = s.nodes.map((n) => n.name);
+    s.autoSelectExclude = [names[0], names[1]];
+    s.customRules = [
+      { target: 'a.com', action: names[0] },
+      { target: 'b.com', action: names[1] },
+    ];
+    const g = yamlOf()['proxy-groups'].find((x) => x.name === 'GLOBAL');
+    expect(g.hidden).toBe(false);
+    expect(g.proxies).toEqual(['DIRECT', 'REJECT', names[0], names[1]]);
+  });
+
+  test('一机一IP：全部节点计入使用中，GLOBAL 列出所有节点', () => {
+    const s = reset({ mode: 'oneip' });
+    const names = s.nodes.map((n) => n.name);
+    s.customRules = [{ target: 'a.com', actions: [names[0], names[1]] }];
+    const g = yamlOf()['proxy-groups'].find((x) => x.name === 'GLOBAL');
+    expect(g.hidden).toBe(false);
+    expect(g.proxies).toEqual(['DIRECT', 'REJECT'].concat(names));
+  });
+
   test('没有组时不定义 GLOBAL（内置那个本来就只有节点 + 内置出站）', () => {
     reset({ mode: 'split', autoSelect: false });
     expect(yamlOf()['proxy-groups']).toBeUndefined();

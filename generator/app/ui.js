@@ -84,7 +84,7 @@
   }
 
   /**
-   * 把三条常用规则按 TK → TC → AI 排好，仍放在它们第一次出现的位置上；只动这三条。
+   * 把预设规则按固定顺序排好，仍放在它们第一次出现的位置上；只动预设规则。
    */
   function orderPresetRules() {
     var first = -1;
@@ -665,7 +665,7 @@
     // 只是没勾「启用 sniffer」时**不能**藏整张卡 —— 还得留着它给人重新打开，
     // 那种情况只收起端口 / skip 那几栏。
     $('sniffer-detail-grid').hidden = snifferDead || !state.snifferEnable;
-    // 常用规则整块永远显示（TK / TC / AI 任何模式都不隐藏、也不自动清掉）。
+    // 常用规则整块永远显示（任何模式都不隐藏、也不自动清掉）。
     // 本地出口只在精准分流正常模式有意义（回国 / 全局 / 一机一IP 都收起）。
     var localOff = state.mode !== 'split' || returnModeOn() || !!state.globalProxy;
     var local = $('rules-local');

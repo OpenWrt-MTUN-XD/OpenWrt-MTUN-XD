@@ -480,6 +480,9 @@
    * 基线里 tests/golden/bless.mjs 用本常量装配，不写字面量。
    */
   SplitEngine.AUTO_GROUP = '自动优选';
+  // 单独节点（默认出口 / 本地出口 / 规则直接引用）的可见容器。
+  // 名称遵循 4 个汉字 + 中间图标；不占用系统保留的 GLOBAL。
+  SplitEngine.STANDALONE_GROUP = '独立🌐节点';
   // 输出组名：策略名 + 实例图标。界面继续用旧组名，只在生成配置时映射。
   var GROUP_ICONS = ['⚡', '🚀', '💨', '🔥', '🚗', '💎', '💫', '🌠', '🏁', '🌀'];
   // 单测据此校验：每枚图标必须单码点，避免带 U+FE0F 变体选择符导致面板显示不齐。
@@ -795,20 +798,22 @@
       // 例外：有组、同时有未入组的单独节点时，GLOBAL 必须可见并承载这些节点，否则面板无处显示。
       A('  - name: GLOBAL');
       A('    type: select');
-      A('    hidden: ' + (showStandalone ? 'false' : 'true'));
+      A('    hidden: true');
       A('    proxies:');
+      A('      - DIRECT');
+      A('      - REJECT');
+      A('');
       if (showStandalone) {
-        // 可见的 GLOBAL 只承载单独节点；默认选中第一个，切全局模式时不会落回 DIRECT。
+        // 单独节点由独立自定义组承载；GLOBAL 保持系统保留组语义。
+        A('  - name: ' + yq(SplitEngine.STANDALONE_GROUP));
+        A('    type: select');
+        A('    proxies:');
         for (var sm = 0; sm < standalone.length; sm++) {
           A('      - ' + yq(standalone[sm].name));
         }
-        // 面板测速 / 组健康检查固定走 gstatic。
         A('    url: "' + HEALTH_URL_INTL + '"');
-      } else {
-        A('      - DIRECT');
-        A('      - REJECT');
+        A('');
       }
-      A('');
       for (var gj = 0; gj < groupDefs.length; gj++) {
         var gd = groupDefs[gj];
         A('  - name: ' + yq(gd.outName || gd.name));

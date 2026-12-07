@@ -132,6 +132,15 @@
     return ['DIRECT'];
   }
 
+  /** 当前可用的独享出口组名。 */
+  function standaloneGroupNames() {
+    return (state.standaloneGroups || []).map(function (g) { return g.name; });
+  }
+
+  function isStandaloneGroup(name) {
+    return standaloneGroupNames().indexOf(name) !== -1;
+  }
+
   /**
    * 「自定义规则」的出口选项（上面不选的肯定给下面）：
    *   · 一机一IP → 全部节点（每个节点分自己的内网 IP，没有「占用」）；
@@ -139,14 +148,22 @@
    *   · 精准分流（不带智能选择）→ 除默认出口外的节点。
    */
   function ruleOptions(names) {
-    if (state.mode !== 'split') return names.slice();
-    if (state.autoSelect && names.length >= 2) {
-      return names.filter(function (n) {
+    var opts;
+    if (state.mode !== 'split') {
+      opts = names.slice();
+    } else if (state.autoSelect && names.length >= 2) {
+      opts = names.filter(function (n) {
         return state.autoSelectExclude.indexOf(n) !== -1;
       });
+    } else {
+      var def = names.indexOf(state.defaultNode) !== -1 ? state.defaultNode : names[0];
+      opts = names.filter(function (n) { return n !== def; });
     }
-    var def = names.indexOf(state.defaultNode) !== -1 ? state.defaultNode : names[0];
-    return names.filter(function (n) { return n !== def; });
+    // 独享出口组本身就是规则出口，必须出现在动作菜单里。
+    standaloneGroupNames().forEach(function (g) {
+      if (opts.indexOf(g) === -1) opts.push(g);
+    });
+    return opts;
   }
 
   function $(id) { return doc.getElementById(id); }
@@ -317,10 +334,14 @@
    * 纯函数，单测直接测。
    */
   function validRuleActions(selected, names) {
+    var groups = standaloneGroupNames();
     var acts = (selected || []).filter(function (a) {
-      return a === 'DIRECT' || (names || []).indexOf(a) !== -1;
+      return a === 'DIRECT' || (names || []).indexOf(a) !== -1 || groups.indexOf(a) !== -1;
     });
     if (!acts.length || acts.indexOf('DIRECT') !== -1) return ['DIRECT'];
+    // 独享出口组只能单独作为动作，不能与节点混选。
+    var groupActs = acts.filter(function (a) { return groups.indexOf(a) !== -1; });
+    if (groupActs.length) return [groupActs[0]];
     return acts;
   }
 
@@ -330,9 +351,10 @@
     var excluded = names.filter(function (n) {
       return state.autoSelectExclude.indexOf(n) !== -1;
     });
+    var groupNames = standaloneGroupNames();
     state.customRules = state.customRules.filter(function (r) {
       var acts = ruleActionsOf(r).filter(function (a) {
-        return a === 'DIRECT' || names.indexOf(a) !== -1;
+        return a === 'DIRECT' || names.indexOf(a) !== -1 || groupNames.indexOf(a) !== -1;
       });
       // 节点全被删光了 → 这条规则确实没有意义
       if (!acts.length) return false;
@@ -353,6 +375,7 @@
    */
   function makeRuleGroups(nodeRules, names) {
     var groups = [], seen = Object.create(null), seq = 0;
+    var groupNames = standaloneGroupNames();
     // 只有精准分流才有「智能组占用节点」这回事；一机一IP 里所有节点随便选
     var smartOn = state.mode === 'split' && state.autoSelect && names.length >= 2;
     // 智能选择下，能参与自定义规则的只有反选的节点
@@ -362,10 +385,16 @@
     nodeRules.forEach(function (r) {
       // DIRECT 只可能出现在 GeoSite 规则里（普通规则的 DIRECT 已经进直连块）
       var original = (r.actions || []).filter(function (a) {
-        return a === 'DIRECT' || names.indexOf(a) !== -1;
+        return a === 'DIRECT' || names.indexOf(a) !== -1 || groupNames.indexOf(a) !== -1;
       });
       var acts = original.slice();
       if (acts.indexOf('DIRECT') !== -1) acts = ['DIRECT'];
+      // 独享出口组是单动作，不参与负载均衡组构造
+      var groupActs = acts.filter(function (a) { return groupNames.indexOf(a) !== -1; });
+      if (groupActs.length) {
+        r.action = groupActs[0];
+        return;
+      }
       if (smartOn && acts.length > 1) {
         // 多选组只收反选节点（避免和智能组重叠）；
         // 单选不动 —— 直接指向某个节点（哪怕它在智能组里）本身是合法规则。
@@ -932,7 +961,14 @@
       closeRuleMenu();
       return;
     }
-    var cur = ruleActions.filter(function (a) { return a !== 'DIRECT'; });
+    if (isStandaloneGroup(value)) {
+      ruleActions = (ruleActions.length === 1 && ruleActions[0] === value) ? ['DIRECT'] : [value];
+      renderRuleAction(names);
+      closeRuleMenu();
+      return;
+    }
+    // 从独享出口组切回节点时，节点动作替换组动作，不能混选。
+    var cur = ruleActions.filter(function (a) { return a !== 'DIRECT' && !isStandaloneGroup(a); });
     var i = cur.indexOf(value);
     if (i === -1) cur.push(value); else cur.splice(i, 1);
     ruleActions = cur.length ? cur : ['DIRECT'];
@@ -1138,7 +1174,9 @@
       x.setAttribute('aria-label', '移除 ' + g.name);
       x.addEventListener('click', function () {
         state.standaloneGroups.splice(index, 1);
+        pruneRules();
         renderStandaloneGroups();
+        renderRuleList();
         refresh();
       });
       chip.appendChild(x);
@@ -1169,9 +1207,9 @@
       toast('独享出口组名称已存在', 'err');
       return;
     }
-    var members = Array.prototype.map.call(sel.selectedOptions || [], function (o) { return o.value; });
+    var members = Array.prototype.map.call(sel.selectedOptions || [], function (o) { return o.value; }).slice(0, 1);
     if (!members.length) {
-      toast('请选择至少一个节点', 'err');
+      toast('请选择一个节点', 'err');
       return;
     }
     // 独享出口组成员不再进入智能选择组，避免同一节点在两个组里重复出现
@@ -1289,7 +1327,7 @@
     var listen = MH.cleanListen(state.controllerListen) || MH.DEFAULT_LISTEN;
     var names = state.nodes.map(function (p) { return p.name; });
     // 动作必须当前有效：指向已被删掉的节点的条目会被丢掉（不回落成直连）
-    var rules = splitCustomRules(state.customRules, ['DIRECT'].concat(names));
+    var rules = splitCustomRules(state.customRules, ['DIRECT'].concat(names).concat(standaloneGroupNames()));
     // 多节点出口 → 负载均衡组（成员相同的规则共用一个组）
     var groups = makeRuleGroups(rules.nodeRules, names);
     // 独享出口组：仅保留当前存在的成员，名称按 4 个汉字 + 图标校验
@@ -1788,9 +1826,10 @@
   function pruneRules() {
     var alive = state.nodes.map(function (n) { return n.name; });
     var before = state.customRules.length;
+    var groupNames = standaloneGroupNames();
     state.customRules = state.customRules.map(function (r) {
       var acts = ruleActionsOf(r).filter(function (a) {
-        return a === 'DIRECT' || alive.indexOf(a) !== -1;
+        return a === 'DIRECT' || alive.indexOf(a) !== -1 || groupNames.indexOf(a) !== -1;
       });
       if (!acts.length) return null;
       if (acts.indexOf('DIRECT') !== -1) acts = ['DIRECT'];

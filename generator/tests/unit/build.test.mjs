@@ -160,7 +160,7 @@ describe('buildConfig：模式分派', () => {
     expect(smart.proxies).not.toContain(names[0]);
   });
 
-  test('两个单独节点：按配置顺序进入独享出口组', () => {
+  test('两个单独节点：一节点一组', () => {
     const s = reset({ mode: 'split', autoSelect: true });
     const names = s.nodes.map((n) => n.name);
     s.autoSelectExclude = [names[0], names[1]];
@@ -168,8 +168,9 @@ describe('buildConfig：模式分派', () => {
       { target: 'a.com', action: names[0] },
       { target: 'b.com', action: names[1] },
     ];
-    const ig = yamlOf()['proxy-groups'].find((x) => x.name === '独享🌐出口');
-    expect(ig.proxies).toEqual([names[0], names[1]]);
+    const gs = yamlOf()['proxy-groups'];
+    expect(gs.find((x) => x.name === '独享🌐出口').proxies).toEqual([names[0]]);
+    expect(gs.find((x) => x.name === '独享🚀出口').proxies).toEqual([names[1]]);
   });
 
   test('独享出口组：多个自定义名称与成员分别生成 select 组', () => {
@@ -190,6 +191,16 @@ describe('buildConfig：模式分派', () => {
     expect(d['proxy-groups'].some((x) => x.name === '独享🌐出口')).toBe(false);
   });
 
+  test('独享出口组：规则动作引用组名', () => {
+    const s = reset({ mode: 'split', autoSelect: false });
+    const names = s.nodes.map((n) => n.name);
+    s.standaloneGroups = [{ name: '独享🚀出口', members: [names[0]] }];
+    s.customRules = [{ target: 'a.com', action: '独享🚀出口' }];
+    const d = yamlOf();
+    expect(d.rules).toContain('DOMAIN,a.com,独享🚀出口');
+    expect(d['proxy-groups'].find((x) => x.name === '独享🚀出口').proxies).toEqual([names[0]]);
+  });
+
   test('独享出口组：未分配成员进入默认独享出口组', () => {
     const s = reset({ mode: 'split', autoSelect: true });
     const names = s.nodes.map((n) => n.name);
@@ -202,12 +213,13 @@ describe('buildConfig：模式分派', () => {
     expect(auto.proxies).toEqual([names[1]]);
   });
 
-  test('一机一IP：未入组节点进入独享出口组', () => {
+  test('一机一IP：未入组节点一节点一组', () => {
     const s = reset({ mode: 'oneip' });
     const names = s.nodes.map((n) => n.name);
     s.customRules = [{ target: 'a.com', actions: [names[0], names[1]] }];
-    const ig = yamlOf()['proxy-groups'].find((x) => x.name === '独享🌐出口');
-    expect(ig.proxies).toEqual(names.slice(2));
+    const gs = yamlOf()['proxy-groups'];
+    expect(gs.find((x) => x.name === '独享🌐出口').proxies).toEqual([names[2]]);
+    expect(gs.find((x) => x.name === '独享🚀出口').proxies).toEqual([names[3]]);
   });
 
   test('没有组时不定义 GLOBAL（内置那个本来就只有节点 + 内置出站）', () => {

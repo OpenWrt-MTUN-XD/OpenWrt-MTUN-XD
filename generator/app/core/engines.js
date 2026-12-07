@@ -485,6 +485,8 @@
   // 单独节点（默认出口 / 本地出口 / 规则直接引用）的可见容器。
   // 名称遵循 4 个汉字 + 中间图标；不占用系统保留的 GLOBAL。
   SplitEngine.STANDALONE_GROUP = '独享🌐出口';
+  // 未分配的单独节点一节点一组；图标按顺序复用，不要求和自定义组唯一。
+  SplitEngine.STANDALONE_ICONS = ['🌐', '🚀', '💨', '🔥', '🚗', '💎', '💫', '🌠', '🏁', '🌀'];
   // 输出组名：策略名 + 实例图标。界面继续用旧组名，只在生成配置时映射。
   var GROUP_ICONS = ['⚡', '🚀', '💨', '🔥', '🚗', '💎', '💫', '🌠', '🏁', '🌀'];
   // 单测据此校验：每枚图标必须单码点，避免带 U+FE0F 变体选择符导致面板显示不齐。
@@ -784,7 +786,7 @@
     var rawStandaloneGroups = this.standalone_groups || [];
     for (var sg = 0; sg < rawStandaloneGroups.length; sg++) {
       var one = rawStandaloneGroups[sg];
-      if (!one || !one.name || !one.members || !one.members.length) continue;
+      if (!one || !one.name || !one.members || one.members.length !== 1) continue;
       if (String(one.name).toUpperCase() === 'GLOBAL') continue;
       if (explicitGroupNames[one.name]) continue;
       var oneMembers = [];
@@ -843,16 +845,25 @@
         A('    url: "' + HEALTH_URL_INTL + '"');
         A('');
       }
-      // 未分配给任何独享出口组的单独节点，进入默认独享出口组
-      if (showStandalone && !explicitGroupNames[SplitEngine.STANDALONE_GROUP]) {
-        A('  - name: ' + yq(SplitEngine.STANDALONE_GROUP));
-        A('    type: select');
-        A('    proxies:');
-        for (var sm = 0; sm < standalone.length; sm++) {
+      // 未分配的单独节点：一个节点一个「独享?出口」组。
+      if (showStandalone) {
+        var usedGroupNames = explicitGroupNames;
+        var iconIndex = 0;
+        for (var sm = 0; sm < standalone.length && iconIndex < SplitEngine.STANDALONE_ICONS.length; sm++) {
+          var autoName;
+          do {
+            autoName = '独享' + SplitEngine.STANDALONE_ICONS[iconIndex] + '出口';
+            iconIndex += 1;
+          } while (usedGroupNames[autoName] && iconIndex < SplitEngine.STANDALONE_ICONS.length);
+          if (usedGroupNames[autoName]) break;
+          usedGroupNames[autoName] = true;
+          A('  - name: ' + yq(autoName));
+          A('    type: select');
+          A('    proxies:');
           A('      - ' + yq(standalone[sm].name));
+          A('    url: "' + HEALTH_URL_INTL + '"');
+          A('');
         }
-        A('    url: "' + HEALTH_URL_INTL + '"');
-        A('');
       }
       for (var gj = 0; gj < groupDefs.length; gj++) {
         var gd = groupDefs[gj];

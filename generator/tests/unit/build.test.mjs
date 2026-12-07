@@ -155,6 +155,10 @@ describe('buildConfig：模式分派', () => {
     expect(ig.type).toBe('select');
     expect(ig.proxies).toEqual([names[0]]);
     expect(ig.url).toBe('https://www.gstatic.com/generate_204');
+    // 回国模式改用国内检查点，与多节点组同一口径
+    s.returnMode = true;
+    const igReturn = yamlOf()['proxy-groups'].find((x) => x.name === '独享🌐出口');
+    expect(igReturn.url).toBe('https://connectivitycheck.platform.hicloud.com/generate_204');
     expect(d.rules).toContain('DOMAIN,a.com,' + names[0]);
     const smart = d['proxy-groups'].find((x) => x.name === '目标⚡固定');
     expect(smart.proxies).not.toContain(names[0]);

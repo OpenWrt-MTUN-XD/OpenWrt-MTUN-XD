@@ -762,7 +762,7 @@
     }
     // 单独节点 = 实际使用的节点里，没有被任何代理组收进去的节点。
     // 它们若只被规则直接引用，面板没有组可挂载，节点不会显示；
-    // 此时让 GLOBAL 可见，并把它们挂到 GLOBAL 下。
+    // 此时生成「独享🌐出口」组承载展示，GLOBAL 保持系统保留组语义。
     var groupedNames = Object.create(null);
     for (var gm = 0; gm < groupDefs.length; gm++) {
       for (var gmj = 0; gmj < groupDefs[gm].members.length; gmj++) {
@@ -795,7 +795,6 @@
       // 注意：不写 `include-all-proxies` —— 那行会把所有节点都塞进 GLOBAL；只有真的建了组才这么写。
       // 注意：代价是全局模式下 GLOBAL 里只有 DIRECT/REJECT，选不到节点/组。
       // 注意：`hidden: true` 让面板不画这张卡；既然不展示，`url` 也不需要（它只为面板测速服务）。
-      // 例外：有组、同时有未入组的单独节点时，GLOBAL 必须可见并承载这些节点，否则面板无处显示。
       A('  - name: GLOBAL');
       A('    type: select');
       A('    hidden: true');
@@ -811,7 +810,7 @@
         for (var sm = 0; sm < standalone.length; sm++) {
           A('      - ' + yq(standalone[sm].name));
         }
-        A('    url: "' + HEALTH_URL_INTL + '"');
+        A('    url: "' + health_url + '"');
         A('');
       }
       for (var gj = 0; gj < groupDefs.length; gj++) {

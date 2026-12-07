@@ -2035,7 +2035,7 @@
 
     // 分流设置
     bindInput('stack', 'stack');
-    bindCheckbox('ipv6', 'ipv6');
+    bindCheckbox('ipv6', 'ipv6', renderMode);
     bindCheckbox('ipv6-node', 'ipv6ViaNode');
     bindCheckbox('webrtc', 'webrtc');
     bindCheckbox('blklist', 'adBlock');

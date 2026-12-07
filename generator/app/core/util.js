@@ -495,6 +495,20 @@
   }
   MH.isValidDomain = isValidDomain;
 
+  /**
+   * 域名后缀目标规范化：`*.example.com` / `.example.com` → `example.com`。
+   * 裸域名、IP、空值、非最左通配符一律返回 ''。
+   */
+  function suffixTarget(t) {
+    var s = String(t == null ? '' : t).trim();
+    var m = /^(\*\.|\.)(.+)$/.exec(s);
+    if (!m) return '';
+    var rest = m[2].replace(/^\.+/, '').replace(/\.+$/, '');
+    if (!rest || classify(rest) === 'ip' || !isValidDomain(rest)) return '';
+    return rest;
+  }
+  MH.suffixTarget = suffixTarget;
+
   /** 目标是不是 IPv6（用于「内网控制只吃 IPv4」这条界限）。 */
   function isV6Target(t) {
     var v = String(t == null ? '' : t).trim().replace(/^\[|\]$/g, '');

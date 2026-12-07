@@ -195,7 +195,9 @@
       var action = String(r.action == null ? '' : r.action).trim();
       if (!target || !action) continue;
       var lines;
-      if (r.type === 'geosite') {
+      if (r.type === 'domain-suffix') {
+        lines = ['  - DOMAIN-SUFFIX,' + target + ',' + action];
+      } else if (r.type === 'geosite') {
         // 目标是一个 GeoSite 分类（如 category-ai-!cn / tiktok）
         lines = ['  - GEOSITE,' + target + ',' + action];
       } else if (r.type === 'geoip') {

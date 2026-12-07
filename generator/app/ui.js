@@ -114,6 +114,18 @@
     return m ? m[1] : '';
   }
 
+  /**
+   * 一条新自定义规则的入口对象。
+   * 后缀目标统一存成 {type:'domain-suffix'}；geosite 目标存成 {type:'geosite'}；其余保持裸目标。
+   */
+  function ruleEntryForTarget(target, acts) {
+    var suffix = MH.suffixTarget(target);
+    if (suffix) return { target: suffix, type: 'domain-suffix', actions: acts.slice() };
+    var cat = geositeCategory(target);
+    if (cat) return { target: cat, type: 'geosite', actions: acts.slice() };
+    return { target: target, actions: acts.slice() };
+  }
+
   /** 展示用的目标名（规则 chip / 提示里）。 */
   function ruleTargetLabel(r) {
     if (!r) return '';
@@ -121,6 +133,7 @@
     if (isTkRule(r)) return 'TK';
     if (isTencentRule(r)) return 'TC';
     if (isNfRule(r)) return r.type === 'geoip' ? 'NF-IP' : 'NF';
+    if (r.type === 'domain-suffix') return '*.' + r.target;
     if (r.type !== 'geosite') return r.target;
     return 'geosite:' + r.target;
   }
@@ -250,6 +263,13 @@
         if (acts.indexOf(a) === -1) acts.push(a);
       });
       if (!acts.length) continue;
+      var suffix = MH.suffixTarget(target);
+      if (!suffix && r.type === 'domain-suffix' && MH.isValidDomain(target)) suffix = target;
+      if (suffix) {
+        // 后缀目标无论动作是节点还是 DIRECT，都留在自定义规则块，按添加顺序生效。
+        nodeRules.push({ target: suffix, type: 'domain-suffix', preset: r.preset, actions: acts });
+        continue;
+      }
       if (r.type === 'geoip') {
         nodeRules.push({ target: target, type: 'geoip', preset: r.preset, actions: acts });
         continue;
@@ -2186,11 +2206,9 @@
       var key = acts.slice().sort().join('\u0000');
       var added = 0;
       targets.forEach(function (target) {
-        // 手输 `geosite:<分类>` 也认，存成 {type:'geosite'} —— 生成 `GEOSITE,<分类>,<出口>`
-        var cat = geositeCategory(target);
-        var entry = cat
-          ? { target: cat, type: 'geosite', actions: acts.slice() }
-          : { target: target, actions: acts.slice() };
+        // `*.example.com` / `.example.com` 统一存成 {type:'domain-suffix'}；
+        // 两种写法归一后 target 相同，重复判定可直接命中。
+        var entry = ruleEntryForTarget(target, acts);
         // 「目标 + 出口组合」都一样才算重复。同一个目标配不同出口是有意义的，别按目标去重。
         var dup = state.customRules.some(function (r) {
           return r.target === entry.target && (r.type || '') === (entry.type || '') &&
@@ -2217,12 +2235,23 @@
           : ('IP 段起止颠倒或地址不合法（' + badRange[0] + '），请写成 192.168.1.10-192.168.1.20'), 'err');
         return;
       }
-      var withPort = targets.filter(function (t) { return MH.hasHostPort(t); });
+      var suffixHits = targets.map(function (t) { return MH.suffixTarget(t); });
+      var badSuffix = targets.filter(function (t, i) {
+        return !suffixHits[i] && (t.indexOf('*') !== -1 || t.charAt(0) === '.');
+      });
+      if (badSuffix.length) {
+        toast('域名写法不合法（' + badSuffix[0]
+          + '）：后缀匹配请写成 *.example.com 或 .example.com', 'err');
+        return;
+      }
+      var withPort = targets.filter(function (t) { return !MH.suffixTarget(t) && MH.hasHostPort(t); });
       if (withPort.length) {
         toast('规则目标不接受端口（' + withPort[0] + '）：请去掉 :端口 再添加', 'err');
         return;
       }
-      var badIp = targets.filter(function (t) { return MH.looksLikeBadIp(t); });
+      var badIp = targets.filter(function (t) {
+        return !MH.suffixTarget(t) && MH.looksLikeBadIp(t);
+      });
       if (badIp.length) {
         toast('IP / CIDR 写法不合法（' + badIp[0] + '）：请写成 192.168.0.0/16 或 192.168.1.10', 'err');
         return;
@@ -2239,7 +2268,8 @@
         return;
       }
       var badDomain = targets.filter(function (t) {
-        return MH.classify(t) === 'domain' && !MH.isValidDomain(t) && !geositeCategory(t);
+        return !MH.suffixTarget(t) && MH.classify(t) === 'domain'
+          && !MH.isValidDomain(t) && !geositeCategory(t);
       });
       if (badDomain.length) {
         toast('域名写法不合法（' + badDomain[0] + '）：不能带逗号 / 空格 / 斜杠 / 冒号 / 通配符，'
@@ -2448,6 +2478,7 @@
     // 纯函数给单测（自定义规则出口校验 / 收窄 / IPv6 目标拦截）
     validRuleActions: validRuleActions,
     narrowRuleActions: narrowRuleActions,
-    v6TargetBlocked: v6TargetBlocked
+    v6TargetBlocked: v6TargetBlocked,
+    ruleEntryForTarget: ruleEntryForTarget
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

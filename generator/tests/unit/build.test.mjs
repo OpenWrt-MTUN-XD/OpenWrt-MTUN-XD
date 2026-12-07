@@ -142,6 +142,20 @@ describe('buildConfig：模式分派', () => {
     expect(g.proxies).not.toContain('目标⚡固定');
   });
 
+  test('有组且有单独节点：GLOBAL 可见并挂载单独节点', () => {
+    const s = reset({ mode: 'split', autoSelect: true });
+    const names = s.nodes.map((n) => n.name);
+    s.autoSelectExclude = [names[0]];
+    s.customRules = [{ target: 'a.com', action: names[0] }];
+    const d = yamlOf();
+    const g = d['proxy-groups'].find((x) => x.name === 'GLOBAL');
+    expect(g.hidden).toBe(false);
+    expect(g.proxies).toEqual(['DIRECT', 'REJECT', names[0]]);
+    expect(d.rules).toContain('DOMAIN,a.com,' + names[0]);
+    const smart = d['proxy-groups'].find((x) => x.name === '目标⚡固定');
+    expect(smart.proxies).not.toContain(names[0]);
+  });
+
   test('没有组时不定义 GLOBAL（内置那个本来就只有节点 + 内置出站）', () => {
     reset({ mode: 'split', autoSelect: false });
     expect(yamlOf()['proxy-groups']).toBeUndefined();

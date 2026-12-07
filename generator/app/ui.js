@@ -251,6 +251,7 @@
    */
   function splitCustomRules(items, validActions) {
     var ips = [], domains = [], nodeRules = [];
+    var seenSuffix = Object.create(null);
     for (var i = 0; i < items.length; i++) {
       var r = items[i];
       if (!r) continue;
@@ -267,6 +268,10 @@
       if (!suffix && r.type === 'domain-suffix' && MH.isValidDomain(target)) suffix = target;
       if (suffix) {
         // 后缀目标无论动作是节点还是 DIRECT，都留在自定义规则块，按添加顺序生效。
+        // `*.a.com` 与 `.a.com` 归一后 target/type 相同，同动作只保留首条。
+        var suffixKey = suffix + '\u0000' + acts.slice().sort().join('\u0000');
+        if (seenSuffix[suffixKey]) continue;
+        seenSuffix[suffixKey] = true;
         nodeRules.push({ target: suffix, type: 'domain-suffix', preset: r.preset, actions: acts });
         continue;
       }

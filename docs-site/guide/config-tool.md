@@ -200,10 +200,10 @@
 
 | 规则类型 | 生成结果 |
 | --- | --- |
-| 域名 | `DOMAIN` / `DOMAIN-SUFFIX` |
-| 公网 IP | `IP-CIDR` / `IP-CIDR6` |
+| 域名 | `DOMAIN`，精确匹配，不含子域 |
+| 公网 IP | `IP-CIDR`；IPv6 为 `IP-CIDR6` |
 | 内网 IP | `SRC-IP-CIDR`，按来源设备匹配 |
-| IPv6 | `IP-CIDR6` / `SRC-IP-CIDR`（需开启 IPv6；一机一IP 不支持） |
+| IPv6 目标 | 需开启 IPv6；一机一IP 不支持，输入处拦截 |
 
 规则按添加顺序生效，越靠前优先级越高。选择多个节点会生成一个负载均衡组。
 

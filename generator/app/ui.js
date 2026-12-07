@@ -324,6 +324,18 @@
     return acts;
   }
 
+  /**
+   * IPv6 规则目标是否应被拦截。
+   * 纯函数，addRule 与单测共用。
+   * @returns {''|'oneip'|'ipv6-off'}
+   */
+  function v6TargetBlocked(mode, ipv6On, target) {
+    if (!MH.isV6Target(target)) return '';
+    if (mode === 'oneip') return 'oneip';
+    if (ipv6On === false) return 'ipv6-off';
+    return '';
+  }
+
   function syncCustomRulesWithExclude() {
     if (!(state.mode === 'split' && state.autoSelect && state.nodes.length >= 2)) return;
     var names = state.nodes.map(function (p) { return p.name; });
@@ -534,9 +546,9 @@
    */
   function renderMode() {
     $('mode-select').value = state.mode;
-    // 内网控制不提示 IP-CIDR6（避免误解成要 IPv6）；精准分流保留完整两类
+    // 内网控制恒关 IPv6；精准分流关闭 IPv6 时同样不展示 IP-CIDR6 提示
     var v6Hint = $('ipv6-rule-hint');
-    if (v6Hint) v6Hint.hidden = state.mode === 'oneip';
+    if (v6Hint) v6Hint.hidden = state.mode === 'oneip' || !state.ipv6;
 
     var panels = doc.querySelectorAll('.mode-panel');
     for (var j = 0; j < panels.length; j++) {
@@ -2215,14 +2227,16 @@
         toast('IP / CIDR 写法不合法（' + badIp[0] + '）：请写成 192.168.0.0/16 或 192.168.1.10', 'err');
         return;
       }
-      // 内网控制只按源 IPv4 分流（该模式强制关闭 IPv6），IPv6 目标写进来只会是一条死规则
-      if (state.mode === 'oneip') {
-        var v6s = targets.filter(function (t) { return MH.isV6Target(t); });
-        if (v6s.length) {
-          toast('内网控制只支持 IPv4（该模式已关闭 IPv6）：' + v6s[0]
-            + ' —— 请改成 IPv4，或切到「精准分流」', 'err');
-          return;
-        }
+      // IPv6 目标必须按「IPv6 是否生效」判断：内网控制恒关，精准分流可能被关闭
+      for (var vi = 0; vi < targets.length; vi++) {
+        var blocked = v6TargetBlocked(state.mode, state.ipv6, targets[vi]);
+        if (!blocked) continue;
+        toast(blocked === 'oneip'
+          ? ('内网控制只支持 IPv4（该模式已关闭 IPv6）：' + targets[vi]
+            + ' —— 请改成 IPv4，或切到「精准分流」')
+          : ('当前已关闭 IPv6，此目标不会生效：' + targets[vi]
+            + ' —— 请在进阶参数中开启 IPv6，或改用 IPv4'), 'err');
+        return;
       }
       var badDomain = targets.filter(function (t) {
         return MH.classify(t) === 'domain' && !MH.isValidDomain(t) && !geositeCategory(t);
@@ -2431,8 +2445,9 @@
     getGenerated: function () { return generated; },
     // 给 apply.js 用（它那边也有一套 toast，走这条能复用同一个计时器）
     toast: toast,
-    // 两个纯函数给单测（自定义规则出口的校验 / 收窄）
+    // 纯函数给单测（自定义规则出口校验 / 收窄 / IPv6 目标拦截）
     validRuleActions: validRuleActions,
-    narrowRuleActions: narrowRuleActions
+    narrowRuleActions: narrowRuleActions,
+    v6TargetBlocked: v6TargetBlocked
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

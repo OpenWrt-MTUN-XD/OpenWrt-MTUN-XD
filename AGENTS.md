@@ -291,6 +291,11 @@ HAProxy 方案必须：
    `latest.txt` 与摘要一致；不要手工补 tag / Release / 附件。
 8. 用户要求真机验收时，升级目标设备并验证状态。
 
+- 包格式先看魔数再拆，别按扩展名假设：
+  - `.apk`（SDK 25.6 产出）为 apk v3，`ADBd` 魔数 + raw deflate，不是 tar.gz；版本读 `.PKGINFO` 的 `pkgver`。
+  - `.ipk`（SDK 24.10 产出）为 gzip 包裹的 tar，不是 ar；版本读 control 的 `Version`。
+  - 判断方式：`file <包>`，`ADBd` 走 apk v3 结构，`1f 8b` 走 gzip 解压后读 tar。
+
 不要手工跳过失败的 Actions，也不要在 `dist/` 与 Release 不一致时宣称发布完成。
 
 ## 上游边界

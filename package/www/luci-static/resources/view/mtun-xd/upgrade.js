@@ -41,15 +41,15 @@ var BTN = 'display:inline-flex; align-items:center; justify-content:center; ' +
 
 var CARDS = [
 	{
-		kind: 'core', title: '核心升级', btn: '更新核心',
+		kind: 'core', title: '核心引擎', btn: '更新核心',
 		desc: 'Mihomo', icon: '⚙️'
 	},
 	{
-		kind: 'ui', title: '面板升级', btn: '更新面板',
+		kind: 'ui', title: '可视面板', btn: '更新面板',
 		desc: 'MetaCubeXD', icon: '🎛️'
 	},
 	{
-		kind: 'console', title: '套件升级', btn: '更新套件',
+		kind: 'console', title: '管理套件', btn: '更新套件',
 		desc: 'MTUN-XD 套件', icon: '📦'
 	}
 ];

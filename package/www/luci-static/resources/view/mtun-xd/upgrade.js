@@ -14,8 +14,7 @@
 // 颜色全走变量、只跟路由器主题（Argon 的 data-argon-mode）：换明暗只给 <html> 换个
 // data-mh-theme、不重建页面（输出框里的日志不会丢）；变量表在 common.js 的 themeApply() 里。
 var P = {
-	bg: 'var(--mh-bg)', card: 'var(--mh-card)', border: 'var(--mh-border)',
-	text: 'var(--mh-text)', muted: 'var(--mh-muted)', accent: 'var(--mh-accent)',
+	border: 'var(--mh-border)', muted: 'var(--mh-muted)',
 	preBg: 'var(--mh-pre-bg)', preFg: 'var(--mh-pre-fg)'
 };
 
@@ -24,20 +23,16 @@ var P = {
 var FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif';
 
 // 内层那一列 —— 尺寸跟配置工具页里的生成器 `.app` 一模一样
-var INNER = 'width:100%; max-width:1180px; margin:0 auto; padding:0 20px; ' +
+var INNER = 'width:100%; max-width:1120px; margin:0 auto; padding:0 16px; ' +
 	'font-family:' + FONT + '; ' +
 	'display:flex; flex-direction:column; flex:1 1 auto; min-height:0;';
 
-var ROW = 'padding:15px 18px; background:' + P.card + '; ' +
-	'border-bottom:1px solid ' + P.border + ';';
-// 三行合成一张圆角卡（跟生成器那边一摞卡片的观感一致），别做成一整条通栏
-var CARDBOX = 'border:1px solid ' + P.border + '; border-radius:10px; overflow:hidden;';
-// 按钮：高 30px、跟行底对齐
-// 按钮只允许这一套尺寸（升级 / 启停共用）：30 高、radius 6、13/600、白字、语义色底
+// 按钮：升级 / 启停共用同一套尺寸（36 高、radius 10、13/600、白字、语义色底）
+// 宽度由使用处给：卡片按钮占满一列（.mh-card-btn），启停按钮按内容撑开
 var BTN = 'display:inline-flex; align-items:center; justify-content:center; ' +
-	'width:100%; height:36px; min-width:92px; background:var(--mh-accent); color:#fff; border:0; padding:0 14px; ' +
+	'height:36px; min-width:92px; background:var(--mh-accent); color:#fff; border:0; padding:0 14px; ' +
 	'border-radius:10px; font-size:13px; font-weight:600; font-family:inherit; line-height:1; cursor:pointer; ' +
-	'box-shadow:0 6px 16px rgba(59,130,224,.18); transition:transform .16s,box-shadow .16s,opacity .16s;';
+	'box-shadow:0 1px 3px rgba(0,0,0,.10); transition:transform .16s,box-shadow .16s,opacity .16s;';
 
 var CARDS = [
 	{
@@ -201,7 +196,7 @@ return view.extend({
 			style: 'margin:0; padding:18px 20px; background:' + P.preBg + '; color:' + P.preFg + '; ' +
 				'border:0; border-top:1px solid ' + P.border + '; border-radius:0; ' +
 				'font-family:ui-monospace, Consolas, Menlo, monospace; ' +
-				'font-size:13.5px; line-height:1.7; white-space:pre-wrap; ' +
+				'font-size:14px; line-height:1.65; white-space:pre-wrap; ' +
 				'overflow-wrap:anywhere; word-break:normal; ' +
 				'flex:1 1 auto; min-height:132px; overflow:auto;'
 		}, '尚无操作记录');
@@ -253,7 +248,7 @@ return view.extend({
 				E('section', { class: 'mh-log' }, [
 					E('div', { class: 'mh-loghead' }, [
 						E('span', { class: 'mh-log-title' }, '运行日志'),
-						E('span', { class: 'mh-hint' }, '升级核心会断网几秒，失败自动回滚'),
+						E('span', { class: 'mh-hint' }, '（升级核心会断网几秒，失败自动回滚）'),
 						E('span', {})
 					]),
 					out
@@ -359,7 +354,7 @@ return view.extend({
 			'.mh-card-state{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0;}' +
 			'.mh-card-version{font-size:12px;line-height:1.5;color:var(--mh-muted);min-width:0;}' +
 			'.mh-pill{line-height:1.2;}' +
-			'.mh-card-btn{margin-top:auto;}' +
+			'.mh-card-btn{margin-top:auto;width:100%;}' +
 			'.mh-btn{transition:transform .16s,box-shadow .16s,opacity .16s;}' +
 			'.mh-btn:hover:not([disabled]){transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.16)!important;}' +
 			'.mh-btn[disabled]{background:var(--mh-idle)!important;opacity:.55;cursor:default;box-shadow:none!important;' +
@@ -379,12 +374,11 @@ return view.extend({
 			'.mh-loghead{grid-template-columns:1fr;row-gap:4px;}.mh-loghead .mh-hint{text-align:left;}' +
 			'.mh-loghead>span:empty{display:none;}}');
 		var coreBtn = function (label, bg, cmd) {
+			// 复用卡片那套 BTN，只覆盖底色与最小宽度 —— 同页不允许出现第二种按钮尺寸
 			return E('button', {
 				type: 'button',
 				class: 'mh-btn',
-				style: 'height:34px; min-width:100px; padding:0 14px; border-radius:9px; border:0; color:#fff; ' +
-					'background:' + bg + '; font-size:12.5px; font-weight:600; letter-spacing:.2px; cursor:pointer; ' +
-					'box-shadow:0 1px 3px rgba(0,0,0,.12);',
+				style: BTN + 'background:' + bg + ';min-width:104px;',
 				click: function () { coreAct(cmd); }
 			}, label);
 		};

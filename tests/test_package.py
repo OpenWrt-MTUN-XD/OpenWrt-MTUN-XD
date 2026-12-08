@@ -331,9 +331,11 @@ def main():
             bare = re.search(r'(?<![\w._])' + fn + r'\s*\(', body)
             check(bare is None, '%s() 里不裸引用 render 闭包的 %s' % (name, fn))
     btn_block = upg[upg.find('var BTN'):upg.find('var CARDS')]
-    check('border-radius:6px' in btn_block and 'font-size:13px' in btn_block
+    check('border-radius:10px' in btn_block and 'font-size:13px' in btn_block
           and 'min-width:92px' in btn_block,
-          '升级按钮与启停按钮同一套尺寸（radius 6 / 13px / 92px）')
+          '升级按钮与启停按钮同一套尺寸（radius 10 / 13px / 92px）')
+    cb = upg[upg.find('var coreBtn'):upg.find('var btnStart')]
+    check('style: BTN +' in cb, '启停按钮复用 BTN 常量，不另立第二套尺寸')
     check('font-size:15px' not in upg, '日志正文不得顶到 15px（保持低于 16px 标题）')
     check('font-size:14px; line-height:1.65' in upg, '日志正文 14px / 行高 1.65')
     lc = upg[upg.find('var LINE_COLORS'):upg.find('];', upg.find('var LINE_COLORS'))]

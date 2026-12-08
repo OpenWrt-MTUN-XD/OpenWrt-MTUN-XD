@@ -911,6 +911,9 @@ body.no-nodes .node-empty {
 }
 .node-item {
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 1px 10px;
   border-radius: 999px;
   background: var(--card);
@@ -948,7 +951,7 @@ body.no-nodes .node-empty {
 
 /* 进阶参数折叠卡片：展开时左边加一条 accent 竖条 */
 .adv[open] {
-  border-left: 3px solid var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .adv-head:hover {
   background: var(--card-2);
@@ -971,7 +974,9 @@ body.no-nodes .node-empty {
   border: 1px solid var(--border);
   box-shadow: 0 -1px 4px rgba(31, 45, 61, .03);
 }
-.status-text::before {
+/* 状态栏：左侧加个小圆点指示器 —— 元素是 <span id="status-text">，toast() 会把
+   className 改写成 status-msg，所以这里只能按 id 选，按 class 选不中 */
+#status-text::before {
   content: '';
   display: inline-block;
   width: 6px; height: 6px; border-radius: 50%;
@@ -979,9 +984,9 @@ body.no-nodes .node-empty {
   margin-right: 8px;
   vertical-align: middle;
 }
-.status-text.err::before { background: var(--danger); }
-.status-text.warn::before { background: var(--warn); }
-.status-text.info::before { background: var(--info); }
+#status-text.err::before { background: var(--danger); }
+#status-text.warn::before { background: var(--warn); }
+#status-text.info::before { background: var(--info); }
 
 /* 预览框：左上角加个小色点 + 边框更精致 */
 .preview-wrap {
@@ -1006,6 +1011,12 @@ html[data-theme="dark"] select.field-input {
 #file-btn {
   font-weight: 500;
   padding: 5px 12px;
+}
+
+/* 暗色下 accent-text 要在深底上仍可读：#1e40af 对 #1d2b3f 只有 1.5:1，
+   步骤导航选中态与节点 chip 悬停都会用到这个变量 */
+html[data-theme="dark"] {
+  --accent-text: #9dc0ff;
 }
 
 /* 窄屏：chip 不会溢出 */

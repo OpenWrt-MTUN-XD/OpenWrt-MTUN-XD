@@ -24,7 +24,7 @@ var P = {
 var FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif';
 
 // 内层那一列 —— 尺寸跟配置工具页里的生成器 `.app` 一模一样
-var INNER = 'width:100%; max-width:1120px; margin:0 auto; padding:0 16px; ' +
+var INNER = 'width:100%; max-width:1180px; margin:0 auto; padding:0 20px; ' +
 	'font-family:' + FONT + '; ' +
 	'display:flex; flex-direction:column; flex:1 1 auto; min-height:0;';
 
@@ -35,21 +35,22 @@ var CARDBOX = 'border:1px solid ' + P.border + '; border-radius:10px; overflow:h
 // 按钮：高 30px、跟行底对齐
 // 按钮只允许这一套尺寸（升级 / 启停共用）：30 高、radius 6、13/600、白字、语义色底
 var BTN = 'display:inline-flex; align-items:center; justify-content:center; ' +
-	'height:30px; min-width:92px; background:' + P.accent + '; color:#fff; border:0; padding:0 12px; ' +
-	'border-radius:6px; font-size:13px; font-weight:600; font-family:inherit; line-height:1; cursor:pointer;';
+	'width:100%; height:36px; min-width:92px; background:var(--mh-accent); color:#fff; border:0; padding:0 14px; ' +
+	'border-radius:10px; font-size:13px; font-weight:600; font-family:inherit; line-height:1; cursor:pointer; ' +
+	'box-shadow:0 6px 16px rgba(59,130,224,.18); transition:transform .16s,box-shadow .16s,opacity .16s;';
 
 var CARDS = [
 	{
 		kind: 'core', title: '核心升级', btn: '更新核心',
-		desc: 'Mihomo',
+		desc: 'Mihomo', icon: '⚙️'
 	},
 	{
 		kind: 'ui', title: '面板升级', btn: '更新面板',
-		desc: 'MetaCubeXD'
+		desc: 'MetaCubeXD', icon: '🎛️'
 	},
 	{
 		kind: 'console', title: '套件升级', btn: '更新套件',
-		desc: 'MTUN-XD 套件'
+		desc: 'MTUN-XD 套件', icon: '📦'
 	}
 ];
 
@@ -173,8 +174,9 @@ return view.extend({
 			var dot = E('span', { style: 'width:8px; height:8px; border-radius:50%; display:inline-block;' });
 			var txt = E('span', {}, '…');
 			return [E('span', {
-				style: 'display:inline-flex; align-items:center; gap:8px; padding:6px 14px; ' +
-					'border-radius:999px; font-size:13.5px; font-weight:600; white-space:nowrap;'
+				class: 'mh-pill',
+				style: 'display:inline-flex; align-items:center; gap:8px; padding:6px 12px; ' +
+					'border-radius:999px; font-size:12.5px; font-weight:600; white-space:nowrap;'
 			}, [dot, txt]), dot, txt];
 		};
 		var setPill = function (kind, state, label) {
@@ -195,10 +197,11 @@ return view.extend({
 
 		var out = E('pre', {
 			id: 'up-out',
-			style: 'margin:0; padding:12px 10px; background:' + P.preBg + '; color:' + P.preFg + '; ' +
-				'border:1px solid ' + P.border + '; border-radius:10px; ' +
+			class: 'mh-log-out',
+			style: 'margin:0; padding:18px 20px; background:' + P.preBg + '; color:' + P.preFg + '; ' +
+				'border:0; border-top:1px solid ' + P.border + '; border-radius:0; ' +
 				'font-family:ui-monospace, Consolas, Menlo, monospace; ' +
-				'font-size:14px; line-height:1.65; white-space:pre-wrap; ' +
+				'font-size:13.5px; line-height:1.7; white-space:pre-wrap; ' +
 				'overflow-wrap:anywhere; word-break:normal; ' +
 				'flex:1 1 auto; min-height:132px; overflow:auto;'
 		}, '尚无操作记录');
@@ -211,56 +214,50 @@ return view.extend({
 			}
 		});
 
-		var rows = CARDS.map(function (card, i) {
+		var cardEls = CARDS.map(function (card) {
 			statusEls[card.kind] = E('div', {
-				style: 'margin-top:4px; font-size:12.5px; color:' + P.muted + ';'
+				class: 'mh-card-version'
 			}, '读当前版本…');
 			var pillBox = pillOf(card.kind);
 			setPill(card.kind, 'stopped', '读取中…');
 
 			var btn = E('button', {
-				class: 'mh-btn',
+				class: 'mh-btn mh-card-btn',
 				style: BTN,
 				click: function () { self.start(card, btns, out, statusEls); }
 			}, card.btn);
 			btns.push(btn);
 
-			// 最后一行不要下边框（那由外面那张卡的边框来收）
-			// 三列：左信息 / 中间状态胶囊 / 右按钮 —— 胶囊在两列 1fr 的正中间
-			return E('div', {
-				class: 'mh-row',
-				style: ROW + 'display:grid; grid-template-columns:1fr auto 1fr; align-items:center;' +
-					(i === CARDS.length - 1 ? 'border-bottom:0;' : '')
-			}, [
-				E('div', { style: 'min-width:0; color:' + P.text + ';' }, [
-					E('div', { style: 'font-size:16px; font-weight:700; margin-bottom:2px;' }, card.title),
-					E('div', { style: 'line-height:1.6; font-size:13px;' }, card.desc),
-					statusEls[card.kind]
+			return E('article', { class: 'mh-card' }, [
+				E('div', { class: 'mh-card-top' }, [
+					E('div', { class: 'mh-card-icon' }, card.icon),
+					E('div', { class: 'mh-card-heading' }, [
+						E('h2', { class: 'mh-card-title' }, card.title),
+						E('p', { class: 'mh-card-desc' }, card.desc)
+					])
 				]),
-				E('div', { style: 'justify-self:center; padding:0 22px;' }, [pillBox]),
-				E('div', { style: 'justify-self:end;' }, btn)
+				E('div', { class: 'mh-card-state' }, [pillBox, statusEls[card.kind]]),
+				btn
 			]);
 		});
 
 		self._upBtns = btns;   // ⚠️ 必须在此处记录，不能等到 start()：首次升级前 coreAct 无法获取 []
 		this.refreshStatus(statusEls);
 
-		var inner = E('div', {
-			style: 'flex:1 1 auto; min-height:0; display:flex; flex-direction:column; margin:0 -16px -16px -16px; ' +
-				'background:' + P.bg + ';'
-		}, [
+		var corebarHost = E('div', { class: 'mh-corebar-wrap' });
+		var inner = E('div', { class: 'mh-page' }, [
 			// 内层这一列居中限宽 —— 别让内容铺到屏幕两边（跟配置工具那页一个观感）
 			E('div', { style: INNER }, [
-				E('div', { style: 'padding-top:16px;' }, [
-					E('div', { style: CARDBOX }, rows)
-				]),
-				E('div', { class: 'mh-loghead', style: 'padding:14px 0 8px; color:' + P.muted + '; ' +
-					'font-size:12.5px; font-weight:600;' }, [
-					E('span', {}, '运行日志'),
-					E('span', { class: 'mh-hint' }, '（升级核心会断网几秒，失败自动回滚）'),
-					E('span', {})
-				]),
-				E('div', { style: 'flex:1 1 auto; min-height:0; display:flex; padding-bottom:16px;' }, [out])
+				corebarHost,
+				E('div', { class: 'mh-grid' }, cardEls),
+				E('section', { class: 'mh-log' }, [
+					E('div', { class: 'mh-loghead' }, [
+						E('span', { class: 'mh-log-title' }, '运行日志'),
+						E('span', { class: 'mh-hint' }, '升级核心会断网几秒，失败自动回滚'),
+						E('span', {})
+					]),
+					out
+				])
 			])
 		]);
 		// ── 内核启动/停止（顶部居中一行；结果写进下面「输出」框）────
@@ -340,20 +337,53 @@ return view.extend({
 			});
 		};
 		// 禁用态必须自己画：按钮的背景是内联样式，浏览器的 button[disabled] 默认灰会被盖住
-		var MH_CSS = E('style', { id: 'mh-upgrade-css' }, '.mh-btn[disabled]{background:var(--mh-idle)!important;' +
-			'opacity:.55;cursor:default;box-shadow:none!important;}' +
-			'.mh-loghead{display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;}' +
-			'.mh-loghead .mh-hint{font-size:11.5px;font-weight:400;opacity:.85;text-align:center;}' +
-			'@media (max-width:520px){.mh-loghead,.mh-row{grid-template-columns:1fr!important;row-gap:10px;}' +
-			'.mh-loghead>span:empty{display:none;}' +
-			'.mh-loghead .mh-hint{text-align:left;margin-top:4px;}' +
-			'.mh-row > div{justify-self:start!important;padding-left:0!important;padding-right:0!important;}}');
+		var MH_CSS = E('style', { id: 'mh-upgrade-css' },
+			'.mh-root{background:radial-gradient(1100px 520px at 50% -20%,var(--mh-accent-soft,rgba(77,148,240,.1)),transparent 65%);' +
+			'min-height:100%;}' +
+			'.mh-page{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin:0 -16px -16px;}' +
+			'.mh-corebar-wrap{margin:18px 0 20px;}' +
+			'.mh-core-actions{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;}' +
+			'.mh-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}' +
+			'.mh-card{display:flex;flex-direction:column;min-width:0;padding:18px;background:var(--mh-card);' +
+			'border:1px solid var(--mh-border);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.06);' +
+			'transition:transform .18s,border-color .18s,box-shadow .18s;}' +
+			'.mh-card:hover{transform:translateY(-2px);border-color:var(--mh-accent);' +
+			'box-shadow:0 14px 36px rgba(0,0,0,.1);}' +
+			'.mh-card-top{display:flex;gap:12px;align-items:flex-start;}' +
+			'.mh-card-icon{width:42px;height:42px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;' +
+			'border-radius:12px;background:rgba(77,148,240,.12);' +
+			'background:color-mix(in srgb,var(--mh-accent) 14%,transparent);font-size:21px;}' +
+			'.mh-card-heading{min-width:0;}' +
+			'.mh-card-title{margin:0;font-size:16px;line-height:1.4;font-weight:700;color:var(--mh-text);}' +
+			'.mh-card-desc{margin:3px 0 0;font-size:12.5px;line-height:1.55;color:var(--mh-muted);}' +
+			'.mh-card-state{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0;}' +
+			'.mh-card-version{font-size:12px;line-height:1.5;color:var(--mh-muted);min-width:0;}' +
+			'.mh-pill{line-height:1.2;}' +
+			'.mh-card-btn{margin-top:auto;}' +
+			'.mh-btn{transition:transform .16s,box-shadow .16s,opacity .16s;}' +
+			'.mh-btn:hover:not([disabled]){transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.16)!important;}' +
+			'.mh-btn[disabled]{background:var(--mh-idle)!important;opacity:.55;cursor:default;box-shadow:none!important;' +
+			'transform:none!important;}' +
+
+			'.mh-log{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden;' +
+			'background:var(--mh-card);border:1px solid var(--mh-border);border-radius:16px;' +
+			'box-shadow:0 8px 28px rgba(0,0,0,.05);margin:14px 0 24px;}' +
+			'.mh-loghead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:13px 18px;}' +
+			'.mh-log-title{font-size:12.5px;font-weight:700;color:var(--mh-text);}' +
+			'.mh-loghead .mh-hint{font-size:11px;font-weight:400;color:var(--mh-muted);text-align:center;}' +
+			'.mh-log-out{flex:1 1 auto;min-height:132px;overflow:auto;}' +
+			'.mh-log-out::-webkit-scrollbar{width:10px;height:10px;}' +
+			'.mh-log-out::-webkit-scrollbar-thumb{background:var(--mh-border);border-radius:999px;}' +
+			'@media (max-width:900px){.mh-grid{grid-template-columns:1fr;}}' +
+			'@media (max-width:520px){.mh-corebar-wrap{margin:14px 0 16px;}' +
+			'.mh-loghead{grid-template-columns:1fr;row-gap:4px;}.mh-loghead .mh-hint{text-align:left;}' +
+			'.mh-loghead>span:empty{display:none;}}');
 		var coreBtn = function (label, bg, cmd) {
 			return E('button', {
 				type: 'button',
 				class: 'mh-btn',
-				style: 'height:30px; min-width:92px; padding:0 12px; border-radius:6px; border:0; color:#fff; ' +
-					'background:' + bg + '; font-size:13px; font-weight:600; letter-spacing:.2px; cursor:pointer; ' +
+				style: 'height:34px; min-width:100px; padding:0 14px; border-radius:9px; border:0; color:#fff; ' +
+					'background:' + bg + '; font-size:12.5px; font-weight:600; letter-spacing:.2px; cursor:pointer; ' +
 					'box-shadow:0 1px 3px rgba(0,0,0,.12);',
 				click: function () { coreAct(cmd); }
 			}, label);
@@ -365,12 +395,11 @@ return view.extend({
 		self._btnStart = btnStart;
 		self._btnStop = btnStop;
 
-		var corebar = E('div', {
-			style: 'flex:0 0 auto; display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:22px; padding:32px 0 4px;'
-		}, [btnStart, btnStop]);
+		var corebar = E('div', { class: 'mh-core-actions' }, [btnStart, btnStop]);
+		corebarHost.appendChild(corebar);
 		coreRefresh();
 
-		var root = E('div', {}, [MH_CSS, corebar, inner]);
+		var root = E('div', { class: 'mh-root' }, [MH_CSS, inner]);
 
 
 

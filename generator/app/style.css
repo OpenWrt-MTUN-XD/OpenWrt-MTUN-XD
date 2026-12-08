@@ -902,12 +902,12 @@ body.no-nodes .node-empty {
   bottom: 0;
   left: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   width: auto;
   height: auto;
   min-height: 0;
-  padding: 24px;
+  padding: 56px 24px 24px;
 }
 .node-item {
   white-space: nowrap;

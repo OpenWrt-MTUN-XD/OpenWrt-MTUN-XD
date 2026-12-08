@@ -902,15 +902,15 @@ body.no-nodes .node-empty {
   bottom: 0;
   left: 0;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   width: auto;
   height: auto;
   min-height: 0;
-  padding: 96px 24px 24px;
+  padding: 24px;
 }
 body.no-nodes .step[data-step="0"] .node-empty {
-  padding: 96px 24px 24px;
+  padding: 24px;
 }
 .node-item {
   white-space: nowrap;

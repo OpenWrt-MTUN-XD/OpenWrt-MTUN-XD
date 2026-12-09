@@ -104,9 +104,11 @@ function renderOut(out, text) {
 	//    把最新内容暂存，等回到底部再渲染（否则流式日志每 1.5 秒清一次选区）。
 	if (hasSelectionIn(out) || !nearBottom(out)) { out._pending = text; return; }
 	out._pending = null;
-	out.classList.toggle('is-empty', !String(text || '').trim() || String(text || '').trim() === '尚无操作记录');
+	var body = String(text || '').replace(/^\s+|\s+$/g, '');
+	out.classList.toggle('is-empty', body === '');
 	out.style.color = '';
 	out.textContent = '';
+	if (body === '') { out.textContent = '尚无操作记录'; return; }
 	var lines = String(text || '').split('\n');
 	while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
 	var addText = function (t, color) {
@@ -388,7 +390,7 @@ return view.extend({
 			'background:var(--mh-card)!important;' +
 			'background:linear-gradient(180deg,color-mix(in srgb,var(--mh-card-core,#2f80ed) 4%,transparent),transparent 80%)!important;}' +
 			'#up-out.is-empty::before{content:"";width:120px;height:88px;margin-bottom:10px;' +
-			'background:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 120 88\'%3E%3Crect x=\'20\' y=\'8\' width=\'58\' height=\'68\' rx=\'10\' fill=\'%23eaf3ff\' stroke=\'%2393c5fd\' stroke-width=\'2\'/%3E%3Crect x=\'32\' y=\'24\' width=\'34\' height=\'4\' rx=\'2\' fill=\'%2360a5fa\'/%3E%3Crect x=\'32\' y=\'35\' width=\'26\' height=\'4\' rx=\'2\' fill=\'%2393c5fd\'/%3E%3Crect x=\'32\' y=\'46\' width=\'30\' height=\'4\' rx=\'2\' fill=\'%2393c5fd\'/%3E%3Ccircle cx=\'86\' cy=\'62\' r=\'19\' fill=\'%23ffffff\' stroke=\'%232f80ed\' stroke-width=\'3\'/%3E%3Cpath d=\'M86 51v12l8 5\' fill=\'none\' stroke=\'%232f80ed\' stroke-width=\'3\' stroke-linecap=\'round\'/%3E%3C/svg%3E") center/contain no-repeat;}' +
+			'background:var(--mh-empty-art,none) center/contain no-repeat;}' +
 			'@media (max-width:900px){.mh-grid{grid-template-columns:1fr;}}' +
 			'@media (max-width:520px){.mh-corebar-wrap{margin:14px 0 16px;}' +
 			'.mh-loghead{grid-template-columns:1fr;row-gap:4px;}.mh-loghead .mh-hint{text-align:left;}' +

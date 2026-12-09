@@ -19,7 +19,7 @@ var P = {
 };
 
 // 字体栈跟配置工具页里那个生成器同一套（LuCI/Argon 落到"雅黑"、生成器走 Segoe UI，
-// 不统一就同一页两个字形）；字号也照生成器那套级差来：标题 15.5/700、说明 12.5、小提示 12、按钮 13。
+// 不统一就同一页两个字形）；字号级差：卡片标题 17/700、说明 12.5、小提示 11、按钮 13、日志 14。
 var FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif';
 
 // 内层那一列 —— 尺寸跟配置工具页里的生成器 `.app` 一模一样
@@ -337,19 +337,21 @@ return view.extend({
 		};
 		// 禁用态必须自己画：按钮的背景是内联样式，浏览器的 button[disabled] 默认灰会被盖住
 		var MH_CSS = E('style', { id: 'mh-upgrade-css' },
-			'.mh-root{background:radial-gradient(1100px 520px at 50% -20%,rgba(47,128,237,.08),transparent 65%);' +
+			'.mh-root{background:radial-gradient(1100px 520px at 50% -20%,var(--mh-page-glow),transparent 65%);' +
 			'min-height:100%;}' +
 			'.mh-page{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin:0 -16px -16px;}' +
 			'.mh-corebar-wrap{margin:20px 0;}' +
 			'.mh-core-actions{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;}' +
 			'.mh-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;}' +
-			'.mh-card{--card-accent:#2f80ed;--card-accent2:#56b8ff;display:flex;flex-direction:column;min-width:0;padding:20px;' +
+			'.mh-card{--card-accent:var(--mh-card-core,#2f80ed);--card-accent2:var(--mh-card-core2,#56b8ff);display:flex;flex-direction:column;min-width:0;padding:20px;' +
+			'background:var(--mh-card);' +
 			'background:radial-gradient(120% 85% at 100% 0%,color-mix(in srgb,var(--card-accent) 13%,transparent),transparent 62%),var(--mh-card);' +
+			'border:1px solid var(--mh-border);' +
 			'border:1px solid color-mix(in srgb,var(--card-accent) 20%,var(--mh-border));border-radius:18px;' +
 			'box-shadow:0 10px 30px rgba(0,0,0,.06);transition:transform .18s,border-color .18s,box-shadow .18s;}' +
-			'.mh-card-core{--card-accent:#2f80ed;--card-accent2:#56b8ff;}' +
-			'.mh-card-ui{--card-accent:#8b5cf6;--card-accent2:#c084fc;}' +
-			'.mh-card-console{--card-accent:#d97706;--card-accent2:#f4b942;}' +
+			'.mh-card-core{--card-accent:var(--mh-card-core,#2f80ed);--card-accent2:var(--mh-card-core2,#56b8ff);}' +
+			'.mh-card-ui{--card-accent:var(--mh-card-ui,#8b5cf6);--card-accent2:var(--mh-card-ui2,#c084fc);}' +
+			'.mh-card-console{--card-accent:var(--mh-card-console,#d97706);--card-accent2:var(--mh-card-console2,#f4b942);}' +
 			'.mh-card:hover{transform:translateY(-2px);border-color:var(--card-accent);' +
 			'box-shadow:0 16px 38px color-mix(in srgb,var(--card-accent) 16%,transparent);}' +
 			'.mh-card-top{display:flex;gap:14px;align-items:flex-start;}' +
@@ -371,7 +373,8 @@ return view.extend({
 			'transform:none!important;}' +
 
 			'.mh-log{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden;' +
-			'background:linear-gradient(180deg,color-mix(in srgb,#2f80ed 5%,var(--mh-card)),var(--mh-card));' +
+			'background:var(--mh-card);' +
+			'background:linear-gradient(180deg,color-mix(in srgb,var(--mh-card-core,#2f80ed) 5%,var(--mh-card)),var(--mh-card));' +
 			'border:1px solid var(--mh-border);border-radius:18px;' +
 			'box-shadow:0 10px 30px rgba(0,0,0,.05);margin:20px 0;}' +
 			'.mh-loghead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:13px 18px;}' +
@@ -382,7 +385,8 @@ return view.extend({
 			'.mh-log-out::-webkit-scrollbar-thumb{background:var(--mh-border);border-radius:999px;}' +
 			'#up-out.is-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;' +
 			'text-align:center;white-space:normal;color:var(--mh-muted)!important;' +
-			'background:linear-gradient(180deg,color-mix(in srgb,#2f80ed 4%,transparent),transparent 80%)!important;}' +
+			'background:var(--mh-card)!important;' +
+			'background:linear-gradient(180deg,color-mix(in srgb,var(--mh-card-core,#2f80ed) 4%,transparent),transparent 80%)!important;}' +
 			'#up-out.is-empty::before{content:"";width:120px;height:88px;margin-bottom:10px;' +
 			'background:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 120 88\'%3E%3Crect x=\'20\' y=\'8\' width=\'58\' height=\'68\' rx=\'10\' fill=\'%23eaf3ff\' stroke=\'%2393c5fd\' stroke-width=\'2\'/%3E%3Crect x=\'32\' y=\'24\' width=\'34\' height=\'4\' rx=\'2\' fill=\'%2360a5fa\'/%3E%3Crect x=\'32\' y=\'35\' width=\'26\' height=\'4\' rx=\'2\' fill=\'%2393c5fd\'/%3E%3Crect x=\'32\' y=\'46\' width=\'30\' height=\'4\' rx=\'2\' fill=\'%2393c5fd\'/%3E%3Ccircle cx=\'86\' cy=\'62\' r=\'19\' fill=\'%23ffffff\' stroke=\'%232f80ed\' stroke-width=\'3\'/%3E%3Cpath d=\'M86 51v12l8 5\' fill=\'none\' stroke=\'%232f80ed\' stroke-width=\'3\' stroke-linecap=\'round\'/%3E%3C/svg%3E") center/contain no-repeat;}' +
 			'@media (max-width:900px){.mh-grid{grid-template-columns:1fr;}}' +

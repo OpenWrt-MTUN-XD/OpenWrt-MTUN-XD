@@ -154,7 +154,7 @@ body {
    里面改过几项会在标题右边标出来，避免"隐藏的默认值"变成不易察觉的隐患。 */
 .adv {
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden;
+  box-shadow: var(--shadow); margin-bottom: 15px; overflow: hidden;
 }
 .adv-head {
   display: flex; align-items: center; gap: 10px; cursor: pointer;
@@ -184,7 +184,7 @@ body {
 /* ── 卡片 ───────────────────────────────────────────── */
 .card {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 16px 18px; margin-bottom: 20px;
+  border-radius: var(--radius); padding: 16px 18px; margin-bottom: 15px;
   box-shadow: var(--shadow);
 }
 .card-head { margin-bottom: 10px; }
@@ -755,9 +755,9 @@ body.headerless #status-version { display: none; }
 
 /* 参数设置：规则方案按内容高度，进阶参数压到底部 */
 .step[data-step="1"].active { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.step[data-step="1"].active > #rules-card { flex: 0 0 auto; margin-bottom: 14px; }
+.step[data-step="1"].active > #rules-card { flex: 0 0 auto; margin-bottom: 15px; }
 .step[data-step="1"].active > #basic-panel { flex: 0 0 auto; }
-.step[data-step="1"].active > #adv-panel { flex: 0 0 auto; margin-top: 0; margin-bottom: 14px; }
+.step[data-step="1"].active > #adv-panel { flex: 0 0 auto; margin-top: 0; margin-bottom: 15px; }
 
 
 /* 未导入节点时：顶部四项铺满四列；导入节点后恢复五列。 */

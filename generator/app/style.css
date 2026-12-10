@@ -972,6 +972,9 @@ body.no-nodes .step[data-step="0"] .node-empty {
   box-shadow: 0 1px 4px rgba(31, 45, 61, .08);
 }
 
+/* 配置预览：最后一张卡到状态栏合计 15px（卡 8 + 状态栏 7） */
+.step[data-step="2"] > .card:last-child { margin-bottom: 8px; }
+
 /* 状态栏：左侧加个小圆点指示器 */
 .statusbar {
   border: 1px solid var(--border);

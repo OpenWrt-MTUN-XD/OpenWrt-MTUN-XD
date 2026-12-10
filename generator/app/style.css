@@ -973,7 +973,7 @@ body.no-nodes .step[data-step="0"] .node-empty {
 }
 
 /* 配置预览：最后一张卡到状态栏合计 15px（卡 8 + 状态栏 7） */
-.step[data-step="2"] > .card:last-child { margin-bottom: 8px; }
+.step[data-step="2"] > .card:last-child { margin-bottom: 8px; padding-bottom: 0; }
 
 /* 状态栏：左侧加个小圆点指示器 */
 .statusbar {

@@ -1,5 +1,16 @@
 # 变更记录
 
+## 2026.12.24
+
+### 变更
+
+- 安装器与 Kwrt 适配脚本输出文案规范化：缺 uhttpd、nginx reload 失败、80 端口不通、CDN 校验失败均给出完整说明
+
+### 修复
+
+- 核心选包改为按完整指令集逐项校验：v3 需同时具备 avx2 / bmi1 / bmi2 / fma / f16c / lzcnt（内核报 abm）/ movbe；此前只凭 avx2 就选 v3，在有 AVX2 但缺项的老 CPU 上直接 Illegal instruction
+- v2 同样逐项校验 sse4_2 / popcnt / cx16 / ssse3 / sse4_1，不满足则退到 v1
+- 候选链末位固定 mihomo-linux-amd64-compatible，最保守基线兜底
 ## 2026.12.23
 
 ### 变更

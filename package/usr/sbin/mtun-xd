@@ -681,7 +681,7 @@ core_arch() {
 # 「查最新版本」）。不传就自己查（安装那条路）。
 # ⚠️ 成功不打行：报版本是调用方的事（不然同一件事会出现两个 ✔）。
 fetch_core() {
-    local dest="${1:-$BIN}" ver="${2:-}" a files f flags want
+    local dest="${1:-$BIN}" ver="${2:-}" a files f flags want t
     if [ -z "$ver" ]; then
         say "→ 核心：获取新版本"
         ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号获取失败（网络异常）"; return 1; }
@@ -690,29 +690,23 @@ fetch_core() {
     a=$(core_arch) || { say "✘ 核心：不支持的架构（$(uname -m)）"; return 1; }
     if [ "$a" = "amd64" ]; then
         flags=" $(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null | cut -d: -f2-) "
-        # GOAMD64 v3 不只看 avx2：还必须有 bmi1 / bmi2 / fma / f16c / lzcnt / movbe / osxsave。
-        # 只凭 avx2 选 v3，会在“有 AVX2 但缺 BMI2”的老 CPU 上直接 Illegal instruction。
-        # compatible 是最保守的 x86-64 基线，放在最后兜底，保证至少能跑。
-        case "$flags" in
-            *' avx2 '*)
-                case "$flags" in
-                    *' bmi1 '*) case "$flags" in *' bmi2 '*) v3ok=1 ;; esac ;; esac
-                case "$flags" in
-                    *' fma '*)  case "$flags" in *' f16c '*) case "$flags" in
-                        *' lzcnt '*) case "$flags" in *' movbe '*) case "$flags" in
-                            *' osxsave '*) v3ok=1 ;;
-                        esac ;; esac ;;
-                    esac ;; esac ;;
-                esac
-                if [ "${v3ok:-0}" = 1 ]; then
-                    files="mihomo-linux-amd64-v3-${ver}.gz mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz"
-                else
-                    files="mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz"
-                fi
-                ;;
-            *' sse4_2 '*) files="mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz" ;;
-            *)            files="mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz" ;;
-        esac
+        # v3 = avx2 + bmi1 + bmi2 + fma + f16c + lzcnt(内核报 abm) + movbe，缺一即降级
+        v3ok=1
+        for t in avx2 bmi1 bmi2 fma f16c abm movbe; do
+            case "$flags" in *" $t "*) ;; *) v3ok=0 ;; esac
+        done
+        # v2 = sse4_2 + popcnt + cx16 + ssse3 + sse4_1
+        v2ok=1
+        for t in sse4_2 popcnt cx16 ssse3 sse4_1; do
+            case "$flags" in *" $t "*) ;; *) v2ok=0 ;; esac
+        done
+        if [ "$v3ok" = 1 ]; then
+            files="mihomo-linux-amd64-v3-${ver}.gz mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz"
+        elif [ "$v2ok" = 1 ]; then
+            files="mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz"
+        else
+            files="mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz"
+        fi
     else
         files="mihomo-linux-${a}-${ver}.gz"
     fi

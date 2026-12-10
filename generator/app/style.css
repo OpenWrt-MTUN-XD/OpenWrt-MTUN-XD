@@ -105,6 +105,12 @@ body {
   display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box;
 }
 
+/* 独立打开（不经 LuCI iframe，body 没有 headerless）时没有宿主内边距兜着，
+   沿用原来的 1120/16：内容仍是 1088，左右各留 16，窄屏不贴边。 */
+body:not(.headerless) .app {
+  max-width: 1120px; padding: 8px 16px 0;
+}
+
 /* ── 顶栏（2026-10-29 整个删掉）─────────────────────────
    标题「mihomo-config.yaml」、TG 群链接、明暗切换这三样以前占 70px 高。
    套件里这三样都由宿主（LuCI）负责，页面上再显示一遍只是白占地方：
@@ -973,7 +979,7 @@ body.no-nodes .step[data-step="0"] .node-empty {
 }
 
 /* 配置预览：最后一张卡到状态栏合计 15px（卡 8 + 状态栏 7） */
-.step[data-step="2"] > .card:last-child { margin-bottom: 8px; padding-bottom: 0; }
+.step[data-step="2"] > .card:last-child { margin-bottom: 8px; }
 
 /* 状态栏：左侧加个小圆点指示器 */
 .statusbar {

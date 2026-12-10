@@ -112,7 +112,7 @@ body {
    ⚠️ 「连点换工具密码」的手势跟着挪到状态栏的版本号上了，见 app/ui.js。 */
 
 /* ── 步骤导航 ───────────────────────────────────────── */
-.steps { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.steps { display: flex; gap: 8px; margin: 0 0 15px; flex-wrap: wrap; }
 /* 步骤之间用箭头分隔（不再用 1/2/3 序号） */
 .step-arrow { color: var(--muted); font-size: 15px; font-weight: 600; margin: 0 4px; user-select: none; }
 

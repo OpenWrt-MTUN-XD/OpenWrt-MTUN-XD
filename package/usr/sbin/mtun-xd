@@ -690,10 +690,28 @@ fetch_core() {
     a=$(core_arch) || { say "✘ 核心：不支持的架构（$(uname -m)）"; return 1; }
     if [ "$a" = "amd64" ]; then
         flags=" $(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null | cut -d: -f2-) "
+        # GOAMD64 v3 不只看 avx2：还必须有 bmi1 / bmi2 / fma / f16c / lzcnt / movbe / osxsave。
+        # 只凭 avx2 选 v3，会在“有 AVX2 但缺 BMI2”的老 CPU 上直接 Illegal instruction。
+        # compatible 是最保守的 x86-64 基线，放在最后兜底，保证至少能跑。
         case "$flags" in
-            *' avx2 '*)   files="mihomo-linux-amd64-v3-${ver}.gz mihomo-linux-amd64-${ver}.gz mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz" ;;
-            *' sse4_2 '*) files="mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz" ;;
-            *)            files="mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-${ver}.gz" ;;
+            *' avx2 '*)
+                case "$flags" in
+                    *' bmi1 '*) case "$flags" in *' bmi2 '*) v3ok=1 ;; esac ;; esac
+                case "$flags" in
+                    *' fma '*)  case "$flags" in *' f16c '*) case "$flags" in
+                        *' lzcnt '*) case "$flags" in *' movbe '*) case "$flags" in
+                            *' osxsave '*) v3ok=1 ;;
+                        esac ;; esac ;;
+                    esac ;; esac ;;
+                esac
+                if [ "${v3ok:-0}" = 1 ]; then
+                    files="mihomo-linux-amd64-v3-${ver}.gz mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz"
+                else
+                    files="mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz"
+                fi
+                ;;
+            *' sse4_2 '*) files="mihomo-linux-amd64-v2-${ver}.gz mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz" ;;
+            *)            files="mihomo-linux-amd64-v1-${ver}.gz mihomo-linux-amd64-compatible-${ver}.gz" ;;
         esac
     else
         files="mihomo-linux-${a}-${ver}.gz"

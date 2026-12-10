@@ -909,6 +909,9 @@ body.no-nodes .node-empty {
   min-height: 0;
   padding: 24px;
 }
+body.no-nodes .step[data-step="0"] .node-empty {
+  padding: 0;
+}
 .node-item {
   white-space: nowrap;
   max-width: 100%;

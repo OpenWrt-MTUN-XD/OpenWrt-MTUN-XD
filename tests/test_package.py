@@ -267,6 +267,20 @@ def main():
     check('HAPROXY_HELPER=/usr/share/mtun-xd/mihomo-haproxy.sh' in cli
           and '"$HAPROXY_HELPER" install' in cli,
           '不支持原始流代理时自动调用 HAProxy 助手')
+    # 核心选包：v3/v2 必须逐项校验（缺一项就降级），compatible 永远兜底 ——
+    # 只凭 avx2 选 v3，会在“有 AVX2、缺 BMI2/FMA”的机器上直接 Illegal instruction。
+    check('for t in avx2 bmi1 bmi2 fma f16c abm movbe' in cli,
+          '核心选包：v3 按 avx2/bmi1/bmi2/fma/f16c/abm/movbe 逐项校验')
+    check('for t in sse4_2 popcnt cx16 ssse3 sse4_1' in cli,
+          '核心选包：v2 按 sse4_2/popcnt/cx16/ssse3/sse4_1 逐项校验')
+    check(cli.count('v3ok=1') == 1 and cli.count('v2ok=1') == 1,
+          '核心选包：v3/v2 只有一处置位（并列置 1 等于与关系变或关系）',
+          'v3ok=1 x%d / v2ok=1 x%d' % (cli.count('v3ok=1'), cli.count('v2ok=1')))
+    check("' lzcnt '" not in cli,
+          '核心选包：不用 lzcnt 当 token（内核报的是 abm）')
+    check(cli.count('mihomo-linux-amd64-compatible-${ver}.gz') == 3,
+          '核心选包：v3/v2/v1 三条候选链都以 compatible 兜底',
+          '出现 %d 次' % cli.count('mihomo-linux-amd64-compatible-${ver}.gz'))
     # 注意：HAProxy 两侧后端都得跟着现场走，写死会把面板或 LuCI 打到 502/503 ——
     # 内核侧地址由 expose_pick 探出来，LuCI 侧跟随 uhttpd 原来的监听地址（绑内网 IP 的固件回环上没有 8080）。
     helper_src = open(os.path.join(ROOT, 'deploy', 'mihomo-haproxy.sh'), encoding='utf-8').read()

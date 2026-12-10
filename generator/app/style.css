@@ -101,7 +101,7 @@ body {
 /* 竖排 flex + 满屏高：下面「导入节点」那页要吃掉剩余高度（跟预览那块一个感觉），
    否则节点少的时候底下空一大片。box-sizing 已是 border-box，min-height 含 padding。 */
 .app {
-  max-width: 1120px; margin: 0 auto; padding: 8px 16px 0;
+  max-width: 1088px; margin: 0 auto; padding: 8px 0 0;
   display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box;
 }
 

@@ -681,7 +681,7 @@ core_arch() {
 # 「查最新版本」）。不传就自己查（安装那条路）。
 # ⚠️ 成功不打行：报版本是调用方的事（不然同一件事会出现两个 ✔）。
 fetch_core() {
-    local dest="${1:-$BIN}" ver="${2:-}" a files f flags want t
+    local dest="${1:-$BIN}" ver="${2:-}" a files f flags want t v3ok v2ok
     if [ -z "$ver" ]; then
         say "→ 核心：获取新版本"
         ver=$(latest_tag MetaCubeX/mihomo) || { say "✘ 核心：版本号获取失败（网络异常）"; return 1; }
@@ -1076,7 +1076,7 @@ install_tool() {
         fi
         if [ -z "$kgot" ] || { [ "$kgot" != "$kwant" ] && [ "$kgot" != "$ksums" ]; }; then
             say "✘ 配置工具：$kname 校验失败（官方 ${kwant:-未知} ／ 校验和 ${ksums:-无} ／ 实际 ${kgot:-读不到}），已中止"
-            say "  → CDN 可能还在发布中，等一两分钟重跑；确认来源可信可设 MIHOMO_ALLOW_UNVERIFIED=1"
+            say "  → CDN 可能仍在发布中，请 1–2 分钟后重试；确认来源可信后可设 MIHOMO_ALLOW_UNVERIFIED=1"
             kitok=0; break
         fi
     done

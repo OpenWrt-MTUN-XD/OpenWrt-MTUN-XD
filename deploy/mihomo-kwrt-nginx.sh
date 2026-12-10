@@ -337,7 +337,7 @@ prepare_tun() {
     if tun_runtime; then
         ensure_tun_boot
         ensure_fw4_include
-        say "✔ TUN：已在跑"
+        say "✔ TUN：运行中"
         return 0
     fi
 
@@ -396,7 +396,7 @@ do_install() {
     nginx_owns_80 || die "80 端口不是 nginx（pidof nginx 无输出）—— 本机不适用本脚本"
     [ -f /etc/config/nginx ] || die "没有 /etc/config/nginx —— 不是 nginx 前端"
     [ -x "$APPLY" ] || die "配置工具未安装（$APPLY 缺失）—— 请先执行 mtun-xd tool"
-    [ -x /usr/sbin/uhttpd ] || die "没有 uhttpd —— 装一个再跑（opkg install uhttpd）"
+    [ -x /usr/sbin/uhttpd ] || die "缺少 uhttpd —— 本方案由 uhttpd 承载 CGI 写盘口，安装后重试（opkg install uhttpd；apk 固件用 apk add uhttpd）"
 
     mkdir -p /www/cgi-bin
     if [ ! -e "$WWW_APPLY" ] || [ "$(readlink "$WWW_APPLY" 2>/dev/null)" != "$APPLY" ]; then
@@ -467,11 +467,11 @@ do_install() {
         die "nginx 配置校验未通过（已还原）—— 详见上方错误；若仍无法解决，请执行 $0 off"
     fi
     rm -f /tmp/mihomo-kwrt-nginx.test.$$
-    /etc/init.d/nginx reload >/dev/null 2>&1 || die "nginx reload 失败（看 logread -e nginx）"
+    /etc/init.d/nginx reload >/dev/null 2>&1 || die "nginx reload 失败（请查看 logread -e nginx）"
 
     if ! wait_http "http://127.0.0.1/ui/" 200 >/dev/null; then
         restore_nginx_loc
-        die "80 端口不通（/ui/ 未返回 200，已还原 nginx 配置）—— 先 /etc/init.d/mihomo restart 再重跑；修不好就 $0 off"
+        die "80 端口不通（/ui/ 未返回 200，nginx 配置已还原）—— 请执行 /etc/init.d/mihomo restart 后重试；仍失败请执行 $0 off"
     fi
     if ! wait_http "http://127.0.0.1/cgi-bin/mihomo-apply" 405 >/dev/null; then
         restore_nginx_loc

@@ -43,9 +43,10 @@
   var appliedL = null, appliedT = null;   // 上次真正写进 style 的值
 
   // 版本按钮的 aria-label：旧版 `UI v… · Core v…`；1.279 起本地化为
-  // `面板 … · 内核 …`、`Panel … · Kernel …`。不能依赖固定英文标签，
-  // 用「两个版本号 + 中间分隔点」识别，缺后端版本（未连接）时自然不命中。
-  var VERSIONS_RE = /\d+\.\d+\.\d+[^·]*·[^·]*\d+\.\d+\.\d+/;
+  // `面板 … · 内核 …`、`Panel … · Kernel …`。标签文字和中间那个分隔符都换过，
+  // 所以两边都不写死：只认「两个语义化版本号，间隔 24 字符以内」。
+  // 缺后端版本（未连接）时只剩一个版本号，自然不命中。
+  var VERSIONS_RE = /\d+\.\d+\.\d+[\s\S]{0,24}\d+\.\d+\.\d+/;
 
   function versionButtons() {
     var out = [], all = document.querySelectorAll('[aria-label]');

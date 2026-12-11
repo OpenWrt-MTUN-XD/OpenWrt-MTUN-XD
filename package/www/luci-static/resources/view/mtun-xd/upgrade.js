@@ -382,9 +382,10 @@ return view.extend({
 			'background:linear-gradient(180deg,color-mix(in srgb,var(--mh-card-core,#2f80ed) 5%,var(--mh-card)),var(--mh-card));' +
 			'border:1px solid var(--mh-border);border-radius:18px;' +
 			'box-shadow:0 10px 30px rgba(0,0,0,.05);margin:15px 0;}' +
-			'.mh-loghead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:13px 18px;}' +
+			'.mh-loghead{position:relative;display:flex;align-items:center;justify-content:space-between;padding:13px 18px;}' +
 			'.mh-log-title{font-size:12.5px;font-weight:700;color:var(--mh-text);}' +
-			'.mh-loghead .mh-hint{font-size:11px;font-weight:400;color:var(--mh-muted);text-align:center;}' +
+			'.mh-loghead .mh-hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:78%;' +
+			'font-size:11px;font-weight:400;color:var(--mh-muted);text-align:center;white-space:nowrap;}' +
 			'.mh-log-out{flex:1 1 auto;min-height:132px;overflow:auto;}' +
 			'.mh-log-out::-webkit-scrollbar{width:10px;height:10px;}' +
 			'.mh-log-out::-webkit-scrollbar-thumb{background:var(--mh-border);border-radius:999px;}' +
@@ -396,7 +397,8 @@ return view.extend({
 			'background:var(--mh-empty-art,none) center/contain no-repeat;}' +
 			'@media (max-width:900px){.mh-grid{grid-template-columns:1fr;}}' +
 			'@media (max-width:520px){.mh-corebar-wrap{margin:14px 0 16px;}' +
-			'.mh-loghead{grid-template-columns:1fr;row-gap:4px;}.mh-loghead .mh-hint{text-align:left;}' +
+			'.mh-loghead{display:block;}.mh-log-title{display:block;text-align:left;}' +
+			'.mh-loghead .mh-hint{position:static;transform:none;max-width:none;display:block;margin-top:4px;text-align:center;white-space:normal;}' +
 			'.mh-loghead>span:empty{display:none;}}');
 		var coreBtn = function (label, bg, cmd) {
 			// 复用卡片那套 BTN，只覆盖底色与最小宽度 —— 同页不允许出现第二种按钮尺寸

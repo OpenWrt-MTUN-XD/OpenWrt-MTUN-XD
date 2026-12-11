@@ -1,7 +1,7 @@
 /*!
  * 面板左下角那个小绿点 —— 点它进配置生成器（相对路径跳 `./config/`，不涉及任何凭据）。
  *
- * 位置跟着面板左下角那个版本按钮（aria-label 形如 `UI v… · Core v…`）跑：点击区左上角 =
+ * 位置跟着面板左下角那个版本按钮（aria-label 形如 `UI v… · Core v…` 或 `面板 … · 内核 …`）跑：点击区左上角 =
  * 按钮左上角 + 按钮边长/3 处（见 OFF_DIV）。
  *
  * 注意：找不到那个按钮就什么都不显示、没有兜底位置 —— 包括还没登录的时候（那时 aria-label 里
@@ -42,14 +42,23 @@
   var ro = null, roTarget = null;
   var appliedL = null, appliedT = null;   // 上次真正写进 style 的值
 
+  // 版本按钮的 aria-label：旧版 `UI v… · Core v…`；1.279 起本地化为
+  // `面板 … · 内核 …`、`Panel … · Kernel …`。不能依赖固定英文标签，
+  // 用「两个版本号 + 中间分隔点」识别，缺后端版本（未连接）时自然不命中。
+  var VERSIONS_RE = /\d+\.\d+\.\d+[^·]*·[^·]*\d+\.\d+\.\d+/;
+
+  function versionButtons() {
+    var out = [], all = document.querySelectorAll('[aria-label]');
+    for (var i = 0; i < all.length; i++) {
+      if (VERSIONS_RE.test(all[i].getAttribute('aria-label') || '')) out.push(all[i]);
+    }
+    return out;
+  }
+
   function anchor() {
-    // ⚠️ 匹配串是 "Core v"，这是故意的 —— 版本按钮的 aria-label 有两种形态：
-    //      连上后端了：`UI v1.273.1 · Core v1.19.32` → 命中
-    //      没连上 / 还没登录：`UI v1.273.1 · Core `（内核版本空）→ 不命中，绿点干脆不显示
-    //    用「有没有内核版本号」判断连没连上，比另外探测登录状态可靠；别放宽成 "UI v"。
     // ⚠️ 不能直接 querySelector 拿第一个：不同宽度/布局下可能渲染出不止一个匹配元素，拿错就贴到
     //    别的元素上。取最靠下的那个 —— 侧边栏底部那个版本按钮才是要贴的目标。
-    var all = document.querySelectorAll('[aria-label*="Core v"]');
+    var all = versionButtons();
     var best = null, bestTop = -Infinity;
     for (var i = 0; i < all.length; i++) {
       var r = all[i].getBoundingClientRect();
@@ -68,7 +77,7 @@
 
   function dbg(a) {
     if (!DBG || !document.body) return;
-    var n = document.querySelectorAll('[aria-label*="Core v"]').length;
+    var n = versionButtons().length;
     var t = anchor();
     var r = t ? t.getBoundingClientRect() : null;
     var d = a.getBoundingClientRect();

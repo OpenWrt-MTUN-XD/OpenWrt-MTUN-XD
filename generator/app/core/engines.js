@@ -812,6 +812,10 @@
         for (var sm = 0; sm < standalone.length; sm++) {
           A('      - ' + yq(standalone[sm].name));
         }
+        // 展示组也做轻量体检：UI 里能看到真实延迟；仍是 select，不会自动切换。
+        A('    lazy: false');
+        A('    interval: 30');
+        A('    timeout: 3000');
         A('    url: "' + health_url + '"');
         A('');
       }
@@ -831,9 +835,8 @@
         // 反过来用会让国内线路超时、好节点被误判，或让海外节点延迟虚高。
         // 注意：走 https 不走 http —— mihomo 的 unified-delay 会连发两次 HEAD，源码建议 https；
         // 明文地址容易被机场劫持、也不保证重复 HEAD。多一次 TLS 握手，所有节点一样多，排名不受影响。
-        A('    url: "' + health_url + '"');
-        A('    interval: 30');            // 30 秒一轮：异常节点最多半分钟被移出轮换（配合 max-failed-times 仍需连续两次失败才判定为不可用）
         A('    lazy: false');              // 空闲也体检 —— 不然没人用的时候坏了不知道
+        A('    interval: 30');            // 30 秒一轮：异常节点最多半分钟被移出轮换（配合 max-failed-times 仍需连续两次失败才判定为不可用）
         A('    timeout: 3000');
         A('    max-failed-times: 2');      // 连续 2 次拨号失败即判坏（下一轮自愈）
         A('    expected-status: 204');     // 严格：被劫持 / 返回别的状态码一律算坏
@@ -842,6 +845,7 @@
         // · round-robin —— 按连接轮流，组内均分；只在成员同 IP 出口时才安全
         //   （出口 IP 不同的话同一站点会一会儿一个 IP，登录/风控会出问题）
         A('    strategy: ' + (gd.strategy || 'consistent-hashing'));
+        A('    url: "' + health_url + '"');
         A('');
       }
     }

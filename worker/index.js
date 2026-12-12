@@ -1,11 +1,13 @@
 // Cloudflare Worker: proxy GitHub release metadata and assets through the CF edge.
 //
-// Only MetaCubeX release metadata/assets are allowed. Static assets in dist/ remain
-// the fallback for every other path.
+// Only the release metadata/assets we actually consume are allowed: upstream kernels and
+// dashboards, plus this repo itself (the maintenance center compares the suite version).
+// Static assets in dist/ remain the fallback for every other path.
 const ALLOW = new Set([
   'MetaCubeX/mihomo',
   'MetaCubeX/metacubexd',
   'MetaCubeX/meta-rules-dat',
+  'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD',
 ]);
 
 function allowed(kind, path) {

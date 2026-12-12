@@ -165,6 +165,14 @@ describe('节点渲染：容易漏掉的官网字段', () => {
     });
     expect(d['xhttp-opts']['max-receive-buffer-per-stream']).toBe(8388608);
 
+    // 超过内核上限（2^31-1 字节）不输出：写进去会让整份配置拒载
+    d = parsed({
+      type: 'vless', server: 'x.example.com', port: 443, uuid: 'u', tls: true,
+      network: 'xhttp',
+      'xhttp-opts': { path: '/xp', 'max-receive-buffer-per-stream': 2147483648 },
+    });
+    expect(d['xhttp-opts']['max-receive-buffer-per-stream']).toBeUndefined();
+
     // vless 顶层 ws-headers / reality 的 support-x25519mlkem768
     d = parsed({
       type: 'vless', server: 'w.example.com', port: 443, uuid: 'u', tls: true,
@@ -272,6 +280,12 @@ describe('节点渲染：容易漏掉的官网字段', () => {
     // 非 v6 不输出 userkey（官网/v6 only）
     const v4u = { type: 'snell', server: 's.example.com', port: 443, psk: 'p', version: 4, userkey: 'x' };
     expect(yOf(v4u)).not.toContain('userkey');
+
+    // 内核限制 userkey ≤ 255 字节（含中文按 UTF-8 算），超长不写
+    const key = (n) => 'k'.repeat(n);
+    expect(yOf({ ...v6, userkey: key(255) })).toContain('userkey');
+    expect(yOf({ ...v6, userkey: key(256) })).not.toContain('userkey');
+    expect(yOf({ ...v6, userkey: '密'.repeat(86) })).not.toContain('userkey'); // 86×3 = 258 字节
 
     // v6 带 tls/http obfs ⇒ mihomo 直接报 "version 6 does not support obfs mode"
     const y6o = yOf({ ...v6, obfs_opts: { mode: 'http', host: 'b.com' }, obfs: 'http' });

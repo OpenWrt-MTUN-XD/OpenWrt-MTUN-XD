@@ -24,6 +24,23 @@
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   /**
+   * UTF-8 字节长度 —— 有些字段内核按**字节**限长（snell 的 userkey 是 255 字节），
+   * `String.length` 数的是 UTF-16 码元，中文会被低估，所以单独算一遍。
+   */
+  function utf8Bytes(s) {
+    s = String(s == null ? '' : s);
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
+      else n += 3;
+    }
+    return n;
+  }
+
+  /**
    * 证书固定指纹（`fingerprint`）的清洗 —— 必须是 SHA-256。
    *
    * 注意：mihomo 的 `ca.NewFingerprintVerifier`（v1.19.32 源码）去掉冒号后按 hex 解，长度不是
@@ -506,9 +523,11 @@
         I(2, 'xhttp-opts:');
         if (truthy(p.xhttp_path)) I(3, 'path: ' + yq(get(p, 'xhttp_path', '/')));
         if (truthy(p.xhttp_host)) I(3, 'host: ' + gScalar(p.xhttp_host));
-        // 官网：max-receive-buffer-per-stream 是正整数字节数；0 保持库默认，不写。
+        // 官网：max-receive-buffer-per-stream 是字节数，内核校验 0..2147483647，
+        // 超上限会整份配置拒载（vless.go: "must be between 0 and 2147483647 bytes"）。
+        // 0 保持库默认、非法值同样不写，别为一个可选字段让整份配置死掉。
         var xrw = parseInt(get(p, 'xhttp_max_receive_buffer_per_stream', 0), 10) || 0;
-        if (xrw > 0) I(3, 'max-receive-buffer-per-stream: ' + xrw);
+        if (xrw > 0 && xrw <= 2147483647) I(3, 'max-receive-buffer-per-stream: ' + xrw);
         if (truthy(p.xhttp_mode)) I(3, 'mode: ' + gScalar(p.xhttp_mode));
       }
 
@@ -667,7 +686,10 @@
       I(2, 'psk: ' + yq(get(p, 'psk', '')));
       var snVer = Number(get(p, 'version', 0));
       // 官网字段：userkey 是顶层，仅 v6；非 v6 不输出。
-      if (snVer === 6 && truthy(p.userkey)) I(2, 'userkey: ' + gScalar(p.userkey));
+      // 内核限制 255 字节（snell.go: "userkey must be at most 255 bytes"），超长同样不写。
+      if (snVer === 6 && truthy(p.userkey) && utf8Bytes(p.userkey) <= 255) {
+        I(2, 'userkey: ' + gScalar(p.userkey));
+      }
       if (truthy(p.version)) I(2, 'version: ' + gScalar(p.version));
       // Snell v6（mihomo 1.19.34 起）多了个**顶层** `mode`（default / unshaped / unsafe-raw）；
       // 而且 v6 不再走 simple-obfs 那一层：带 tls / http 的 obfs 会被内核直接拒载

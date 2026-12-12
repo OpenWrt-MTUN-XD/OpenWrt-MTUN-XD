@@ -2,8 +2,9 @@
 //
 // 安装包、install.sh、latest.txt、SHA256SUMS、配置工具 kit 全部由 dist/ 静态托管；
 // `/gh` 和 `/gh-api` 由 worker/index.js 反代 MetaCubeX 三个仓库的 Release 元数据与资产
-//（mihomo / metacubexd / meta-rules-dat），只放行 GET / HEAD，带边缘缓存。
-// 反代只服务核心 / 面板安装，其他路径仍由静态资产处理。
+//（mihomo / metacubexd / meta-rules-dat），外加本仓库自身的 Release 元数据（维护中心
+// 比对套件版本用），只放行 GET / HEAD，带边缘缓存。
+// 反代只服务核心 / 面板安装与维护中心的版本比对，其他路径仍由静态资产处理。
 //
 // ⚠️ name 必须跟 Cloudflare 上建的项目名**一字不差**，否则会部署到另一个 Worker。
 // ⚠️ dist/ 里的静态产物仍由 build.py / make-router-kit.mjs 生成并提交，CF 只负责发。

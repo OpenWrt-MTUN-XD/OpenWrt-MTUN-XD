@@ -157,6 +157,14 @@ describe('节点渲染：容易漏掉的官网字段', () => {
     expect(d['xhttp-opts']).toEqual({ path: '/xp', host: 'xh.com', mode: 'auto' });
     expect(d.servername).toBe('x.example.com');
 
+    // xhttp HTTP/2 接收窗口：官网 max-receive-buffer-per-stream（字节）
+    d = parsed({
+      type: 'vless', server: 'x.example.com', port: 443, uuid: 'u', tls: true,
+      network: 'xhttp',
+      'xhttp-opts': { path: '/xp', host: 'xh.com', 'max-receive-buffer-per-stream': 8388608, mode: 'auto' },
+    });
+    expect(d['xhttp-opts']['max-receive-buffer-per-stream']).toBe(8388608);
+
     // vless 顶层 ws-headers / reality 的 support-x25519mlkem768
     d = parsed({
       type: 'vless', server: 'w.example.com', port: 443, uuid: 'u', tls: true,
@@ -254,6 +262,16 @@ describe('节点渲染：容易漏掉的官网字段', () => {
     expect(y).toContain('version: 6');
     expect(y).toContain('mode: unsafe-raw');
     expect(at(v6, 'version')).toBeLessThan(at(v6, 'mode'));
+
+    // v6 userkey：官网顶层字段，顺序在 psk 之后、version 之前
+    const v6u = { ...v6, userkey: 'per-user-client-id' };
+    const yu = yOf(v6u);
+    expect(yu).toContain('userkey: per-user-client-id');
+    expect(at(v6u, 'psk')).toBeLessThan(at(v6u, 'userkey'));
+    expect(at(v6u, 'userkey')).toBeLessThan(at(v6u, 'version'));
+    // 非 v6 不输出 userkey（官网/v6 only）
+    const v4u = { type: 'snell', server: 's.example.com', port: 443, psk: 'p', version: 4, userkey: 'x' };
+    expect(yOf(v4u)).not.toContain('userkey');
 
     // v6 带 tls/http obfs ⇒ mihomo 直接报 "version 6 does not support obfs mode"
     const y6o = yOf({ ...v6, obfs_opts: { mode: 'http', host: 'b.com' }, obfs: 'http' });

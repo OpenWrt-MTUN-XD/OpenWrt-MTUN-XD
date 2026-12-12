@@ -202,6 +202,9 @@
     if (xo !== null && typeof xo === 'object' && !Array.isArray(xo)) {
       if (!truthy(q.xhttp_path) && truthy(xo.path)) q.xhttp_path = xo.path;
       if (!truthy(q.xhttp_host) && truthy(xo.host)) q.xhttp_host = xo.host;
+      if (!truthy(q.xhttp_max_receive_buffer_per_stream) && truthy(xo['max-receive-buffer-per-stream'])) {
+        q.xhttp_max_receive_buffer_per_stream = xo['max-receive-buffer-per-stream'];
+      }
       if (!truthy(q.xhttp_mode) && truthy(xo.mode)) q.xhttp_mode = xo.mode;
     }
 
@@ -503,6 +506,9 @@
         I(2, 'xhttp-opts:');
         if (truthy(p.xhttp_path)) I(3, 'path: ' + yq(get(p, 'xhttp_path', '/')));
         if (truthy(p.xhttp_host)) I(3, 'host: ' + gScalar(p.xhttp_host));
+        // 官网：max-receive-buffer-per-stream 是正整数字节数；0 保持库默认，不写。
+        var xrw = parseInt(get(p, 'xhttp_max_receive_buffer_per_stream', 0), 10) || 0;
+        if (xrw > 0) I(3, 'max-receive-buffer-per-stream: ' + xrw);
         if (truthy(p.xhttp_mode)) I(3, 'mode: ' + gScalar(p.xhttp_mode));
       }
 
@@ -659,17 +665,18 @@
       I(2, 'server: ' + gScalar(p.server));
       I(2, 'port: ' + pyStr(p.port));
       I(2, 'psk: ' + yq(get(p, 'psk', '')));
+      var snVer = Number(get(p, 'version', 0));
+      // 官网字段：userkey 是顶层，仅 v6；非 v6 不输出。
+      if (snVer === 6 && truthy(p.userkey)) I(2, 'userkey: ' + gScalar(p.userkey));
       if (truthy(p.version)) I(2, 'version: ' + gScalar(p.version));
       // Snell v6（mihomo 1.19.34 起）多了个**顶层** `mode`（default / unshaped / unsafe-raw）；
       // 而且 v6 不再走 simple-obfs 那一层：带 tls / http 的 obfs 会被内核直接拒载
       // （adapter/outbound/snell.go: "version 6 does not support obfs mode"）。
       // 所以 v6 只写 mode、不写 obfs-opts；旧版本照旧。
-      var snVer = Number(get(p, 'version', 0));
-      if (snVer === 6 && truthy(p.mode)) I(2, 'mode: ' + gScalar(p.mode));
-      // 官网 snell 示例里 udp / reuse / client-fingerprint 都排在 version 之后、obfs-opts
-      // 之前；不输出的话订阅里带的设置会直接丢。
+      // 官网顺序：psk → userkey → version → udp → reuse → mode → obfs-opts。
       if (truthy(p.udp)) I(2, 'udp: true');
       if (truthy(p.reuse)) I(2, 'reuse: true');
+      if (snVer === 6 && truthy(p.mode)) I(2, 'mode: ' + gScalar(p.mode));
       var snFp = p.fp || p['client-fingerprint'];
       if (truthy(snFp)) I(2, 'client-fingerprint: ' + gScalar(snFp));
       if (snVer !== 6) {

@@ -500,7 +500,10 @@
       grpc_service: get(params, 'serviceName', ''),
       xhttp_mode: get(params, 'xhttp-mode', ''),
       xhttp_host: qget(params, 'xhttp-host', ''),
-      xhttp_path: qget(params, 'xhttp-path', '/')
+      xhttp_path: qget(params, 'xhttp-path', '/'),
+      // 官网字段：xhttp-opts.max-receive-buffer-per-stream（字节，HTTP/2 专属）
+      xhttp_max_receive_buffer_per_stream: sInt(get(params,
+        'max-receive-buffer-per-stream', get(params, 'max_receive_buffer_per_stream', '0')))
     };
   }
 
@@ -664,6 +667,8 @@
       type: 'snell', psk: urlDec(at[0]),
       server: hp[0], port: hp[1], remarks: remark || hp[0],
       version: sInt(get(params, 'version', 4)),
+      // Snell v6 才有：userkey 是顶层字段（官网：userkey，非 user-key）
+      userkey: get(params, 'userkey', qget(params, 'user-key', '')),
       // Snell v6 才有：default / unshaped / unsafe-raw（mihomo 1.19.34 起）
       mode: get(params, 'mode', ''),
       obfs: get(params, 'obfs', ''),

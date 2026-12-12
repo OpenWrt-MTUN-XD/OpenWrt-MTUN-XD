@@ -112,6 +112,7 @@
       "xhttp_mode": "",
       "xhttp_host": "",
       "xhttp_path": "/",
+      "xhttp_max_receive_buffer_per_stream": 0,
       "name": "VLESS-Reality"
     },
     {
@@ -136,6 +137,7 @@
       "xhttp_mode": "",
       "xhttp_host": "",
       "xhttp_path": "/",
+      "xhttp_max_receive_buffer_per_stream": 0,
       "name": "VLESS-XHTTP"
     },
     {
@@ -272,6 +274,7 @@
       "port": 443,
       "remarks": "Snell",
       "version": 4,
+      "userkey": "",
       "mode": "",
       "obfs": "http",
       "obfs_host": "sn.example.com",
@@ -820,6 +823,7 @@
         "xhttp_mode": "",
         "xhttp_host": "",
         "xhttp_path": "/",
+        "xhttp_max_receive_buffer_per_stream": 0,
         "name": "V6"
       }
     ],
@@ -953,6 +957,7 @@
         "port": 443,
         "remarks": "Snell",
         "version": 5,
+        "userkey": "",
         "mode": "",
         "obfs": "tls",
         "obfs_host": "x.com",
@@ -2040,9 +2045,11 @@
       "server",
       "port",
       "psk",
+      "userkey",
       "version",
-      "mode",
       "udp",
+      "reuse",
+      "mode",
       "obfs-opts"
     ],
     "http": [

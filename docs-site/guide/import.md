@@ -70,6 +70,8 @@
 
 节点名与内核保留名（`GLOBAL`、`DIRECT`、`REJECT`、`REJECT-DROP`、`PASS`、`COMPATIBLE`）或固定组名（`自动优选`、`独享🌐出口`）相同时，自动追加 ` (节点)` 后缀；同名节点追加 ` (2)`、` (3)`。
 
+Snell v6 的 `userkey` 与 VLESS XHTTP 的 `max-receive-buffer-per-stream` 会按内核官网字段保留；前者仅 v6，后者仅 HTTP/2。
+
 导入完成后进入「参数设置」，可配置以下项目：
 
 - 规则方案

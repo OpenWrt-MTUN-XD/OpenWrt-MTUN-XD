@@ -134,7 +134,7 @@
     wireguard: ['name', 'type', 'private-key', 'server', 'port', 'ip', 'ipv6',
       'public-key', 'pre-shared-key', 'reserved', 'mtu', 'udp',
       'persistent-keepalive', 'amnezia-wg-option'],
-    snell: ['name', 'type', 'server', 'port', 'psk', 'version', 'mode', 'udp', 'obfs-opts'],
+    snell: ['name', 'type', 'server', 'port', 'psk', 'userkey', 'version', 'udp', 'reuse', 'mode', 'obfs-opts'],
     http: ['name', 'type', 'server', 'port', 'username', 'password', 'tls',
       'skip-cert-verify', 'sni', 'fingerprint'],
     socks5: ['name', 'type', 'server', 'port', 'username', 'password', 'tls',

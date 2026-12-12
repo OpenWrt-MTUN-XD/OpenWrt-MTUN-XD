@@ -695,3 +695,16 @@ describe('保留名与固定组名冲突时改名', () => {
     expect(out[1].name).toBe('GLOBAL (节点) (2)');
   });
 });
+
+describe('新增可选字段解析', () => {
+  test('Snell v6 userkey', () => {
+    const n = MH.parseAnyInput('snell://psk1234567890@1.2.3.4:443?version=6&userkey=per-user-client-id#S');
+    expect(n[0].version).toBe(6);
+    expect(n[0].userkey).toBe('per-user-client-id');
+  });
+
+  test('VLESS xhttp max-receive-buffer-per-stream', () => {
+    const n = MH.parseAnyInput('vless://u@1.2.3.4:443?type=xhttp&security=tls&max-receive-buffer-per-stream=8388608#V');
+    expect(n[0].xhttp_max_receive_buffer_per_stream).toBe(8388608);
+  });
+});

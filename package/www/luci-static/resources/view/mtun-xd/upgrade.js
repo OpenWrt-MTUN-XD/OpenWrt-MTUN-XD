@@ -366,6 +366,9 @@ return view.extend({
 			'.mh-card-state{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:16px 0 14px;padding-top:13px;' +
 			'border-top:1px solid color-mix(in srgb,var(--card-accent) 15%,var(--mh-border));}' +
 			'.mh-card-version{font-size:12px;line-height:1.5;color:var(--mh-muted);min-width:0;}' +
+			'.mh-update{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;' +
+			'background:var(--mh-warn-bg);color:var(--mh-warn);font-size:10.5px;font-weight:700;' +
+			'line-height:1.5;vertical-align:1px;}' +
 			'.mh-pill{line-height:1.2;}' +
 			'.mh-card-btn{margin-top:auto;width:100%;}' +
 			'.mh-btn-icon{font-size:16px;line-height:1;margin-right:7px;}' +
@@ -465,7 +468,59 @@ return view.extend({
 				els[k].textContent = '读取失败（详见日志：tail -50 ' + C.LOG + '）';
 				setP(k, 'error', '异常');
 			});
+		}).then(function () {
+			self.checkUpdates(els);
 		});
+	},
+
+	// 维护中心的统一更新提示：当前版本来自 status，最新版本走我们 CF 的 GitHub 反代。
+	// 只显示「有更新」，不改任何升级动作；核心 / 面板 / 套件分别比对。
+	checkUpdates: function (els) {
+		if (this._updChecking) return;
+		this._updChecking = true;
+		var self = this;
+		var API = 'https://mtun-xd.wxcircle.top/gh-api/repos/';
+		var urls = {
+			core: API + 'MetaCubeX/mihomo/releases/latest',
+			ui: API + 'MetaCubeX/metacubexd/releases/latest',
+			console: API + 'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/releases/latest'
+		};
+		var curOf = function (el) {
+			var m = /当前：\s*([^\s（]+)/.exec((el && el.textContent) || '');
+			return m ? m[1] : '';
+		};
+		var nums = function (v) {
+			return String(v || '').replace(/^v/i, '').split('.').map(function (x) {
+				return parseInt(x, 10) || 0;
+			});
+		};
+		var newer = function (latest, current) {
+			var a = nums(latest), b = nums(current);
+			for (var i = 0; i < Math.max(a.length, b.length); i++) {
+				if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+			}
+			return false;
+		};
+		var jobs = Object.keys(urls).map(function (kind) {
+			return fetch(urls[kind], { cache: 'no-store' }).then(function (r) {
+				return r.ok ? r.json() : null;
+			}).then(function (d) {
+				var latest = d && d.tag_name ? String(d.tag_name).replace(/^v/i, '') : '';
+				var el = els[kind];
+				if (!el || !latest) return;
+				var old = el.querySelector('.mh-update');
+				if (old) old.remove();
+				var cur = curOf(el);
+				if (cur && newer(latest, cur)) {
+					var b = document.createElement('span');
+					b.className = 'mh-update';
+					b.textContent = '有更新';
+					b.title = '最新：' + latest;
+					el.appendChild(b);
+				}
+			}).catch(function () { /* 查询失败不干扰状态显示 */ });
+		});
+		return Promise.all(jobs).then(function () { self._updChecking = false; });
 	},
 
 	start: function (card, btns, out, statusEls) {

@@ -365,10 +365,10 @@ return view.extend({
 			'.mh-card-desc{margin:3px 0 0;font-size:12.5px;line-height:1.55;color:var(--mh-muted);}' +
 			'.mh-card-state{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:16px 0 14px;padding-top:13px;' +
 			'border-top:1px solid color-mix(in srgb,var(--card-accent) 15%,var(--mh-border));}' +
-			'.mh-card-version{font-size:12px;line-height:1.5;color:var(--mh-muted);min-width:0;}' +
-			'.mh-update{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;' +
+			'.mh-card-version{position:relative;font-size:12px;line-height:1.5;color:var(--mh-muted);min-width:0;}' +
+			'.mh-update{position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:8px;padding:1px 7px;border-radius:999px;' +
 			'background:var(--mh-warn-bg);color:var(--mh-warn);font-size:10.5px;font-weight:700;' +
-			'line-height:1.5;vertical-align:1px;}' +
+			'line-height:1.5;white-space:nowrap;}' +
 			'.mh-pill{line-height:1.2;}' +
 			'.mh-card-btn{margin-top:auto;width:100%;}' +
 			'.mh-btn-icon{font-size:16px;line-height:1;margin-right:7px;}' +

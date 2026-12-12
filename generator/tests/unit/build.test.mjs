@@ -155,6 +155,10 @@ describe('buildConfig：模式分派', () => {
     expect(ig.type).toBe('select');
     expect(ig.proxies).toEqual([names[0]]);
     expect(ig.url).toBe('https://www.gstatic.com/generate_204');
+    expect(ig.lazy).toBe(false);
+    expect(ig.interval).toBe(30);
+    expect(ig.timeout).toBe(3000);
+    expect(String(ig['expected-status'])).toBe('204');
     // 回国模式改用国内检查点，与多节点组同一口径
     s.returnMode = true;
     const igReturn = yamlOf()['proxy-groups'].find((x) => x.name === '独享🌐出口');

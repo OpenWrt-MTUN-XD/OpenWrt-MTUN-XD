@@ -64,10 +64,14 @@ rules:
   type: select
   proxies:
     - "🌍原生美国🌍"
+  lazy: false
+  interval: 30
+  timeout: 3000
+  expected-status: 204
   url: "https://www.gstatic.com/generate_204"
 ```
 
-规则仍直接引用这些节点；该组只负责在面板中提供可见入口。
+规则仍直接引用这些节点；该组只负责在面板中提供可见入口。`select` 不会自动切换节点，`lazy: false` + `interval: 30` 让内核每 30 秒给组内节点测一次延迟，面板里的数字才是实时值；`expected-status: 204` 与多节点组同口径，被劫持或返回其他状态码不算可。
 
 `GLOBAL` 保持系统保留组语义，始终隐藏，内容仍为 `DIRECT`、`REJECT`，不承载单独节点。
 

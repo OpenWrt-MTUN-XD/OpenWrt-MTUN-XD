@@ -813,9 +813,11 @@
           A('      - ' + yq(standalone[sm].name));
         }
         // 展示组也做轻量体检：UI 里能看到真实延迟；仍是 select，不会自动切换。
+        // expected-status 与多节点组同口径 —— 劫持页返回 200/302 不算活，否则延迟是假的。
         A('    lazy: false');
         A('    interval: 30');
         A('    timeout: 3000');
+        A('    expected-status: 204');
         A('    url: "' + health_url + '"');
         A('');
       }

@@ -1,5 +1,18 @@
 # 变更记录
 
+## 2027.01.01
+
+### 修复
+
+- SS / VMess 的加密方式（`cipher`）不在内核支持名单内（如 `foo-bar`）会让内核以 `unknown method` / `unsupported security type` 拒载整份配置：现按内核实际接受的名单在生成前拦截，大写写法自动归一为小写
+- Snell v6 的 `psk` 不足 12 字节或超过 255 字节会被内核以 `psk length must be between 12 and 255 bytes` 拒载：现按 UTF-8 字节在生成前校验，v4 / v5 不受影响
+- Hysteria2 的 `obfs` 只接受 `salamander`，且开启后必须同时配置 `obfs-password`，否则内核报 `unknown obfs type` / `missing obfs password` 并拒载整份配置：现生成前校验并归一大小写
+- VLESS 的 `encryption` 只接受 `none`，其他值内核报 `invaild vless encryption value` 拒载：现生成前校验并归一大小写
+- WireGuard 的 `pre-shared-key` 非合法 base64 会让内核报 `decode pre shared key` 拒载：现对节点与 `peers` 两处校验
+- SS 的 2022-blake3 加密方式里 `password` 是 base64 密钥，解出长度必须与 cipher 匹配（`aes-128-gcm` 16 字节，`aes-256-gcm` / `chacha20-poly1305` 32 字节），否则内核报 `bad key length` / `decode key: illegal base64 data` 拒载整份配置：现生成前按 cipher 核对，多用户 `key:key` 同样逐段校验
+- SSR 的 `cipher` / `obfs` / `protocol` 是独立于 SS 的三套名单（SSR 认 `dummy`、不认 gcm / poly1305 / 2022 系列，`protocol` 只到 `auth_chain_b`），且内核大小写敏感：现生成前按名单拦截并归一大小写，空值与缺省回落 `aes-256-cfb` / `plain` / `origin`
+- SS 插件的必填项：`obfs` 的 `mode` 只接受 `http` / `tls`，`v2ray-plugin` 只接受 `websocket`，`shadow-tls` 必须有 `host` / `password` / `version`，`restls` 必须有 `version-hint` —— 缺项或值不在名单内，内核直接以 `unset fields` / `obfs mode error` 拒载整份配置：现生成前校验，`mode` 统一小写
+
 ## 2026.12.30
 
 ### 修复

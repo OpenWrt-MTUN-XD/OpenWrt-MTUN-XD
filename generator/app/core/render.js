@@ -21,6 +21,22 @@
     'hysteria', 'tuic', 'wireguard', 'snell', 'http',
     'socks5', 'shadowtls', 'ssh', 'anytls'];
 
+  /**
+   * 内核实际接受的加密方式 —— 用 mihomo v1.19.35 `-t` 逐条枚举得出（33 个候选，22 通 11 拒）。
+   * 内核**大小写敏感**：`AES-256-GCM` 也被拒成 `unknown method`，所以渲染前统一小写。
+   * 名单外的一律由 ui.js 的 buildConfig 提前拦下，避免整份配置 test failed。
+   */
+  var SS_CIPHERS = ['aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm',
+    'aes-128-cfb', 'aes-192-cfb', 'aes-256-cfb',
+    'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr',
+    'aes-128-gcm-siv', 'aes-256-gcm-siv',
+    'rc4-md5', 'chacha20', 'chacha20-ietf', 'xchacha20',
+    'chacha20-ietf-poly1305', 'xchacha20-ietf-poly1305', 'chacha8-ietf-poly1305',
+    'none',
+    '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305'];
+  // vmess 的 security 是另一套（内核报 unsupported security type），大写同样归一
+  var VMESS_CIPHERS = ['auto', 'aes-128-gcm', 'chacha20-poly1305', 'none', 'zero'];
+
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   /**
@@ -476,7 +492,8 @@
       I(2, 'type: ss');
       I(2, 'server: ' + gScalar(p.server));
       I(2, 'port: ' + pyStr(p.port));
-      I(2, 'cipher: ' + gScalar(get(p, 'method', get(p, 'cipher', 'aes-256-gcm'))));
+      // 小写归一：内核 cipher 名大小写敏感，'AES-256-GCM' 会被拒成 unknown method
+      I(2, 'cipher: ' + gScalar(String(get(p, 'method', get(p, 'cipher', 'aes-256-gcm'))).toLowerCase()));
       I(2, 'password: ' + yq(get(p, 'password', '')));
       I(2, 'udp: true');
       // 官网 ss 示例：udp → udp-over-tcp → udp-over-tcp-version → ip-version → plugin。
@@ -604,7 +621,8 @@
       I(2, 'udp: true');
       I(2, 'uuid: ' + gScalar(get(p, 'uuid', '')));
       I(2, 'alterId: ' + pyStr(get(p, 'aid', 0)));
-      I(2, 'cipher: ' + gScalar(get(p, 'method', get(p, 'cipher', 'auto'))));
+      // 小写归一：vmess 的 security 内核按小写匹配
+      I(2, 'cipher: ' + gScalar(String(get(p, 'method', get(p, 'cipher', 'auto'))).toLowerCase()));
       var tlsV = get(p, 'tls', 'none');
       if (truthy(tlsV) && tlsV !== 'none') {
         I(2, 'tls: true');
@@ -1049,4 +1067,7 @@
   }
 
   MH.proxyToYaml = proxyToYaml;
+  MH.SS_CIPHERS = SS_CIPHERS;
+  MH.VMESS_CIPHERS = VMESS_CIPHERS;
+  MH.utf8Bytes = utf8Bytes;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

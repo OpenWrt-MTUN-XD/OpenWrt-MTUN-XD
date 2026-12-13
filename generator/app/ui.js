@@ -1311,6 +1311,32 @@
     // 监听地址清完是空的（用户删光了）就回落到出厂值 —— 绝不能让
     // `external-controller: :9090` 这种写法落到配置里，mihomo 会无法启动。
     var listen = MH.cleanListen(state.controllerListen) || MH.DEFAULT_LISTEN;
+    // 内核拒载的前置断言（mihomo v1.19.34 / v1.19.35 的 `-t` 实测）：
+    //   ss：cipher 不在内核名单内 → `unknown method`，且大小写敏感（AES-256-GCM 也拒）
+    //   vmess：cipher 不在名单内 → `unsupported security type`
+    //   snell v6：psk 不足 12 字节或超 255 字节 → `psk length must be between 12 and 255 bytes`
+    // 三者都会让内核拒绝**整份**配置（不是坏一个节点），所以生成前就停。
+    for (var gi = 0; gi < state.nodes.length; gi++) {
+      var gn = state.nodes[gi];
+      var gt = String(gn.type || '').toLowerCase();
+      var gname = String(gn.name || '');
+      if (gt === 'ss') {
+        var ssC = String(gn.method || gn.cipher || 'aes-256-gcm').toLowerCase();
+        if (MH.SS_CIPHERS.indexOf(ssC) < 0) {
+          throw new Error('ss 加密方式不受内核支持：' + ssC + '（节点 ' + gname + '）');
+        }
+      } else if (gt === 'vmess') {
+        var vmC = String(gn.method || gn.cipher || 'auto').toLowerCase();
+        if (MH.VMESS_CIPHERS.indexOf(vmC) < 0) {
+          throw new Error('vmess 加密方式不受内核支持：' + vmC + '（节点 ' + gname + '）');
+        }
+      } else if (gt === 'snell' && Number(gn.version) === 6) {
+        var pskLen = MH.utf8Bytes(gn.psk);
+        if (pskLen < 12 || pskLen > 255) {
+          throw new Error('Snell v6 的 psk 需 12–255 字节，当前 ' + pskLen + ' 字节（节点 ' + gname + '）');
+        }
+      }
+    }
     // 节点名是规则与分组的引用键。导入侧（cleanName）已经清过，这里再断言一次：
     // 一个 `: ` 会把 `- MATCH,<名>` 解析成 map、一个 ` #` 会被当注释截断，内核整份拒载。
     var names = state.nodes.map(function (p) {

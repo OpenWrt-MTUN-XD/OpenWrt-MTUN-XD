@@ -1303,6 +1303,48 @@
     }
   }
 
+  /** base64 解出的字节数；格式不合法返回 -1（2022-blake3 的密钥必须是标准 base64） */
+  function b64Bytes(s) {
+    var t = String(s == null ? '' : s).trim();
+    if (!t || t.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(t)) return -1;
+    try { return atob(t).length; } catch (e) { return -1; }
+  }
+
+  /**
+   * ss 插件的生成前断言 —— 内核会校验 shadow-tls / restls / obfs / v2ray-plugin 的必填项，
+   * 缺一个或值不在名单内就整份配置 test failed（`unset fields: host` / `obfs mode error`）。
+   * 名单以 mihomo v1.19.35 的 `-t` 实测为准；归一逻辑与 render.js 共用 MH.ssPluginInfo。
+   */
+  function ssPluginGuard(node, name) {
+    var info = MH.ssPluginInfo(node.plugin, node.plugin_opts || node['plugin-opts']);
+    if (!info.name) return;
+    if (info.name === 'obfs') {
+      var m = String(MH.ssOpt(info, 'mode') || '').trim();
+      if (m !== 'http' && m !== 'tls') {
+        throw new Error('ss 的 obfs 模式只支持 http / tls，当前：' + (m || '空') + '（节点 ' + name + '）');
+      }
+    } else if (info.name === 'v2ray-plugin') {
+      var vm = String(MH.ssOpt(info, 'mode') || '').trim();
+      if (vm !== 'websocket') {
+        throw new Error('ss 的 v2ray-plugin 模式只支持 websocket，当前：' + (vm || '空') + '（节点 ' + name + '）');
+      }
+    } else if (info.name === 'shadow-tls') {
+      var st = ['host', 'password', 'version'];
+      for (var si = 0; si < st.length; si++) {
+        if (!String(MH.ssOpt(info, st[si]) || '').trim()) {
+          throw new Error('ss 的 shadow-tls 缺少必填项：' + st[si] + '（节点 ' + name + '）');
+        }
+      }
+    } else if (info.name === 'restls') {
+      var rs = ['host', 'password', 'version-hint'];
+      for (var ri = 0; ri < rs.length; ri++) {
+        if (!String(MH.ssOpt(info, rs[ri]) || '').trim()) {
+          throw new Error('ss 的 restls 缺少必填项：' + rs[ri] + '（节点 ' + name + '）');
+        }
+      }
+    }
+  }
+
   // ── 生成配置 ────────────────────────────────────────────────
   function buildConfig() {
     if (!state.nodes.length) throw new Error('请先导入节点');
@@ -1321,9 +1363,36 @@
       var gt = String(gn.type || '').toLowerCase();
       var gname = String(gn.name || '');
       if (gt === 'ss') {
-        var ssC = String(gn.method || gn.cipher || 'aes-256-gcm').toLowerCase();
+        var ssC = String(gn.method || gn.cipher || 'aes-256-gcm').trim().toLowerCase() || 'aes-256-gcm';
         if (MH.SS_CIPHERS.indexOf(ssC) < 0) {
           throw new Error('ss 加密方式不受内核支持：' + ssC + '（节点 ' + gname + '）');
+        }
+        // 2022-blake3 的 password 是 base64 密钥，内核按 cipher 校验解出的字节数（16 / 32）
+        if (ssC.indexOf('2022-blake3-') === 0) {
+          var wantB = ssC === '2022-blake3-aes-128-gcm' ? 16 : 32;
+          var kParts = String(gn.password == null ? '' : gn.password).split(':');
+          for (var ki = 0; ki < kParts.length; ki++) {
+            var kLen = b64Bytes(kParts[ki]);
+            if (kLen !== wantB) {
+              throw new Error('ss 的 2022-blake3 密码需为 ' + wantB + ' 字节的 base64，当前' +
+                (kLen < 0 ? '格式不合法' : ' ' + kLen + ' 字节') + '（节点 ' + gname + '）');
+            }
+          }
+        }
+        ssPluginGuard(gn, gname);
+      } else if (gt === 'ssr') {
+        // ssr 有独立的 cipher / obfs / protocol 三套名单，内核全部大小写敏感
+        var srC = String(gn.method || gn.cipher || 'aes-256-cfb').trim().toLowerCase() || 'aes-256-cfb';
+        if (MH.SSR_CIPHERS.indexOf(srC) < 0) {
+          throw new Error('ssr 加密方式不受内核支持：' + srC + '（节点 ' + gname + '）');
+        }
+        var srO = String(gn.obfs || 'plain').trim().toLowerCase() || 'plain';
+        if (MH.SSR_OBFS.indexOf(srO) < 0) {
+          throw new Error('ssr 的 obfs 不受内核支持：' + srO + '（节点 ' + gname + '）');
+        }
+        var srP = String(gn.protocol || 'origin').trim().toLowerCase() || 'origin';
+        if (MH.SSR_PROTOCOLS.indexOf(srP) < 0) {
+          throw new Error('ssr 的 protocol 不受内核支持：' + srP + '（节点 ' + gname + '）');
         }
       } else if (gt === 'vmess') {
         var vmC = String(gn.method || gn.cipher || 'auto').toLowerCase();
@@ -1334,6 +1403,39 @@
         var pskLen = MH.utf8Bytes(gn.psk);
         if (pskLen < 12 || pskLen > 255) {
           throw new Error('Snell v6 的 psk 需 12–255 字节，当前 ' + pskLen + ' 字节（节点 ' + gname + '）');
+        }
+      } else if (gt === 'hysteria2') {
+        // 内核只认小写 salamander，且开了 obfs 必须有 obfs-password
+        var hObfs = String(gn.obfs || '').trim();
+        if (hObfs) {
+          if (hObfs.toLowerCase() !== 'salamander') {
+            throw new Error('hysteria2 的 obfs 只支持 salamander，当前：' + hObfs + '（节点 ' + gname + '）');
+          }
+          if (!String(gn.obfs_password || '').trim()) {
+            throw new Error('hysteria2 开启 obfs 时必须填 obfs 密码（节点 ' + gname + '）');
+          }
+        }
+      } else if (gt === 'vless') {
+        // 内核只认 none，其他值报 invaild vless encryption value
+        var vlEnc = String(gn.encryption || '').trim();
+        if (vlEnc && vlEnc.toLowerCase() !== 'none') {
+          throw new Error('vless 的 encryption 只支持 none，当前：' + vlEnc + '（节点 ' + gname + '）');
+        }
+      } else if (gt === 'wireguard') {
+        // pre-shared-key 非 base64 会让内核报 decode pre shared key，节点与 peers 两处都要查
+        var wgKeys = [gn.psk, gn['pre-shared-key']];
+        if (Array.isArray(gn.peers)) {
+          for (var pi2 = 0; pi2 < gn.peers.length; pi2++) {
+            var pr2 = gn.peers[pi2];
+            if (pr2) wgKeys.push(pr2['pre-shared-key'] || pr2.psk);
+          }
+        }
+        for (var wi = 0; wi < wgKeys.length; wi++) {
+          var wv = String(wgKeys[wi] == null ? '' : wgKeys[wi]).trim();
+          if (!wv) continue;
+          if (!/^[A-Za-z0-9+/]+={0,2}$/.test(wv) || wv.length % 4 !== 0) {
+            throw new Error('WireGuard 的 pre-shared-key 需为 base64，当前无法解析（节点 ' + gname + '）');
+          }
         }
       }
     }

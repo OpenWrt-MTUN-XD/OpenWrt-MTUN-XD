@@ -37,6 +37,72 @@
   // vmess 的 security 是另一套（内核报 unsupported security type），大写同样归一
   var VMESS_CIPHERS = ['auto', 'aes-128-gcm', 'chacha20-poly1305', 'none', 'zero'];
 
+  // ssr 是第三套名单：比 ss 多 dummy，少了 gcm / poly1305 / 2022 系列；
+  // obfs 与 protocol 也各有白名单，且内核全部大小写敏感（AES-256-CFB / PLAIN / ORIGIN 都拒）
+  var SSR_CIPHERS = ['aes-128-cfb', 'aes-192-cfb', 'aes-256-cfb',
+    'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr',
+    'rc4-md5', 'chacha20', 'chacha20-ietf', 'xchacha20',
+    'none', 'dummy'];
+  var SSR_OBFS = ['plain', 'http_simple', 'http_post', 'random_head',
+    'tls1.2_ticket_auth', 'tls1.2_ticket_fastauth'];
+  var SSR_PROTOCOLS = ['origin', 'auth_sha1_v4', 'auth_aes128_md5',
+    'auth_aes128_sha1', 'auth_chain_a', 'auth_chain_b'];
+
+  // ss 插件名归一：内核只认 obfs / v2ray-plugin / gost-plugin / shadow-tls / restls / kcptun / jls
+  var SS_PLUGIN_ALIAS = {
+    'obfs-local': 'obfs', 'simple-obfs': 'obfs', 'obfs': 'obfs',
+    'v2ray': 'v2ray-plugin', 'v2ray-plugin': 'v2ray-plugin',
+    'gost': 'gost-plugin', 'gost-plugin': 'gost-plugin',
+    'shadow-tls': 'shadow-tls', 'shadowtls': 'shadow-tls',
+    'restls': 'restls', 'kcptun': 'kcptun', 'jls': 'jls'
+  };
+  var SS_PLUGIN_KEYS = {
+    'obfs': { 'obfs': 'mode', 'obfs-host': 'host', 'mode': 'mode', 'host': 'host' },
+    'v2ray-plugin': { 'obfs': 'mode', 'obfs-host': 'host', 'obfs-uri': 'path',
+      'mode': 'mode', 'host': 'host', 'path': 'path', 'tls': 'tls', 'mux': 'mux',
+      'headers': 'headers', 'v2ray-http-upgrade': 'v2ray-http-upgrade' },
+    'gost-plugin': { 'obfs': 'mode', 'obfs-host': 'host', 'mode': 'mode', 'host': 'host',
+      'path': 'path', 'tls': 'tls', 'mux': 'mux', 'headers': 'headers' },
+    'shadow-tls': { 'host': 'host', 'password': 'password', 'version': 'version', 'alpn': 'alpn' },
+    'restls': { 'host': 'host', 'password': 'password', 'version-hint': 'version-hint',
+      'restls-script': 'restls-script', 'skip-cert-verify': 'skip-cert-verify',
+      'fingerprint': 'fingerprint', 'name-cert-verify': 'name-cert-verify' },
+    'jls': { 'host': 'host', 'username': 'username', 'password': 'password', 'alpn': 'alpn' }
+  };
+
+  /**
+   * ss 插件归一：名字走别名表、键名走映射表，`mode` 统一小写（内核大小写敏感）。
+   * 返回 { name, opts: [[k, v], ...] }。ui.js 的生成前断言也调它，避免两张表漂移。
+   */
+  function ssPluginInfo(plugin, opts) {
+    var raw = String(plugin == null ? '' : plugin).trim().toLowerCase();
+    var name = raw ? (SS_PLUGIN_ALIAS[raw] || raw) : '';
+    var pmap = SS_PLUGIN_KEYS[name] || null;
+    var out = [], seen = {};
+    if (opts && typeof opts === 'object') {
+      for (var k in opts) {
+        if (!Object.prototype.hasOwnProperty.call(opts, k)) continue;
+        var dst = pmap ? pmap[String(k).toLowerCase()] : k;
+        if (pmap && !dst) continue;
+        if (seen[dst]) continue;
+        seen[dst] = true;
+        var val = opts[k];
+        if (dst === 'mode') val = String(val).trim().toLowerCase();
+        out.push([dst, val]);
+      }
+    }
+    return { name: name, opts: out };
+  }
+
+  /** 取归一后的插件选项值（没有就返回空串）。 */
+  function ssOpt(info, key) {
+    if (!info) return '';
+    for (var i = 0; i < info.opts.length; i++) {
+      if (info.opts[i][0] === key) return info.opts[i][1];
+    }
+    return '';
+  }
+
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   /**
@@ -465,28 +531,6 @@
       }
       return yq(str);
     }
-    // ss 插件名归一：内核只认 obfs / v2ray-plugin / gost-plugin / shadow-tls / restls / kcptun / jls
-    var SS_PLUGIN_ALIAS = {
-      'obfs-local': 'obfs', 'simple-obfs': 'obfs', 'obfs': 'obfs',
-      'v2ray': 'v2ray-plugin', 'v2ray-plugin': 'v2ray-plugin',
-      'gost': 'gost-plugin', 'gost-plugin': 'gost-plugin',
-      'shadow-tls': 'shadow-tls', 'shadowtls': 'shadow-tls',
-      'restls': 'restls', 'kcptun': 'kcptun', 'jls': 'jls'
-    };
-    var SS_PLUGIN_KEYS = {
-      'obfs': { 'obfs': 'mode', 'obfs-host': 'host', 'mode': 'mode', 'host': 'host' },
-      'v2ray-plugin': { 'obfs': 'mode', 'obfs-host': 'host', 'obfs-uri': 'path',
-        'mode': 'mode', 'host': 'host', 'path': 'path', 'tls': 'tls', 'mux': 'mux',
-        'headers': 'headers', 'v2ray-http-upgrade': 'v2ray-http-upgrade' },
-      'gost-plugin': { 'obfs': 'mode', 'obfs-host': 'host', 'mode': 'mode', 'host': 'host',
-        'path': 'path', 'tls': 'tls', 'mux': 'mux', 'headers': 'headers' },
-      'shadow-tls': { 'host': 'host', 'password': 'password', 'version': 'version', 'alpn': 'alpn' },
-      'restls': { 'host': 'host', 'password': 'password', 'version-hint': 'version-hint',
-        'restls-script': 'restls-script', 'skip-cert-verify': 'skip-cert-verify',
-        'fingerprint': 'fingerprint', 'name-cert-verify': 'name-cert-verify' },
-      'jls': { 'host': 'host', 'username': 'username', 'password': 'password', 'alpn': 'alpn' }
-    };
-
     if (t === 'ss') {
       I(1, '- name: ' + yq(p.name));
       I(2, 'type: ss');
@@ -504,35 +548,18 @@
       if (truthy(p.udp_over_tcp_version)) {
         I(2, 'udp-over-tcp-version: ' + gScalar(p.udp_over_tcp_version));
       }
-      var ssPlugin = '';
-      if (truthy(p.plugin)) {
-        var pnRaw = String(p.plugin).trim().toLowerCase();
-        ssPlugin = SS_PLUGIN_ALIAS[pnRaw] || pnRaw;
-        I(2, 'plugin: ' + gScalar(ssPlugin));
-      }
-      if (truthy(p.plugin_opts) && typeof p.plugin_opts === 'object') {
-        var po = p.plugin_opts;
-        var pmap = SS_PLUGIN_KEYS[ssPlugin] || null;
-        var prs = [], seenK = {};
-        for (var pk in po) {
-          if (!Object.prototype.hasOwnProperty.call(po, pk)) continue;
-          var dstK = pmap ? pmap[String(pk).toLowerCase()] : pk;
-          if (pmap && !dstK) continue;
-          if (seenK[dstK]) continue;
-          seenK[dstK] = true;
-          prs.push([dstK, po[pk]]);
-        }
-        if (prs.length) {
-          I(2, 'plugin-opts:');
-          for (var pi = 0; pi < prs.length; pi++) {
-            var pv = prs[pi][1], pv2;
-            if (typeof pv === 'boolean') pv2 = pv ? 'true' : 'false';
-            else if (typeof pv === 'number') pv2 = pyStr(pv);
-            else if (pv === 'true' || pv === 'false') pv2 = pv;
-            else if (/^\d+$/.test(String(pv))) pv2 = pv;
-            else pv2 = yq(pv);
-            I(3, gKey(prs[pi][0]) + ': ' + pv2);
-          }
+      var ssInfo = ssPluginInfo(p.plugin, p.plugin_opts);
+      if (ssInfo.name) I(2, 'plugin: ' + gScalar(ssInfo.name));
+      if (ssInfo.opts.length) {
+        I(2, 'plugin-opts:');
+        for (var pi = 0; pi < ssInfo.opts.length; pi++) {
+          var pv = ssInfo.opts[pi][1], pv2;
+          if (typeof pv === 'boolean') pv2 = pv ? 'true' : 'false';
+          else if (typeof pv === 'number') pv2 = pyStr(pv);
+          else if (pv === 'true' || pv === 'false') pv2 = pv;
+          else if (/^\d+$/.test(String(pv))) pv2 = pv;
+          else pv2 = yq(pv);
+          I(3, gKey(ssInfo.opts[pi][0]) + ': ' + pv2);
         }
       }
       // tls / sni 不是 ss 的字段：ss 是明文流加密，压根没有 TLS 握手层 —— 写了 mihomo 不报错
@@ -546,10 +573,11 @@
       I(2, 'type: ssr');
       I(2, 'server: ' + gScalar(p.server));
       I(2, 'port: ' + pyStr(p.port));
-      I(2, 'cipher: ' + gScalar(get(p, 'method', get(p, 'cipher', 'aes-256-cfb'))));
+      // 三套名单都跟 ss 不同，内核大小写敏感，这里统一小写并兜底
+      I(2, 'cipher: ' + gScalar(String(get(p, 'method', get(p, 'cipher', 'aes-256-cfb')) || '').trim().toLowerCase() || 'aes-256-cfb'));
       I(2, 'password: ' + yq(get(p, 'password', '')));
-      I(2, 'obfs: ' + gScalar(get(p, 'obfs', 'plain')));
-      I(2, 'protocol: ' + gScalar(get(p, 'protocol', 'origin')));
+      I(2, 'obfs: ' + gScalar(String(get(p, 'obfs', 'plain') || '').trim().toLowerCase() || 'plain'));
+      I(2, 'protocol: ' + gScalar(String(get(p, 'protocol', 'origin') || '').trim().toLowerCase() || 'origin'));
       if (truthy(p.obfsparam)) I(2, 'obfs-param: ' + yq(p.obfsparam));
       if (truthy(p.protoparam)) I(2, 'protocol-param: ' + yq(p.protoparam));
       I(2, 'udp: true');
@@ -711,7 +739,8 @@
         }
         tlsExtra(2);
       }
-      if (truthy(p.encryption)) I(2, 'encryption: ' + yq(p.encryption));
+      // 内核只认小写 none，NONE 会报 invaild vless encryption value
+      if (truthy(p.encryption)) I(2, 'encryption: ' + yq(String(p.encryption).toLowerCase()));
       I(2, 'network: ' + gScalar(get(p, 'net', 'tcp')));
       if (p.net === 'ws') {
         I(2, 'ws-opts:');
@@ -767,7 +796,8 @@
       if (truthy(p.down)) I(2, 'down: ' + gScalar(p.down));
       // 官方 hysteria2 模板：bbr-profile 排在 obfs 之前
       if (truthy(p.bbr_profile)) I(2, 'bbr-profile: ' + yq(p.bbr_profile));
-      if (truthy(p.obfs)) I(2, 'obfs: ' + gScalar(p.obfs));
+      // hysteria2 的 obfs 只认 salamander，且内核大小写敏感（Salamander 会被拒）
+      if (truthy(p.obfs)) I(2, 'obfs: ' + gScalar(String(p.obfs).toLowerCase()));
       if (truthy(p.obfs_password)) I(2, 'obfs-password: ' + yq(p.obfs_password));
       if (truthy(pickD(p, 'obfs-min-packet-size'))) {
         I(2, 'obfs-min-packet-size: ' + gScalar(pickD(p, 'obfs-min-packet-size')));
@@ -1069,5 +1099,10 @@
   MH.proxyToYaml = proxyToYaml;
   MH.SS_CIPHERS = SS_CIPHERS;
   MH.VMESS_CIPHERS = VMESS_CIPHERS;
+  MH.SSR_CIPHERS = SSR_CIPHERS;
+  MH.SSR_OBFS = SSR_OBFS;
+  MH.SSR_PROTOCOLS = SSR_PROTOCOLS;
+  MH.ssPluginInfo = ssPluginInfo;
+  MH.ssOpt = ssOpt;
   MH.utf8Bytes = utf8Bytes;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

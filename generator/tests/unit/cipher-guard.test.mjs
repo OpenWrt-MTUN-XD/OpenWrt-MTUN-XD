@@ -34,8 +34,13 @@ function resetWith(node) {
 // 渲染器会按 YAML 语义给 none、psk 这类值补双引号，断言要容忍可选的引号
 const line = (k, v) => new RegExp(k + ': "?' + String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"?\n');
 
+// 2022-blake3 的 password 是 base64 密钥，内核按 cipher 校验解出的字节数，这里给对长度
+const K16 = 'AAAAAAAAAAAAAAAAAAAAAA==';
+const K32 = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+const ssKey = (m) => (String(m).toLowerCase() === '2022-blake3-aes-128-gcm' ? K16 : K32);
 const ss = (method) => Object.assign(
-  { type: 'ss', name: 'S1', server: '1.2.3.4', port: 8388, password: 'p' },
+  { type: 'ss', name: 'S1', server: '1.2.3.4', port: 8388,
+    password: method && String(method).indexOf('2022-blake3-') === 0 ? ssKey(method) : 'p' },
   method === undefined ? {} : { method },
 );
 const vm = (method) => Object.assign(

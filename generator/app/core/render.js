@@ -645,14 +645,18 @@
         grpcExtra(3);
       }
       if (p.net === 'h2') {
-        if (truthy(p.h2_host) || truthy(p.h2_path)) {
+        // 分享链接里 h2 用的就是 host / path 两个参数：只认 h2_host / h2_path 会让
+        // h2 节点的 host 整段丢失、path 回落成 "/"
+        var h2h = p.h2_host || p.host;
+        var h2pa = p.h2_path || p.path;
+        if (truthy(h2h) || truthy(h2pa)) {
           I(2, 'h2-opts:');
-          if (truthy(p.h2_host)) {
+          if (truthy(h2h)) {
             I(3, 'host:');
-            var h2p = String(p.h2_host).split(',');
+            var h2p = String(h2h).split(',');
             for (var i3 = 0; i3 < h2p.length; i3++) I(4, '- ' + gScalar(h2p[i3].trim()));
           }
-          if (truthy(p.h2_path)) I(3, 'path: ' + yq(p.h2_path));
+          I(3, 'path: ' + yq(h2pa || '/'));
         }
       }
       if (p.net === 'http') httpOptsDump();
@@ -703,14 +707,16 @@
         grpcExtra(3);
       }
       if (p.net === 'h2') {
-        if (truthy(p.h2_host) || truthy(p.h2_path)) {
+        var v2h = p.h2_host || p.host;
+        var v2pa = p.h2_path || p.path;
+        if (truthy(v2h) || truthy(v2pa)) {
           I(2, 'h2-opts:');
-          if (truthy(p.h2_host)) {
+          if (truthy(v2h)) {
             I(3, 'host:');
-            var vh2 = String(p.h2_host).split(',');
+            var vh2 = String(v2h).split(',');
             for (var i5b = 0; i5b < vh2.length; i5b++) I(4, '- ' + gScalar(vh2[i5b].trim()));
           }
-          if (truthy(p.h2_path)) I(3, 'path: ' + yq(p.h2_path));
+          I(3, 'path: ' + yq(v2pa || '/'));
         }
       }
       if (p.net === 'http') httpOptsDump();

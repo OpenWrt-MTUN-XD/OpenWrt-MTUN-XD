@@ -87,7 +87,7 @@
       "http_method": "GET",
       "http_headers": "",
       "h2_host": "",
-      "h2_path": "/",
+      "h2_path": "",
       "packet_encoding": "",
       "name": "VMess-WS"
     },
@@ -382,7 +382,7 @@
       "http_method": "GET",
       "http_headers": "",
       "h2_host": "",
-      "h2_path": "/",
+      "h2_path": "",
       "packet_encoding": "",
       "name": "Name"
     },
@@ -806,7 +806,7 @@
         "http_method": "GET",
         "http_headers": "",
         "h2_host": "",
-        "h2_path": "/",
+        "h2_path": "",
         "packet_encoding": "",
         "name": "1.2.3.4"
       }

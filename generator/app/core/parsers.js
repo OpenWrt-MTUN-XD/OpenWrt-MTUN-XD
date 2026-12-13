@@ -468,8 +468,10 @@
       grpc_service: get(o, 'serviceName', ''),
       http_method: get(o, 'method', 'GET'),
       http_headers: get(o, 'headers', ''),
+      // h2 的默认值必须留空：这里写 "/" 会短路掉渲染侧的 path 回退，
+      // 导致 h2 节点永远输出 path "/"（分享链接里的 ?path= 被丢掉）
       h2_host: get(o, 'h2Host', ''),
-      h2_path: get(o, 'h2Path', '/'),
+      h2_path: get(o, 'h2Path', ''),
       packet_encoding: get(o, 'packetEncoding', get(o, 'packet-encoding', ''))
     };
   }

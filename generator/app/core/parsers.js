@@ -956,7 +956,14 @@
    */
   function parseNodes(text) {
     var proxies = [], seen = Object.create(null), counter = 1;
-    var lines = String(text == null ? '' : text).split(LINE_BREAK);
+    // 从网页 / 聊天窗口复制出来的链接常带零宽字符（U+200B..U+200D、U+2060、软连字符 U+00AD）
+    // 和全角 / 不间断空格：前者让整条链接直接解析失败，后者会把两条链接粘成一条畸形 URL。
+    // 纯链接通道里没有 YAML，所以这些空白一律按换行处理；半角空格后紧跟协议前缀同理。
+    var raw = String(text == null ? '' : text)
+      .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+      .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, '\n')
+      .replace(/\s+(?=[a-z0-9]+:\/\/)/gi, '\n');
+    var lines = raw.split(LINE_BREAK);
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
       if (!line || line.charAt(0) === '#') continue;
@@ -1378,6 +1385,37 @@
    * 统一导入入口：Clash YAML / base64 订阅 / 纯链接，三种都认。机场订阅十有八九是 base64，
    * 甚至双重编码。
    */
+  /**
+   * 订阅被贴进聊天 / 邮件时前后常带一行说明（「订阅内容如下：」），整段既不是 YAML
+   * 也不是合法 base64，但中间仍有一段真正的订阅。这里只做「提取」：取出最长的一段
+   * base64 或从第一个 { / [ 起的 JSON，交给原有解析器；解析不出节点就当没发生。
+   */
+  function salvage(text) {
+    var saveErr = _yamlError, saveDrop = _yamlDropped, saveBad = _badKeys, saveInfo = _badKeyInfo;
+    var t = String(text == null ? '' : text);
+    var re = /[A-Za-z0-9+\/_-]{40,}={0,2}/g, m, best = '';
+    while ((m = re.exec(t))) if (m[0].length > best.length) best = m[0];
+    if (best) {
+      var dec = b64DecodeSafe(best);
+      if (dec && dec !== best) {
+        var jn = jsonNodes(dec);
+        if (jn && jn.length) return jn;
+        var got2 = parseYamlOrNodes(dec);
+        if (got2 && got2.length) return got2;
+      }
+    }
+    var i = t.search(/[{\[]/);
+    if (i > 0) {
+      try {
+        var o = JSON.parse(t.slice(i));
+        var jn2 = jsonNodes(JSON.stringify(o));
+        if (jn2 && jn2.length) return jn2;
+      } catch (e) { /* 不是 JSON：忽略 */ }
+    }
+    _yamlError = saveErr; _yamlDropped = saveDrop; _badKeys = saveBad; _badKeyInfo = saveInfo;
+    return null;
+  }
+
   function parseAnyInput(text) {
     _yamlError = null;
     _yamlDropped = 0;
@@ -1405,7 +1443,9 @@
         }
       }
     }
-    return got || [];
+    if (got && got.length) return got;
+    var salvaged = salvage(text);
+    return (salvaged && salvaged.length) ? salvaged : [];
   }
 
   MH.parseAnyInput = parseAnyInput;

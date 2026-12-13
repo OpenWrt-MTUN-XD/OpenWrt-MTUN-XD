@@ -82,15 +82,20 @@
             function () { root.clearTimeout(timer); return false; });
   }
 
+  var cgiCache = '';
   function findCgi() {
+    if (cgiCache) return Promise.resolve(cgiCache);
     var loc = root.location;
     var proto = loc.protocol || 'http:';
     var same = proto + '//' + loc.host + CGI_PATH;
     return probe(same).then(function (ok) {
-      if (ok) return same;
+      if (ok) { cgiCache = same; return same; }
       if (proto === 'https:') return null;
       var fallback = 'http://' + loc.hostname + CGI_PATH;
-      return probe(fallback).then(function (ok2) { return ok2 ? fallback : null; });
+      return probe(fallback).then(function (ok2) {
+        if (ok2) cgiCache = fallback;
+        return ok2 ? fallback : null;
+      });
     });
   }
 
@@ -183,7 +188,7 @@
 
   function importAndNote(text, res, directStatus, input) {
     var before = nodeCount();
-    var ok = root.MH.ui.importText(text, '订阅');
+    var ok = root.MH.ui.importText(text);
     var after = nodeCount();
     var route = routeLabel(res.route);
     var prefix = (directStatus != null && directStatus > 0)
@@ -208,12 +213,14 @@
     if (!input || !btn || btn.disabled || inFlight) return;
 
     var url = forceTun ? lastUrl : String(input.value || '').trim();
+    // 从机场面板网页复制时 & 常被转义成 &amp;，原样请求会 404
+    url = url.replace(/&amp;/g, '&');
     if (!url) {
       toast('请先填写机场订阅地址', 'err');
       return;
     }
     if (!/^https?:\/\//i.test(url)) {
-      toast('订阅地址只支持 http/https', 'err');
+      toast('订阅地址只支持 http/https（填面板里的订阅链接，不要带 sub:// 之类的客户端前缀）', 'err');
       return;
     }
     var secret = readSecret();
@@ -259,7 +266,10 @@
       }
 
       return hop('direct').then(function (res1) {
-        if (res1.ok && res1.text) {
+        // 200 但正文是网页（机场的验证页 / 登录页）：直连出口被拦，自动改走 mihomo，
+        // 不能让用户对着「返回网页」自己猜该点重试。
+        var isHtml = !!(res1.ok && res1.text && /^\s*</.test(res1.text));
+        if (res1.ok && res1.text && !isHtml) {
           // 200 已拿到正文：绝不再发第二次请求。
           done();
           if (input) input.value = '';
@@ -268,7 +278,9 @@
         }
 
         var directStatus = res1.timeout ? 0 : res1.status;
-        showNote('直连失败（HTTP ' + (directStatus || 0) + '），改经 mihomo 拉取…');
+        showNote(isHtml
+          ? '直连被订阅站拦截（返回网页），改经 mihomo 拉取…'
+          : ('直连失败（HTTP ' + (directStatus || 0) + '），改经 mihomo 拉取…'));
         return hop('tun').then(function (res2) {
           done();
           if (res2.ok && res2.text) {

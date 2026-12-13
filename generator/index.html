@@ -45,7 +45,7 @@
 
     <div class="card">
       <label class="field-label" for="file-input" style="margin-top:0">上传文件</label>
-      <input type="file" id="file-input" accept=".txt,.yaml,.yml,.json,.conf" hidden>
+      <input type="file" id="file-input" accept=".txt,.yaml,.yml,.json,.conf,.list,.sub,.base64" hidden>
       <button class="btn" id="file-btn" type="button">选择文件</button>
       <p class="hint">支持 TXT、YAML、YML、JSON 格式文件，以及节点分享链接和 Base64 订阅内容。</p>
       <p class="hint" id="file-note"></p>
@@ -64,7 +64,7 @@
       <div style="border-top:1px solid var(--border);margin:14px 0 16px;"></div>
 
       <label class="field-label" for="links-input">粘贴链接</label>
-      <p class="hint">每行填写一条节点链接，支持 Base64 订阅内容。</p>
+      <p class="hint">每行一条节点链接；也可以直接粘贴整段订阅内容（Base64 / Clash YAML / sing-box JSON）。</p>
 
       <div class="input-row">
         <textarea class="field-input mono" id="links-input" rows="1"

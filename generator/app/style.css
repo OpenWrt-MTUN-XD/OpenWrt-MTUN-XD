@@ -193,6 +193,7 @@ body:not(.headerless) .app {
   border-radius: var(--radius); padding: 16px 18px; margin-bottom: 15px;
   box-shadow: var(--shadow);
 }
+.card.drag-over { border-color: var(--accent); background: var(--accent-soft); }
 .card-head { margin-bottom: 10px; }
 /* 「规则方案」的下拉**紧跟在标题右侧**（用户 2026-11-08：以前被 space-between 顶到最右边，
    跟标题隔着一大片空白，找半天）。 */

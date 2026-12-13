@@ -1643,7 +1643,7 @@
   }
 
   // ── 导入 ────────────────────────────────────────────────────
-  function importText(text, source) {
+  function importText(text) {
     if (utf8Bytes(text) > MAX_SUB_BYTES) {
       toast('内容超过 10 MiB 限制，已终止导入。', 'err');
       return false;
@@ -1785,11 +1785,26 @@
       toast('文件超过 10 MiB 限制，已终止导入。', 'err');
       return;
     }
+    var note = $('file-note');
     var reader = new root.FileReader();
+    function finish(raw) {
+      var text = String(raw || '').replace(/^﻿/, '');   // 去掉 BOM
+      note.textContent = '已读取 ' + file.name + '（' + formatBytes(utf8Bytes(text)) + '）';
+      if (!importText(text)) note.textContent = '没能从 ' + file.name + ' 导入节点。';
+    }
     reader.onload = function () {
-      var text = String(reader.result || '').replace(/^﻿/, '');   // 去掉 BOM
-      $('file-note').textContent = '已读取 ' + file.name + '（' + formatBytes(utf8Bytes(text)) + '）';
-      importText(text, '文件');
+      var text = String(reader.result || '');
+      // Windows 记事本「另存为 ANSI」是 GBK：按 UTF-8 读会得到成片的 U+FFFD。
+      // 链接本身是 ASCII 不受影响，但中文节点名会变乱码 —— 检出后按 GBK 重读一次。
+      var bad = (text.match(/\uFFFD/g) || []).length;
+      if (bad >= 3 && bad * 40 > text.length) {
+        var r2 = new root.FileReader();
+        r2.onload = function () { finish(r2.result); };
+        r2.onerror = function () { finish(text); };
+        try { r2.readAsText(file, 'gbk'); } catch (e) { finish(text); }
+        return;
+      }
+      finish(text);
     };
     reader.onerror = function () { toast('文件读取失败，请检查文件后重试。', 'err'); };
     reader.readAsText(file, 'utf-8');
@@ -2180,11 +2195,33 @@
       readFile(this.files && this.files[0]);
       this.value = '';
     });
+    // 拖拽导入：从资源管理器把文件拖到导入卡片上。拖的是选中文字时没有 files，直接忽略。
+    var dropCard = $('file-input') && $('file-input').parentNode;
+    if (dropCard) {
+      var dragDepth = 0;
+      on(dropCard, 'dragenter', function (e) {
+        e.preventDefault();
+        dragDepth += 1;
+        dropCard.classList.add('drag-over');
+      });
+      on(dropCard, 'dragover', function (e) { e.preventDefault(); });
+      on(dropCard, 'dragleave', function () {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (!dragDepth) dropCard.classList.remove('drag-over');
+      });
+      on(dropCard, 'drop', function (e) {
+        e.preventDefault();
+        dragDepth = 0;
+        dropCard.classList.remove('drag-over');
+        var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) readFile(f);
+      });
+    }
     on($('links-add'), 'click', function () {
       var text = $('links-input').value.trim();
       if (!text) return toast('请先粘贴至少一条节点链接。', 'err');
       // 失败（超限 / 解析不出来 / 没节点）时**保留**用户粘的内容，别让他白粘一遍
-      if (importText(text, '粘贴内容')) {
+      if (importText(text)) {
         $('links-input').value = '';
         autoGrow($('links-input'), 8);   // 清空后缩回一行
       }

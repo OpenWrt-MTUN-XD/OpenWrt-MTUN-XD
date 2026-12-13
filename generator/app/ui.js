@@ -440,12 +440,83 @@
    * DNS 列表（一行一个）。带空白就报错 —— 最常见的手滑是把两台 DNS 写在一行
    * （`1.1.1.1 8.8.8.8`），生成出来是 `- 1.1.1.1 8.8.8.8`，内核会以 invalid character 拒载整份配置。
    */
-  function dnsItems(value, field) {
+  function dnsItems(value, field, requireIp) {
     var items = cleanList(value);
     for (var i = 0; i < items.length; i++) {
       if (/\s/.test(items[i])) {
         throw new Error(field + ' 里有空格（一行一个）：' + items[i]);
       }
+      dnsCheck(items[i], field, requireIp);
+    }
+    return items;
+  }
+
+  /**
+   * 内核认的 DNS 协议。mihomo v1.19.35 实测：多一个 `h3` 就 `unsupport scheme`、整份配置拒载；
+   * DoH3 不是独立协议，写在地址参数里（`https://<地址>/dns-query#h3=true`）。
+   */
+  var DNS_SCHEMES = ['udp', 'tcp', 'tls', 'https', 'quic', 'dhcp', 'system', 'rcode'];
+
+  /** 取 scheme（没有就是空串）。 */
+  function dnsScheme(s) {
+    var m = /^([a-zA-Z][a-zA-Z0-9+.\-]*):\/\//.exec(s);
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  /** 取主机：去 scheme、`#参数`、`/路径`、`:端口`，IPv6 去方括号。 */
+  function dnsHost(s) {
+    var rest = s.replace(/^[a-zA-Z][a-zA-Z0-9+.\-]*:\/\//, '');
+    var hash = rest.indexOf('#');
+    if (hash !== -1) rest = rest.slice(0, hash);
+    var slash = rest.indexOf('/');
+    if (slash !== -1) rest = rest.slice(0, slash);
+    if (rest.charAt(0) === '[') {
+      var end = rest.indexOf(']');
+      return end === -1 ? rest.slice(1) : rest.slice(1, end);
+    }
+    if (MH.isIpv6(rest)) return rest;
+    var at = rest.lastIndexOf(':');
+    if (at !== -1 && /^[0-9]+$/.test(rest.slice(at + 1))) rest = rest.slice(0, at);
+    return rest;
+  }
+
+  /**
+   * DNS 地址形态。两条都是「写出去内核就拒绝整份配置」，必须拦在生成前：
+   *   1) 协议不在白名单 —— `unsupport scheme: <x>`；
+   *   2) 引导 DNS（default-nameserver）写了域名 —— `default nameserver should be pure IP`。
+   * 其余组（nameserver / 节点 / 直连 / 策略）允许域名，只查协议。
+   */
+  function dnsCheck(item, field, requireIp) {
+    var scheme = dnsScheme(item);
+    if (scheme === 'h3') {
+      throw new Error(field + ' 不支持 h3://（内核没有这个协议），DoH3 请写 https://<地址>/dns-query#h3=true：' + item);
+    }
+    if (scheme && DNS_SCHEMES.indexOf(scheme) === -1) {
+      throw new Error(field + ' 的协议不支持：' + scheme + '://（可用 ' + DNS_SCHEMES.join('/') + '）');
+    }
+    if (requireIp && !MH.isIp(dnsHost(item))) {
+      throw new Error(field + ' 必须是纯 IP（内核不接受域名）：' + item);
+    }
+  }
+
+  /**
+   * tun.dns-hijack 每项：`[udp://|tcp://]any:<端口>` 或 `<地址>:<端口>`。
+   * 这一格内核**不报错、直接忽略**认不出的项 —— 写错了不会拒载，只是劫持静默失效
+   * （查询绕过 DNS 模块，fake-ip 与分流一起失灵），所以只能在这里挡。
+   */
+  var HIJACK_SCHEMES = ['udp', 'tcp', 'tls', 'https', 'quic'];
+
+  function hijackItems(value) {
+    var items = cleanList(value);
+    for (var i = 0; i < items.length; i++) {
+      var s = items[i];
+      var m = /^(?:([a-zA-Z][a-zA-Z0-9+.\-]*):\/\/)?(\[[0-9a-fA-F:.]+\]|any|[0-9a-zA-Z.\-]+):([0-9]{1,5})$/.exec(s);
+      if (!m) throw new Error('劫持 DNS 每项须形如 any:53 或 tcp://any:53：' + s);
+      if (m[1] && HIJACK_SCHEMES.indexOf(m[1].toLowerCase()) === -1) {
+        throw new Error('劫持 DNS 的协议不支持：' + m[1] + '://（可用 ' + HIJACK_SCHEMES.join('/') + '）');
+      }
+      var p = parseInt(m[3], 10);
+      if (!(p > 0 && p < 65536)) throw new Error('劫持 DNS 的端口超出范围：' + s);
     }
     return items;
   }
@@ -538,11 +609,11 @@
     withField('mtu', function () {
       eng.mtu = intInRange(String(state.mtu || '').trim() || '1400', 'MTU');
     });
-    eng.dns_hijack = cleanList(state.dnsHijack);
+    withField('dns-hijack', function () { eng.dns_hijack = hijackItems(state.dnsHijack); });
 
     // DNS
     withField('dns-listen', function () { eng.dns_listen = dnsListenOf(state.dnsListen); });
-    withField('dns-default-ns', function () { eng.dns_default_ns = dnsItems(state.dnsDefaultNs, '引导 DNS'); });
+    withField('dns-default-ns', function () { eng.dns_default_ns = dnsItems(state.dnsDefaultNs, '引导 DNS', true); });
     withField('dns-nameserver', function () { eng.dns_nameserver = dnsItems(state.dnsNameserver, '默认 DNS'); });
     withField('dns-proxy-server-ns', function () { eng.dns_proxy_server_ns = dnsItems(state.dnsProxyServerNs, '节点 DNS'); });
     withField('dns-direct-ns', function () { eng.dns_direct_ns = dnsItems(state.dnsDirectNs, '直连 DNS'); });
@@ -1240,7 +1311,15 @@
     // 监听地址清完是空的（用户删光了）就回落到出厂值 —— 绝不能让
     // `external-controller: :9090` 这种写法落到配置里，mihomo 会无法启动。
     var listen = MH.cleanListen(state.controllerListen) || MH.DEFAULT_LISTEN;
-    var names = state.nodes.map(function (p) { return p.name; });
+    // 节点名是规则与分组的引用键。导入侧（cleanName）已经清过，这里再断言一次：
+    // 一个 `: ` 会把 `- MATCH,<名>` 解析成 map、一个 ` #` 会被当注释截断，内核整份拒载。
+    var names = state.nodes.map(function (p) {
+      var n = String(p.name == null ? '' : p.name);
+      if (!n || n !== MH.cleanName(n, '') || MH.isReservedName(n)) {
+        throw new Error('节点名含非法字符或与内核保留名冲突：' + n + '（重新导入该节点即可）');
+      }
+      return n;
+    });
     // 动作必须当前有效：指向已被删掉的节点的条目会被丢掉（不回落成直连）
     var rules = splitCustomRules(state.customRules, ['DIRECT'].concat(names));
     // 多节点出口 → 负载均衡组（成员相同的规则共用一个组）

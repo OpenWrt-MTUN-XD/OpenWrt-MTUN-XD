@@ -24,7 +24,7 @@ features:
     details: 直连优先，失败再走本机 mihomo；不保存订阅地址，不自动更新。
   - icon: "03"
     title: 可控的边界
-    details: 写盘前校验、失败回滚、卸载清理、doctor 自检，全部副作用均有说明。
+    details: 生成前校验、写盘前校验、失败回滚、卸载清理、doctor 自检，全部副作用均有说明。
   - icon: "04"
     title: 可复现构建
     details: apk / ipk、dist、kit 与 Release 由 CI 统一生成并校验。

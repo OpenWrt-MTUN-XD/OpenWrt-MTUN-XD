@@ -1010,13 +1010,17 @@ install_tool() {
     #    ⚠️ 两样都拿到才算数（zip 才是要铺的东西，只拿到脚本没用）。
     #    ⚠️ 带重试：CF 刚部署完、静态文件换的那一瞬会 404 一下 —— 隔几秒再来一次就好，
     #       不要让它使「配置工具」整步判定失败。
+    # ⚠️ 带时间戳：发版窗口里 CF 会同时缓存旧 kit 和旧 SHA256SUMS（两者自洽，摘要校验查不出来），
+    #    不加这一下就会「校验通过、装进去还是旧版」。$ts 只取一次，两条 URL 用同一个值。
+    local ts
+    ts=$(date +%s)
     while [ "$i" -lt 3 ]; do
         i=$((i + 1))
         if curl -fL --retry 1 --connect-timeout 15 -m 120 --user-agent "Mozilla/5.0" \
-                -o "$TMP/generator.sh" "$KIT_CF/generator.sh" >/dev/null 2>&1 \
+                -o "$TMP/generator.sh" "$KIT_CF/generator.sh?v=$ts" >/dev/null 2>&1 \
            && grep -q 'install_gen' "$TMP/generator.sh" 2>/dev/null \
            && curl -fL --retry 1 --connect-timeout 15 -m 300 --user-agent "Mozilla/5.0" \
-                -o "$TMP/$kit" "$KIT_CF/$kit" >/dev/null 2>&1; then
+                -o "$TMP/$kit" "$KIT_CF/$kit?v=$ts" >/dev/null 2>&1; then
             src="$KIT_CF"
             break
         fi
@@ -1105,6 +1109,19 @@ install_tool() {
            || [ ! -f "$UI/config/ui.js" ] || [ ! -f "$UI/config/mihomo-apply" ]; then
             say "✘ 配置工具：安装脚本返回成功，但文件未写入"
             return 1
+        fi
+        # ⚠️ 版本比对（只在套件升级链路做）：摘要校验只证明「这份 kit 自洽」，证明不了
+        #    「它属于套件这一版」—— 发版窗口里 CF 会同时缓存旧 kit 与旧摘要，两边都旧就查不出。
+        #    单独跑 `mtun-xd tool` 不比对：那时套件可能本来就落后于配置工具，比了会误报。
+        if [ "${MTUN_XD_CONSOLE:-0}" = 1 ]; then
+            local sv tv
+            sv=$(installed_pkg_ver 2>/dev/null)
+            tv=$(sed -n "s/.*APP_VERSION = 'v\([0-9.]*\)'.*/v\1/p" "$UI/config/state.js" 2>/dev/null | head -1)
+            if [ -n "$sv" ] && [ -n "$tv" ] && [ "v$sv" != "$tv" ]; then
+                say "✘ 配置工具：装到 $tv，套件是 v$sv —— CDN 可能仍在发布中"
+                say "  → 1–2 分钟后重跑 mtun-xd tool 即可对齐"
+                return 1
+            fi
         fi
         # ⚠️ 生成器的安装脚本会把 $UI/config 整个重铺，我们那份 theme.js（面板跟随路由器主题
         #    用）就在里面 —— 不补种就没了，表现是「LuCI 亮色、面板还是黑的」。

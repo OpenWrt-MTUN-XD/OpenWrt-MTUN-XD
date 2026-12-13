@@ -469,8 +469,17 @@
       http_method: get(o, 'method', 'GET'),
       http_headers: get(o, 'headers', ''),
       h2_host: get(o, 'h2Host', ''),
-      h2_path: get(o, 'h2Path', '/')
+      h2_path: get(o, 'h2Path', '/'),
+      packet_encoding: get(o, 'packetEncoding', get(o, 'packet-encoding', ''))
     };
+  }
+
+  function xhttpExtra(s) {
+    if (!s) return null;
+    try {
+      var o = JSON.parse(s);
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+    } catch (e) { return null; }
   }
 
   function parseVless(u) {
@@ -498,9 +507,11 @@
       alpn: get(params, 'alpn', ''),
       encryption: get(params, 'encryption', ''),
       grpc_service: get(params, 'serviceName', ''),
-      xhttp_mode: get(params, 'xhttp-mode', ''),
-      xhttp_host: qget(params, 'xhttp-host', ''),
-      xhttp_path: qget(params, 'xhttp-path', '/'),
+      xhttp_mode: get(params, 'xhttp-mode', get(params, 'mode', '')),
+      xhttp_host: qget(params, 'xhttp-host', qget(params, 'host', '')),
+      xhttp_path: qget(params, 'xhttp-path', qget(params, 'path', '/')),
+      xhttp_extra: xhttpExtra(get(params, 'extra', '')),
+      packet_encoding: get(params, 'packetEncoding', get(params, 'packet-encoding', '')),
       // 官网字段：xhttp-opts.max-receive-buffer-per-stream（字节，HTTP/2 专属）
       xhttp_max_receive_buffer_per_stream: sInt(get(params,
         'max-receive-buffer-per-stream', get(params, 'max_receive_buffer_per_stream', '0')))
@@ -672,7 +683,11 @@
       // Snell v6 才有：default / unshaped / unsafe-raw（mihomo 1.19.34 起）
       mode: get(params, 'mode', ''),
       obfs: get(params, 'obfs', ''),
-      obfs_host: qget(params, 'host', '')
+      obfs_host: qget(params, 'host', ''),
+      obfs_password: qget(params, 'obfs-password', ''),
+      obfs_version: get(params, 'obfs-version', ''),
+      obfs_username: qget(params, 'obfs-username', ''),
+      obfs_version_hint: get(params, 'version-hint', '')
     };
   }
 
@@ -1050,6 +1065,15 @@
           if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
           // 类型不认识 / 缺失 ⇒ 丢掉（否则整份配置被内核拒载）
           if (!typeOk(p)) { _yamlDropped += 1; return false; }
+          if (p.type === 'wireguard' && Array.isArray(p.peers) && p.peers.length) {
+            var pw0 = p.peers[0] || {};
+            if (!hostOk(p.server) && truthy(pw0.server)) p.server = pw0.server;
+            if (!truthy(p.port) && truthy(pw0.port)) p.port = pw0.port;
+            if (!truthy(p.public_key) && truthy(pw0['public-key'])) p.public_key = pw0['public-key'];
+            if (!truthy(p.allowed_ips) && truthy(pw0['allowed-ips'])) p.allowed_ips = pw0['allowed-ips'];
+            if (!truthy(p.reserved) && truthy(pw0.reserved)) p.reserved = pw0.reserved;
+            if (!truthy(p.psk) && truthy(pw0['pre-shared-key'])) p.psk = pw0['pre-shared-key'];
+          }
           if (!(hostOk(p.server) || NO_SERVER_TYPES.indexOf(p.type) !== -1)) {
             _yamlDropped += 1; return false;
           }

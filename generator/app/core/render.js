@@ -170,6 +170,12 @@
     var ws = q['ws-opts'];
     if (ws !== null && typeof ws === 'object' && !Array.isArray(ws)) {
       if (truthy(ws.path) && !truthy(q.path)) q.path = ws.path;
+      var WSK = ['max-early-data', 'early-data-header-name',
+        'v2ray-http-upgrade', 'v2ray-http-upgrade-fast-open'];
+      for (var wk = 0; wk < WSK.length; wk++) {
+        var wu = WSK[wk].replace(/-/g, '_');
+        if (!has(q, wu) && has(ws, WSK[wk])) q[wu] = ws[WSK[wk]];
+      }
       var hdrs = ws.headers || {};
       if (hdrs !== null && typeof hdrs === 'object' && !Array.isArray(hdrs) &&
         !truthy(q.host)) {
@@ -254,7 +260,20 @@
       ['max_udp', 'max-udp-relay-packet-size'], // tuic
       ['udp_over_stream', 'udp-over-stream'],   // tuic
       ['psk', 'pre-shared-key'],                // wireguard（snell 本来就是 psk）
-      ['amnezia', 'amnezia-wg-option']          // wireguard
+      ['amnezia', 'amnezia-wg-option'],
+      ['interface_name', 'interface-name'],
+      ['routing_mark', 'routing-mark'],
+      ['packet_encoding', 'packet-encoding'],
+      ['max_early_data', 'max-early-data'],
+      ['early_data_header_name', 'early-data-header-name'],
+      ['v2ray_http_upgrade', 'v2ray-http-upgrade'],
+      ['v2ray_http_upgrade_fast_open', 'v2ray-http-upgrade-fast-open'],
+      ['realm_opts', 'realm-opts'],
+      ['handshake_timeout', 'handshake-timeout'],
+      ['obfs_min_packet_size', 'obfs-min-packet-size'],
+      ['obfs_max_packet_size', 'obfs-max-packet-size'],
+      ['ech_opts', 'ech-opts'],
+      ['tlsmirror_opts', 'tlsmirror-opts']
     ];
     for (var ki = 0; ki < KEBAB.length; ki++) {
       if (!has(q, KEBAB[ki][0]) && has(q, KEBAB[ki][1])) q[KEBAB[ki][0]] = q[KEBAB[ki][1]];
@@ -280,6 +299,178 @@
     var I = function (level, text) { L.push(new Array(level * 2 + 1).join(' ') + text); };
     var t = p.type;
 
+    // ── 官网可选字段的共享输出器（手写分支原先只覆盖最常见写法）───────────
+    function isDict(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+    function pickD(obj, key) {
+      var u = key.replace(/-/g, '_');
+      return has(obj, u) ? obj[u] : obj[key];
+    }
+    function dictDump(obj, lv) {
+      var ks = Object.keys(obj);
+      for (var d = 0; d < ks.length; d++) {
+        var k = ks[d], v = obj[k];
+        if (v === null || v === undefined || v === '') continue;
+        if (Array.isArray(v)) {
+          var items = [];
+          for (var a = 0; a < v.length; a++) {
+            if (v[a] !== null && v[a] !== undefined && v[a] !== '') items.push(v[a]);
+          }
+          if (!items.length) continue;
+          I(lv, k + ':');
+          for (var b = 0; b < items.length; b++) I(lv + 1, '- ' + gScalar(items[b]));
+        } else if (isDict(v)) {
+          I(lv, k + ':');
+          dictDump(v, lv + 1);
+        } else if (typeof v === 'boolean') {
+          I(lv, k + ': ' + (v ? 'true' : 'false'));
+        } else {
+          I(lv, k + ': ' + gScalar(v));
+        }
+      }
+    }
+    // 官网 transport.md：ws 的 max-early-data / early-data-header-name / v2ray-http-upgrade(-fast-open)
+    function wsExtra(lv) {
+      var me = pickD(p, 'max-early-data');
+      if (truthy(me)) I(lv, 'max-early-data: ' + gScalar(me));
+      var eh = pickD(p, 'early-data-header-name');
+      if (truthy(eh)) I(lv, 'early-data-header-name: ' + yq(eh));
+      if (truthy(pickD(p, 'v2ray-http-upgrade'))) I(lv, 'v2ray-http-upgrade: true');
+      if (truthy(pickD(p, 'v2ray-http-upgrade-fast-open'))) I(lv, 'v2ray-http-upgrade-fast-open: true');
+    }
+    // 官网 transport.md：grpc 的 user-agent / ping-interval / 流数上限
+    function grpcExtra(lv) {
+      var gk = ['grpc-user-agent', 'ping-interval', 'max-connections', 'min-streams', 'max-streams'];
+      for (var g = 0; g < gk.length; g++) {
+        var gv = pickD(p, gk[g]);
+        if (truthy(gv)) I(lv, gk[g] + ': ' + gScalar(gv));
+      }
+    }
+    // 官网 tls.md：name-cert-verify / ech-opts / shadow-tls-opts / restls-opts / jls-opts / tlsmirror-opts
+    function tlsExtra(lv) {
+      var nc = pickD(p, 'name-cert-verify');
+      if (truthy(nc)) I(lv, 'name-cert-verify: ' + gScalar(nc));
+      var ex = ['ech-opts', 'shadow-tls-opts', 'restls-opts', 'jls-opts', 'tlsmirror-opts'];
+      for (var e = 0; e < ex.length; e++) {
+        var ev = pickD(p, ex[e]);
+        if (!isDict(ev)) continue;
+        I(lv, ex[e] + ':');
+        dictDump(ev, lv + 1);
+      }
+    }
+    // 官网 http-opts：method / path / headers（headers 值可以是列表）
+    function httpOptsDump() {
+      I(2, 'http-opts:');
+      I(3, 'method: ' + gScalar(get(p, 'http_method', 'GET')));
+      var pv = p.path;
+      var plist = Array.isArray(pv) ? pv : [pv];
+      if (!plist.length || !truthy(plist[0])) plist = ['/'];
+      if (plist.length === 1) {
+        I(3, 'path: ' + gScalar(plist[0]));
+      } else {
+        I(3, 'path:');
+        for (var a = 0; a < plist.length; a++) I(4, '- ' + gScalar(plist[a]));
+      }
+      var hv = p.http_headers;
+      if (isDict(hv)) {
+        var hk = Object.keys(hv);
+        var any = false;
+        for (var b = 0; b < hk.length; b++) if (truthy(hv[hk[b]]) || Array.isArray(hv[hk[b]])) any = true;
+        if (!any) return;
+        I(3, 'headers:');
+        for (var c = 0; c < hk.length; c++) {
+          var v = hv[hk[c]];
+          if (Array.isArray(v)) {
+            I(4, gKey(hk[c]) + ':');
+            for (var d = 0; d < v.length; d++) I(5, '- ' + gScalar(v[d]));
+          } else if (truthy(v)) {
+            I(4, gKey(hk[c]) + ': ' + gScalar(v));
+          }
+        }
+        return;
+      }
+      var pairs = kvPairs(hv);
+      if (!pairs.length) return;
+      I(3, 'headers:');
+      for (var e = 0; e < pairs.length; e++) I(4, gKey(pairs[e][0]) + ': ' + gScalar(pairs[e][1]));
+    }
+    // 官网 BasicOption：tfo / mptcp / interface-name / routing-mark / smux
+    function commonExtra() {
+      if (truthy(p.tfo)) I(2, 'tfo: true');
+      if (truthy(p.mptcp)) I(2, 'mptcp: true');
+      var inf = pickD(p, 'interface-name');
+      if (truthy(inf)) I(2, 'interface-name: ' + yq(inf));
+      var rm = pickD(p, 'routing-mark');
+      if (truthy(rm)) I(2, 'routing-mark: ' + gScalar(rm));
+      var s = p.smux;
+      if (s === true) s = { enabled: true };
+      if (!isDict(s)) return;
+      var sk = ['enabled', 'protocol', 'max-connections', 'min-streams', 'max-streams',
+        'padding', 'statistic', 'only-tcp', 'brutal-opts'];
+      var any = false;
+      for (var i = 0; i < sk.length; i++) {
+        var sv = pickD(s, sk[i]);
+        if (sv !== undefined && sv !== null && sv !== '') any = true;
+      }
+      if (!any) return;
+      I(2, 'smux:');
+      for (var j = 0; j < sk.length; j++) {
+        var key = sk[j];
+        var v = pickD(s, key);
+        if (v === undefined || v === null || v === '') continue;
+        if (key === 'brutal-opts') {
+          if (isDict(v)) { I(3, 'brutal-opts:'); dictDump(v, 4); }
+        } else if (typeof v === 'boolean' || v === 'true' || v === 'false') {
+          I(3, key + ': ' + ((v === true || v === 'true') ? 'true' : 'false'));
+        } else {
+          I(3, key + ': ' + gScalar(v));
+        }
+      }
+    }
+    // wg 的 reserved：数字列表，或官网允许的字符串（WARP 常见 "U4An"）
+    function wgReserved(v) {
+      if (Array.isArray(v)) {
+        var o = [];
+        for (var i = 0; i < v.length; i++) {
+          var n = Number(v[i]);
+          if (isFinite(n) && n >= 0 && n <= 255) o.push(String(Math.floor(n)));
+        }
+        return o.length ? '[' + o.join(', ') + ']' : '';
+      }
+      var str = String(v).trim();
+      if (!str) return '';
+      if (/^[0-9]+(\s*,\s*[0-9]+)*$/.test(str)) {
+        var o2 = [];
+        var parts = str.split(',');
+        for (var j = 0; j < parts.length; j++) {
+          var m = Number(parts[j].trim());
+          if (isFinite(m) && m >= 0 && m <= 255) o2.push(String(Math.floor(m)));
+        }
+        return o2.length ? '[' + o2.join(', ') + ']' : '';
+      }
+      return yq(str);
+    }
+    // ss 插件名归一：内核只认 obfs / v2ray-plugin / gost-plugin / shadow-tls / restls / kcptun / jls
+    var SS_PLUGIN_ALIAS = {
+      'obfs-local': 'obfs', 'simple-obfs': 'obfs', 'obfs': 'obfs',
+      'v2ray': 'v2ray-plugin', 'v2ray-plugin': 'v2ray-plugin',
+      'gost': 'gost-plugin', 'gost-plugin': 'gost-plugin',
+      'shadow-tls': 'shadow-tls', 'shadowtls': 'shadow-tls',
+      'restls': 'restls', 'kcptun': 'kcptun', 'jls': 'jls'
+    };
+    var SS_PLUGIN_KEYS = {
+      'obfs': { 'obfs': 'mode', 'obfs-host': 'host', 'mode': 'mode', 'host': 'host' },
+      'v2ray-plugin': { 'obfs': 'mode', 'obfs-host': 'host', 'obfs-uri': 'path',
+        'mode': 'mode', 'host': 'host', 'path': 'path', 'tls': 'tls', 'mux': 'mux',
+        'headers': 'headers', 'v2ray-http-upgrade': 'v2ray-http-upgrade' },
+      'gost-plugin': { 'obfs': 'mode', 'obfs-host': 'host', 'mode': 'mode', 'host': 'host',
+        'path': 'path', 'tls': 'tls', 'mux': 'mux', 'headers': 'headers' },
+      'shadow-tls': { 'host': 'host', 'password': 'password', 'version': 'version', 'alpn': 'alpn' },
+      'restls': { 'host': 'host', 'password': 'password', 'version-hint': 'version-hint',
+        'restls-script': 'restls-script', 'skip-cert-verify': 'skip-cert-verify',
+        'fingerprint': 'fingerprint', 'name-cert-verify': 'name-cert-verify' },
+      'jls': { 'host': 'host', 'username': 'username', 'password': 'password', 'alpn': 'alpn' }
+    };
+
     if (t === 'ss') {
       I(1, '- name: ' + yq(p.name));
       I(2, 'type: ss');
@@ -296,27 +487,36 @@
       if (truthy(p.udp_over_tcp_version)) {
         I(2, 'udp-over-tcp-version: ' + gScalar(p.udp_over_tcp_version));
       }
-      if (truthy(p.plugin)) I(2, 'plugin: ' + gScalar(p.plugin));
-      if (truthy(p.plugin_opts)) {
-        I(2, 'plugin-opts:');
+      var ssPlugin = '';
+      if (truthy(p.plugin)) {
+        var pnRaw = String(p.plugin).trim().toLowerCase();
+        ssPlugin = SS_PLUGIN_ALIAS[pnRaw] || pnRaw;
+        I(2, 'plugin: ' + gScalar(ssPlugin));
+      }
+      if (truthy(p.plugin_opts) && typeof p.plugin_opts === 'object') {
         var po = p.plugin_opts;
+        var pmap = SS_PLUGIN_KEYS[ssPlugin] || null;
+        var prs = [], seenK = {};
         for (var pk in po) {
           if (!Object.prototype.hasOwnProperty.call(po, pk)) continue;
-          var pv = po[pk], pv2;
-          // ⚠️ 原生 YAML 的 plugin-opts 值是**真布尔 / 数字**；一律走 yq() 会变成
-          //    `"True"` 这种字符串，内核按 bool 解就报错（整份拒载）。
-          if (typeof pv === 'boolean') pv2 = pv ? 'true' : 'false';
-          else if (typeof pv === 'number') pv2 = pyStr(pv);
-          else if (pv === 'true' || pv === 'false') pv2 = pv;
-          else if (/^\d+$/.test(String(pv))) pv2 = pv;
-          else pv2 = yq(pv);
-          I(3, gKey(pk) + ': ' + pv2);
+          var dstK = pmap ? pmap[String(pk).toLowerCase()] : pk;
+          if (pmap && !dstK) continue;
+          if (seenK[dstK]) continue;
+          seenK[dstK] = true;
+          prs.push([dstK, po[pk]]);
         }
-      }
-      if (truthy(p.smux) && truthy(p.smux.enabled)) {
-        I(2, 'smux:');
-        I(3, 'enabled: true');
-        if (truthy(p.smux.protocol)) I(3, 'protocol: ' + gScalar(p.smux.protocol));
+        if (prs.length) {
+          I(2, 'plugin-opts:');
+          for (var pi = 0; pi < prs.length; pi++) {
+            var pv = prs[pi][1], pv2;
+            if (typeof pv === 'boolean') pv2 = pv ? 'true' : 'false';
+            else if (typeof pv === 'number') pv2 = pyStr(pv);
+            else if (pv === 'true' || pv === 'false') pv2 = pv;
+            else if (/^\d+$/.test(String(pv))) pv2 = pv;
+            else pv2 = yq(pv);
+            I(3, gKey(prs[pi][0]) + ': ' + pv2);
+          }
+        }
       }
       // tls / sni 不是 ss 的字段：ss 是明文流加密，压根没有 TLS 握手层 —— 写了 mihomo 不报错
       // 也不告警，纯装饰，还容易让人误以为这条节点做了 TLS。client-fingerprint 反而是真字段
@@ -358,6 +558,7 @@
         // 跟 vmess / vless 的顺序正好相反（官网自己这两处就不一致）。
         if (certFingerprint(p.fingerprint)) I(2, 'fingerprint: ' + gScalar(certFingerprint(p.fingerprint)));
         if (truthy(p.allow_insecure)) I(2, 'skip-cert-verify: true');
+        tlsExtra(2);
         // 官方 trojan 模板：ss-opts 排在 reality-opts 之前
         if (truthy(p.ss_method)) {
           I(2, 'ss-opts:');
@@ -374,16 +575,26 @@
       }
       I(2, 'network: ' + gScalar(get(p, 'network', 'tcp')));
       if (p.network === 'ws') {
-        if (truthy(p.host) || truthy(p.path)) {
-          I(2, 'ws-opts:');
-          if (truthy(p.path)) I(3, 'path: ' + yq(p.path));
-          if (truthy(p.host)) { I(3, 'headers:'); I(4, 'Host: ' + gScalar(p.host)); }
-        }
+        I(2, 'ws-opts:');
+        I(3, 'path: ' + yq(p.path || '/'));
+        if (truthy(p.host)) { I(3, 'headers:'); I(4, 'Host: ' + gScalar(p.host)); }
+        wsExtra(3);
       }
       if (p.network === 'grpc' && truthy(p.grpc_service)) {
         I(2, 'grpc-opts:');
         I(3, 'grpc-service-name: ' + yq(p.grpc_service));
+        grpcExtra(3);
       }
+      if (p.network === 'h2') {
+        I(2, 'h2-opts:');
+        var th2 = alpnList(p.h2_host || p.host || '');
+        if (th2.length) {
+          I(3, 'host:');
+          for (var ti = 0; ti < th2.length; ti++) I(4, '- ' + gScalar(th2[ti]));
+        }
+        I(3, 'path: ' + yq(p.h2_path || p.path || '/'));
+      }
+      if (p.network === 'http') httpOptsDump();
 
     } else if (t === 'vmess') {
       I(1, '- name: ' + yq(p.name));
@@ -417,20 +628,21 @@
           I(3, 'public-key: ' + gScalar(p.pbk));
           if (truthy(p.sid)) I(3, 'short-id: ' + gScalar(p.sid));
         }
+        tlsExtra(2);
       } else {
         I(2, 'tls: false');
       }
       I(2, 'network: ' + gScalar(get(p, 'net', 'tcp')));
       if (p.net === 'ws') {
-        // host 是可选的 —— 绝大多数订阅的 ws 节点只给 path 不给 host；以 host 为前置条件
-        // 会让这类节点的 path 整段丢弃、实际去连 "/"。
         I(2, 'ws-opts:');
         I(3, 'path: ' + yq(p.path || '/'));
         if (truthy(p.host)) { I(3, 'headers:'); I(4, 'Host: ' + gScalar(p.host)); }
+        wsExtra(3);
       }
       if (p.net === 'grpc' && truthy(p.grpc_service)) {
         I(2, 'grpc-opts:');
         I(3, 'grpc-service-name: ' + yq(p.grpc_service));
+        grpcExtra(3);
       }
       if (p.net === 'h2') {
         if (truthy(p.h2_host) || truthy(p.h2_path)) {
@@ -443,18 +655,9 @@
           if (truthy(p.h2_path)) I(3, 'path: ' + yq(p.h2_path));
         }
       }
-      if (p.net === 'http') {
-        I(2, 'http-opts:');
-        I(3, 'method: ' + gScalar(get(p, 'http_method', 'GET')));
-        if (truthy(p.path)) I(3, 'path: ' + yq(get(p, 'path', '/')));
-        // 官方 HTTPOptions 是 method / path / headers 三个字段，headers 不能漏。
-        var hdrs = kvPairs(p.http_headers);
-        if (hdrs.length) {
-          I(3, 'headers:');
-          for (var i4 = 0; i4 < hdrs.length; i4++) {
-            I(4, gKey(hdrs[i4][0]) + ': ' + gScalar(hdrs[i4][1]));
-          }
-        }
+      if (p.net === 'http') httpOptsDump();
+      if (truthy(pickD(p, 'packet-encoding'))) {
+        I(2, 'packet-encoding: ' + gScalar(pickD(p, 'packet-encoding')));
       }
 
     } else if (t === 'vless') {
@@ -484,17 +687,20 @@
           if (truthy(p.sid)) I(3, 'short-id: ' + gScalar(p.sid));
           if (truthy(p.spx)) I(3, 'support-x25519mlkem768: ' + (String(p.spx).toLowerCase() === 'true' ? 'true' : 'false'));
         }
-        if (truthy(p.encryption)) I(2, 'encryption: ' + yq(p.encryption));
+        tlsExtra(2);
       }
+      if (truthy(p.encryption)) I(2, 'encryption: ' + yq(p.encryption));
       I(2, 'network: ' + gScalar(get(p, 'net', 'tcp')));
       if (p.net === 'ws') {
         I(2, 'ws-opts:');
         I(3, 'path: ' + yq(p.path || '/'));
         if (truthy(p.host)) { I(3, 'headers:'); I(4, 'Host: ' + gScalar(p.host)); }
+        wsExtra(3);
       }
       if (p.net === 'grpc' && truthy(p.grpc_service)) {
         I(2, 'grpc-opts:');
         I(3, 'grpc-service-name: ' + yq(p.grpc_service));
+        grpcExtra(3);
       }
       if (p.net === 'h2') {
         if (truthy(p.h2_host) || truthy(p.h2_path)) {
@@ -507,17 +713,9 @@
           if (truthy(p.h2_path)) I(3, 'path: ' + yq(p.h2_path));
         }
       }
-      if (p.net === 'http') {
-        I(2, 'http-opts:');
-        I(3, 'method: ' + gScalar(get(p, 'http_method', 'GET')));
-        if (truthy(p.path)) I(3, 'path: ' + yq(get(p, 'path', '/')));
-        var vhdrs = kvPairs(p.http_headers);
-        if (vhdrs.length) {
-          I(3, 'headers:');
-          for (var i5c = 0; i5c < vhdrs.length; i5c++) {
-            I(4, gKey(vhdrs[i5c][0]) + ': ' + gScalar(vhdrs[i5c][1]));
-          }
-        }
+      if (p.net === 'http') httpOptsDump();
+      if (truthy(pickD(p, 'packet-encoding'))) {
+        I(2, 'packet-encoding: ' + gScalar(pickD(p, 'packet-encoding')));
       }
       if (p.net === 'xhttp') {
         I(2, 'xhttp-opts:');
@@ -529,6 +727,7 @@
         var xrw = parseInt(get(p, 'xhttp_max_receive_buffer_per_stream', 0), 10) || 0;
         if (xrw > 0 && xrw <= 2147483647) I(3, 'max-receive-buffer-per-stream: ' + xrw);
         if (truthy(p.xhttp_mode)) I(3, 'mode: ' + gScalar(p.xhttp_mode));
+        if (isDict(p.xhttp_extra)) dictDump(p.xhttp_extra, 3);
       }
 
     } else if (t === 'hysteria2') {
@@ -546,6 +745,12 @@
       if (truthy(p.bbr_profile)) I(2, 'bbr-profile: ' + yq(p.bbr_profile));
       if (truthy(p.obfs)) I(2, 'obfs: ' + gScalar(p.obfs));
       if (truthy(p.obfs_password)) I(2, 'obfs-password: ' + yq(p.obfs_password));
+      if (truthy(pickD(p, 'obfs-min-packet-size'))) {
+        I(2, 'obfs-min-packet-size: ' + gScalar(pickD(p, 'obfs-min-packet-size')));
+      }
+      if (truthy(pickD(p, 'obfs-max-packet-size'))) {
+        I(2, 'obfs-max-packet-size: ' + gScalar(pickD(p, 'obfs-max-packet-size')));
+      }
       if (truthy(p.sni)) I(2, 'sni: ' + yq(p.sni));
       // 官方模板里 skip-cert-verify 是可选行，只在为真时出现（写 false 是噪音）
       if (truthy(p.insecure)) I(2, 'skip-cert-verify: true');
@@ -558,6 +763,11 @@
         I(2, 'alpn:');
         var hl = alpnList(p.alpn);
         for (var i6 = 0; i6 < hl.length; i6++) I(3, '- ' + gScalar(hl[i6]));
+      }
+      var hRealm = pickD(p, 'realm-opts');
+      if (isDict(hRealm)) { I(2, 'realm-opts:'); dictDump(hRealm, 3); }
+      if (truthy(pickD(p, 'handshake-timeout'))) {
+        I(2, 'handshake-timeout: ' + gScalar(pickD(p, 'handshake-timeout')));
       }
       // 注意：hysteria2 没有 fast-open（Hysteria2Option 里没有这个字段）。
 
@@ -592,6 +802,8 @@
       I(2, 'type: tuic');
       I(2, 'server: ' + gScalar(p.server));
       I(2, 'port: ' + pyStr(p.port));
+      var tIp = pickD(p, 'ip');
+      if (truthy(tIp) && String(tIp) !== String(p.server)) I(2, 'ip: ' + gScalar(tIp));
       // ⚠️ Number()：YAML 里写成 "4"（字符串）也算 v4，不然 token 会丢
       if (truthy(p.token) && Number(p.version) === 4) {
         I(2, 'token: ' + yq(p.token));
@@ -619,38 +831,53 @@
       if (truthy(p.max_udp)) I(2, 'max-udp-relay-packet-size: ' + gScalar(p.max_udp));
       if (truthy(p.fast_open)) I(2, 'fast-open: true');
       if (truthy(p.insecure)) I(2, 'skip-cert-verify: true');
-      if (truthy(p.udp_over_stream)) I(2, 'udp-over-stream: true');
+      if (truthy(pickD(p, 'max-open-streams'))) {
+        I(2, 'max-open-streams: ' + gScalar(pickD(p, 'max-open-streams')));
+      }
+      if (truthy(pickD(p, 'name-cert-verify'))) {
+        I(2, 'name-cert-verify: ' + gScalar(pickD(p, 'name-cert-verify')));
+      }
       if (truthy(p.sni)) I(2, 'sni: ' + yq(p.sni));
 
     } else if (t === 'wireguard') {
       I(1, '- name: ' + yq(p.name));
       I(2, 'type: wireguard');
+      var wgPeers = Array.isArray(p.peers) ? p.peers : null;
+      var wgFull = !!(wgPeers && wgPeers.length);
       I(2, 'private-key: ' + yq(get(p, 'private_key', '')));
-      I(2, 'server: ' + gScalar(p.server));
-      I(2, 'port: ' + pyStr(p.port));
+      if (!wgFull) {
+        I(2, 'server: ' + gScalar(p.server));
+        I(2, 'port: ' + pyStr(p.port));
+      }
       if (truthy(p.ip)) I(2, 'ip: ' + gScalar(p.ip));
       if (truthy(p.ipv6)) I(2, 'ipv6: ' + gScalar(p.ipv6));
-      I(2, 'public-key: ' + yq(get(p, 'public_key', '')));
+      if (!wgFull) I(2, 'public-key: ' + yq(get(p, 'public_key', '')));
+      if (wgFull) {
+        I(2, 'peers:');
+        for (var wp = 0; wp < wgPeers.length; wp++) {
+          var pr = wgPeers[wp] || {};
+          I(3, '- server: ' + gScalar(pr.server));
+          I(4, 'port: ' + pyStr(pr.port));
+          var prPub = pr['public-key'] || pr.public_key;
+          if (truthy(prPub)) I(4, 'public-key: ' + yq(prPub));
+          var prAi = pr['allowed-ips'] || pr.allowed_ips;
+          if (truthy(prAi)) I(4, 'allowed-ips: [' + alpnList(prAi).map(gScalar).join(', ') + ']');
+          var prPsk = pr['pre-shared-key'] || pr.psk;
+          if (truthy(prPsk)) I(4, 'pre-shared-key: ' + yq(prPsk));
+          if (truthy(pr.reserved)) {
+            var wgr = wgReserved(pr.reserved);
+            if (wgr) I(4, 'reserved: ' + wgr);
+          }
+        }
+      }
       // allowed-ips 官网排在 public-key 之后、pre-shared-key 之前
-      if (truthy(p.allowed_ips)) {
+      if (!wgFull && truthy(p.allowed_ips)) {
         I(2, 'allowed-ips: [' + alpnList(p.allowed_ips).map(gScalar).join(', ') + ']');
       }
-      if (truthy(p.psk)) I(2, 'pre-shared-key: ' + yq(p.psk));
-      if (truthy(p.reserved)) {
-        // mihomo 的 reserved 是 []uint8，必须是列表。链接里的形态是 "1,2,3"，
-        // 直接当标量写出去会变成字符串（类型不对），用 _g_scalar 还会被加引号。
-        var res = Array.isArray(p.reserved) ? p.reserved : String(p.reserved).split(',');
-        var resOut = [];
-        for (var i9 = 0; i9 < res.length; i9++) {
-          var rv = String(res[i9]).trim();
-          if (rv === '') continue;
-          // ⚠️ 这里**不能**用 gScalar：它会给数字加引号，而 mihomo 的 reserved 是 []uint8，
-          //    `"1"` 进 uint8 会被拒 → 整份配置加载失败（wg 节点连累所有节点）。
-          var rn = Number(rv);
-          if (!isFinite(rn) || rn < 0 || rn > 255) continue;
-          resOut.push(String(Math.floor(rn)));
-        }
-        if (resOut.length) I(2, 'reserved: [' + resOut.join(', ') + ']');
+      if (!wgFull && truthy(p.psk)) I(2, 'pre-shared-key: ' + yq(p.psk));
+      if (!wgFull && truthy(p.reserved)) {
+        var wgRev = wgReserved(p.reserved);
+        if (wgRev) I(2, 'reserved: ' + wgRev);
       }
       // ⚠️ 官网 wg 示例的顺序是 persistent-keepalive → ip-stack → udp → mtu，
       // 别写成 mtu → udp → persistent-keepalive（见 README 差异表）。
@@ -713,7 +940,7 @@
           var snHost = snO ? get(snO, 'host', p.obfs_host) : p.obfs_host;
           if (truthy(snHost)) I(3, 'host: ' + gScalar(snHost));
           if (snO) {
-            var SN_KEYS = ['username', 'password', 'version', 'version-hint', 'alpn'];
+            var SN_KEYS = ['username', 'password', 'version', 'version-hint', 'restls-script', 'alpn'];
             for (var sk = 0; sk < SN_KEYS.length; sk++) {
               if (!truthy(snO[SN_KEYS[sk]])) continue;
               if (SN_KEYS[sk] === 'alpn') {
@@ -724,9 +951,10 @@
               }
             }
           } else {
-            // 链接来源：解析器把它们拍平成了 password / version 等键
+            if (truthy(p.obfs_username)) I(3, 'username: ' + gScalar(p.obfs_username));
             if (truthy(p.obfs_password)) I(3, 'password: ' + yq(p.obfs_password));
             if (truthy(p.obfs_version)) I(3, 'version: ' + gScalar(p.obfs_version));
+            if (truthy(p.obfs_version_hint)) I(3, 'version-hint: ' + gScalar(p.obfs_version_hint));
           }
         }
       }
@@ -797,6 +1025,8 @@
       // 没手写分支的类型：通用透传（用原始字典，保持 mihomo 原生键名）
       L = renderGeneric(raw);
     }
+
+    commonExtra();
 
     if (dual && IPVERSION_TYPES.indexOf(t) !== -1 && !hasIpVersion(L)) {
       // 节点自带 ip-version 就沿用（订阅里可能是 ipv4 / ipv6-prefer），没有才补默认的 dual；

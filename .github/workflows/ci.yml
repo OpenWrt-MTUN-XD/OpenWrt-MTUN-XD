@@ -46,6 +46,7 @@ jobs:
           node --check package/www/luci-static/resources/view/mtun-xd/upgrade.js
           node tools/check-yaml-tokens.mjs
           node tools/check-copy-integrity.mjs
+          node tools/check-docs-consistency.mjs
       - name: 打包自检
         # 造一遍 ipk 再逐项验：control 字段、指纹文件名、menu.d 指向、执行位、
         # 目录条目、两次构建字节一致、install.sh 不再写死版本号 —— 全在 tests/test_package.py

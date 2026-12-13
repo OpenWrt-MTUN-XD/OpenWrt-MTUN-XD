@@ -167,11 +167,15 @@
 当默认出口、本地出口或规则直接引用的节点未加入任何代理组时，配置工具自动生成固定的 `独享🌐出口` 组：
 
 ```yaml
-- name: 独享🌐出口
+- name: "独享🌐出口"
   type: select
   proxies:
     - "节点 A"
     - "节点 B"
+  lazy: false
+  interval: 30
+  timeout: 3000
+  expected-status: 204
   url: "https://www.gstatic.com/generate_204"
 ```
 

@@ -60,7 +60,7 @@ rules:
 当配置中同时存在代理组与单独节点时，生成一个独立的自定义组：
 
 ```yaml
-- name: 独享🌐出口
+- name: "独享🌐出口"
   type: select
   proxies:
     - "🌍原生美国🌍"
@@ -79,29 +79,26 @@ rules:
 
 「一机一IP」的每个节点均由 `SRC-IP-CIDR` 规则引用，全部计入使用中；其中未进入多节点组的节点会进入「独享🌐出口」组。
 
-## Apple 服务直连
+## Apple 域名不套 fake-ip
 
-Apple 服务直连规则：
+以下域名在 `fake-ip-filter` 中，返回真实地址而非 fake-ip：
 
 ```yaml
-rules:
-  - GEOSITE,apple,DIRECT
-  - DOMAIN-SUFFIX,icloud.com,DIRECT
-  - DOMAIN-SUFFIX,mzstatic.com,DIRECT
-  - DOMAIN-SUFFIX,cdn-apple.com,DIRECT
-  - DOMAIN-SUFFIX,aaplimg.com,DIRECT
-  - DOMAIN-SUFFIX,apple-dns.net,DIRECT
-  - DOMAIN-SUFFIX,applemusic.com,DIRECT
-  - DOMAIN-SUFFIX,itunes.com,DIRECT
-  - MATCH,目标⚡固定
+dns:
+  fake-ip-filter:
+    - '+.push.apple.com'
+    - 'captive.apple.com'
+    - 'time-ios.apple.com'
+    - 'time-macos.apple.com'
 ```
 
-整个设备直连时，优先使用来源 IP：
+这些条目只影响 DNS 返回结果，不改变分流；配置中没有 Apple 专用直连规则。「一机一IP」勾选「国内」时改用精简过滤表，不含以上条目。
+
+整个设备直连时，按来源 IP 匹配：
 
 ```yaml
 rules:
   - SRC-IP-CIDR,192.168.100.50/32,DIRECT
-  - MATCH,目标⚡固定
 ```
 
 ## 组延迟

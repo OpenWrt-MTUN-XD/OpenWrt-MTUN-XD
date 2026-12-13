@@ -1,0 +1,84 @@
+/**
+ * 文档与源码一致性检查。
+ *
+ * 拦三类「文档写错、用户照着做会踩空」的问题：
+ *   1. 代理组名缺双引号 —— 生成器用 yq() 序列化组名，输出恒为双引号标量
+ *      （`- name: "独享🌐出口"`）；文档写成裸值，与真实配置对不上。
+ *   2. 文档里的 GEOSITE / GEOIP 分类在源码中不存在 —— 等于描述了没实现的行为。
+ *   3. 节点导入页列出的分享链接前缀与 parsers.js 的解析表不一致。
+ *
+ * 只读 docs-site/*.md 与 generator/app 下的源码，不依赖构建产物。
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const ROOT = process.cwd();
+const DOCS = join(ROOT, 'docs-site');
+const APP = join(ROOT, 'generator', 'app');
+
+const errors = [];
+const fail = (msg) => errors.push(msg);
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === '.vitepress') continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
+}
+
+const mdFiles = walk(DOCS).filter((p) => p.endsWith('.md'));
+const jsFiles = walk(APP).filter((p) => p.endsWith('.js'));
+
+for (const f of mdFiles) {
+  readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+    const m = line.match(/^\s*-\s+name:\s*(.*)$/);
+    if (!m) return;
+    const v = m[1].trim();
+    if (!v || v.startsWith('"') || v.startsWith("'")) return;
+    if (/[^\x00-\x7F]/.test(v)) {
+      fail(`${relative(ROOT, f)}:${i + 1} 组名未加双引号：${v}`);
+    }
+  });
+}
+
+const TARGET = /^(?:GEOSITE|GEOIP),([A-Za-z0-9_!.\-]+)/;
+const srcText = jsFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
+const codeTargets = new Set();
+for (const line of srcText.split('\n')) {
+  for (const m of line.matchAll(/(?:GEOSITE|GEOIP),([A-Za-z0-9_!.\-]+)/g)) codeTargets.add(m[1]);
+}
+
+for (const f of mdFiles) {
+  readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+    const m = line.match(TARGET);
+    if (m && !codeTargets.has(m[1])) {
+      fail(`${relative(ROOT, f)}:${i + 1} 规则分类在源码中不存在：${m[1]}`);
+    }
+  });
+}
+
+const parsers = readFileSync(join(APP, 'core', 'parsers.js'), 'utf8');
+const codeSchemes = new Set();
+for (const m of parsers.matchAll(/\['([a-z0-9]+):\/\/',\s*parse[A-Za-z0-9]+\]/g)) codeSchemes.add(m[1]);
+
+const importMd = readFileSync(join(DOCS, 'guide', 'import.md'), 'utf8');
+const section = importMd.split('## 方式三：粘贴链接')[1]?.split(/\n## /)[0] ?? '';
+const docSchemes = new Set();
+for (const m of section.matchAll(/`([a-z0-9]+):\/\//g)) docSchemes.add(m[1]);
+
+const missing = [...codeSchemes].filter((s) => !docSchemes.has(s));
+const extra = [...docSchemes].filter((s) => !codeSchemes.has(s));
+if (missing.length) fail(`guide/import.md 未列出：${missing.join(', ')}`);
+if (extra.length) fail(`guide/import.md 列了源码不支持的：${extra.join(', ')}`);
+
+if (errors.length) {
+  console.error('文档一致性检查未通过：');
+  for (const e of errors) console.error('  ✘ ' + e);
+  process.exit(1);
+}
+console.log(
+  `文档一致性检查通过：${mdFiles.length} 个 md，${codeTargets.size} 个规则分类，${codeSchemes.size} 个链接前缀`
+);

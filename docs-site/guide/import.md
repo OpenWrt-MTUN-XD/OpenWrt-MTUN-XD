@@ -52,7 +52,10 @@
 
 - 常用：`ss://`、`ssr://`、`vmess://`、`vless://`、`trojan://`
 - Hysteria / TUIC：`hysteria2://`（`hy2://`）、`hysteria://`、`tuic://`
-- 其他：`wireguard://`、`snell://`、`anytls://`、`socks5://`、`ssh://`
+- 其他：`wireguard://`、`snell://`、`anytls://`、`shadowtls://`
+- 本地代理：`socks5://`、`http://`、`https://`、`ssh://`
+
+`http://` / `https://` 只按 HTTP 代理节点解析（`http://user:pass@host:port`），网页地址不会被当成节点。
 
 导入后出现在节点列表。
 

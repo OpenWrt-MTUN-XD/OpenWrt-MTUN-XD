@@ -1,5 +1,18 @@
 # 变更记录
 
+## 2026.12.30
+
+### 修复
+
+- 引导 DNS（`default-nameserver`）写域名会被内核以 `default nameserver should be pure IP` 拒载整份配置：改为生成前拦截，只接受纯 IP（可带端口、可带加密 DNS 前缀）
+- DNS 各组缺协议白名单：`h3://`、`foo://` 会被内核以 `unsupport scheme` 拒载；现按内核实际支持的 `udp/tcp/tls/https/quic/dhcp/system/rcode` 校验，`h3://` 直接指向 `https://<地址>/dns-query#h3=true`
+- 劫持 DNS（`tun.dns-hijack`）写错不报错、被内核静默忽略（劫持失效且无提示）：现校验每项为 `[协议://]<地址>:<端口>`
+- 节点名含 `: `、` #` 或与内核保留名（`DIRECT` 等）冲突时会产生内核拒载的配置：生成前断言并报错
+
+### 变更
+
+- 面板密码格的说明补上「空格、引号、反斜杠会被忽略」，与写盘链路一致
+
 ## 2026.12.29
 
 ### 修复

@@ -51,7 +51,7 @@ install.sh
 
 机场订阅（一次性）：
 配置工具
-    └── /cgi-bin/mihomo-sub（只走直连，无降级）
+    └── /cgi-bin/mihomo-sub（默认直连；可显式经本机代理，无自动降级）
           ├── 可信 DoH 逐跳校验，结果集全过 ip_bad
           ├── curl --resolve 固定真实 IP --interface <WAN>
           ├── 解析不可信即终止（fail-closed）
@@ -156,7 +156,7 @@ direct（唯一通道）
 | `/etc/mihomo-toolpass` | 配置工具访问密码 |
 | `/www/cgi-bin/mihomo-apply` | 配置载入与写盘入口 |
 | `/www/cgi-bin/mihomo-sub` | 机场订阅一次性拉取入口（软链到 `/etc/mihomo/ui/config/mihomo-sub`） |
-| `/etc/mihomo/ui/config/subscription.js` | 订阅直连拉取、错误提示与导入 |
+| `/etc/mihomo/ui/config/subscription.js` | 订阅默认直连、可显式经代理拉取、错误提示与导入 |
 | `common.js` | 三个 LuCI 页面的共用组件 |
 
 ## 80 端口与同源访问

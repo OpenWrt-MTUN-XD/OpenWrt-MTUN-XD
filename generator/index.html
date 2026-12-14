@@ -59,6 +59,10 @@
           autocomplete="off" spellcheck="false">
         <button class="btn" id="sub-fetch" type="button">拉取订阅</button>
       </div>
+      <label class="hint" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px;">
+        <input type="checkbox" id="sub-proxy" style="width:auto;">
+        经代理拉取（经本机 mihomo；失败不会自动回退直连）
+      </label>
       <p class="hint" id="sub-note">一次性拉取；地址不会保存，也不会自动更新。</p>
 
       <div style="border-top:1px solid var(--border);margin:14px 0 16px;"></div>

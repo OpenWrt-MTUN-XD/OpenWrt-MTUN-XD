@@ -1,7 +1,7 @@
 /*!
  * iStoreOS-Mihomo-config 生成器 — 机场订阅一次性拉取
  *
- * 单通道：只走 direct（强制 WAN 直连，绕开 TUN / fake-ip）。
+ * 默认单通道：direct（强制 WAN 直连，绕开 fake-ip）；可显式勾选经代理拉取。
  * 服务端按 T1 停用了旧代理通道，route 只接受 direct，其它取值一律 409，
  * 所以前端不发第二次请求、也没有任何自动降级：拿不到就如实报错。
  *
@@ -19,6 +19,28 @@
   var inFlight = false;
   var hintText = '';
   var noteTimer = null;
+  var PROXY_KEY = 'mihomo-sub-proxy';
+
+  function proxyEnabled() {
+    var el = PAGE_DOC.getElementById('sub-proxy');
+    return !!(el && el.checked);
+  }
+
+  function restoreProxyPref() {
+    var el = PAGE_DOC.getElementById('sub-proxy');
+    if (!el) return;
+    try {
+      if (root.localStorage && root.localStorage.getItem(PROXY_KEY) === '1') el.checked = true;
+    } catch (e) { /* ignore */ }
+  }
+
+  function saveProxyPref() {
+    var el = PAGE_DOC.getElementById('sub-proxy');
+    if (!el) return;
+    try {
+      if (root.localStorage) root.localStorage.setItem(PROXY_KEY, el.checked ? '1' : '0');
+    } catch (e) { /* ignore */ }
+  }
 
   function toast(msg, kind) {
     if (root.MH && root.MH.ui && root.MH.ui.toast) root.MH.ui.toast(msg, kind);
@@ -85,6 +107,7 @@
     if (reason === 'ssrf') return '不支持内网或本机地址';
     if (reason === 'no-space') return '路由器临时空间不足';
     if (reason === 'proxy-disabled') return '服务端已停用代理通道，订阅只走直连';
+    if (reason === 'proxy-unavailable') return '未找到本机 mihomo 代理端口，请先在面板启用 mixed/socks/http 端口';
     if (reason === 'dns-fail') return '无法解析订阅域名，或解析结果不可信';
     if (reason === 'direct-unavailable') return '直连不可用（WAN 接口缺失或无法绑定），请检查路由器默认路由';
     if (reason === 'html') return '订阅站返回网页而不是订阅内容：可能需要 IP 白名单、登录或浏览器验证，请向机场索取直连订阅地址';
@@ -101,10 +124,10 @@
     return msg || ('订阅拉取失败（HTTP ' + status + '）');
   }
 
-  function fetchHop(endpoint, url, secret) {
+  function fetchHop(endpoint, url, secret, route) {
     // uhttpd 不传自定义 X-Sub-Route 头，因此 route 同时放进 query。
     var sep = endpoint.indexOf('?') === -1 ? '?' : '&';
-    var hopUrl = endpoint + sep + 'route=direct';
+    var hopUrl = endpoint + sep + 'route=' + route;
     var AC = root.AbortController;
     var ac = AC ? new AC() : null;
     var timer = ac ? root.setTimeout(function () { ac.abort(); }, HOP_TIMEOUT) : null;
@@ -115,7 +138,7 @@
       headers: {
         'Content-Type': 'text/plain;charset=utf-8',
         'Authorization': 'Bearer ' + secret,
-        'X-Sub-Route': 'direct'
+        'X-Sub-Route': route
       },
       body: url,
       signal: ac ? ac.signal : undefined
@@ -155,19 +178,19 @@
     return '没有可导入的有效节点';
   }
 
-  function importAndNote(text, input) {
+  function importAndNote(text, input, routeLabel) {
     var before = nodeCount();
     var ok = root.MH.ui.importText(text);
     var after = nodeCount();
 
     if (ok && after > before) {
       input.value = '';
-      showNote('直连拉取成功，已新增 ' + (after - before) + ' 个节点。');
+      showNote(routeLabel + '拉取成功，已新增 ' + (after - before) + ' 个节点。');
     } else if (ok && after === before) {
-      showNote('直连拉取，没有新增节点（订阅里这些节点都已存在）。');
+      showNote(routeLabel + '拉取，没有新增节点（订阅里这些节点都已存在）。');
     } else {
       var reason = parserReason(text);
-      showNote('直连拉取，但没有可导入的节点：' + reason);
+      showNote(routeLabel + '拉取，但没有可导入的节点：' + reason);
       toast(reason, 'err');
     }
   }
@@ -194,11 +217,13 @@
       return;
     }
 
+    var route = proxyEnabled() ? 'proxy' : 'direct';
+    var routeLabel = route === 'proxy' ? '经代理' : '直连';
     var label = btn.textContent;
     inFlight = true;
     btn.disabled = true;
     btn.textContent = '拉取中…';
-    showNote('正在直连拉取…');
+    showNote('正在' + routeLabel + '拉取…');
 
     function done() {
       inFlight = false;
@@ -208,33 +233,33 @@
 
     findCgi().then(function (endpoint) {
       if (!endpoint) throw new Error('无法连接订阅拉取接口 —— 请从 LuCI 的「配置工具」页进入，或映射路由器 80 端口');
-      return fetchHop(endpoint, url, secret);
+      return fetchHop(endpoint, url, secret, route);
     }).then(function (res) {
       done();
       if (res.timeout) {
-        showNote('直连拉取超时（超过 75 秒），请确认订阅站可达');
+        showNote(routeLabel + '拉取超时（超过 75 秒），请确认订阅站可达');
         toast('订阅拉取超时', 'err');
         return;
       }
       if (!res.ok) {
         var msg = reasonMessage(res.status, res.text, res.reason);
-        showNote('直连拉取失败（HTTP ' + (res.status || 0) + '）：' + msg);
+        showNote(routeLabel + '拉取失败（HTTP ' + (res.status || 0) + '）：' + msg);
         toast(msg, 'err');
         return;
       }
       // 200 但正文是网页：机场的验证页 / 登录页，不是订阅内容。
       if (/^\s*</.test(res.text)) {
         var html = reasonMessage(0, '', 'html');
-        showNote('直连返回网页而不是订阅内容：' + html);
+        showNote(routeLabel + '返回网页而不是订阅内容：' + html);
         toast(html, 'err');
         return;
       }
       if (!String(res.text || '').trim()) {
-        showNote('直连返回空正文，请稍后重试');
+        showNote(routeLabel + '返回空正文，请稍后重试');
         toast('订阅内容为空', 'err');
         return;
       }
-      importAndNote(res.text, input);
+      importAndNote(res.text, input, routeLabel);
     }).catch(function (e) {
       done();
       var msg = (e && e.message) ? e.message : '订阅拉取失败';
@@ -245,8 +270,16 @@
 
   function boot() {
     rememberHint();
+    restoreProxyPref();
     var btn = PAGE_DOC.getElementById('sub-fetch');
     var input = PAGE_DOC.getElementById('sub-url');
+    var proxy = PAGE_DOC.getElementById('sub-proxy');
+    if (proxy) {
+      proxy.addEventListener('change', function () {
+        saveProxyPref();
+        if (proxy.checked && input && String(input.value || '').trim()) startFetch();
+      });
+    }
     if (btn) btn.addEventListener('click', function () { startFetch(); });
     if (input) {
       input.addEventListener('keydown', function (e) {

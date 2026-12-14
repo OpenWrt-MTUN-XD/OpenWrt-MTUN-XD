@@ -251,6 +251,11 @@ call_cgi_query "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" tun
 assert_status '409 Conflict'
 assert_reason 'proxy-disabled'
 
+# 9b. route=proxy 但没有本机代理端口：409 proxy-unavailable
+call_cgi_query "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" proxy
+assert_status '409 Conflict'
+assert_reason 'proxy-unavailable'
+
 # 10. direct 且解析不到 → 502 / dns-fail（解析失败一律 fail-closed）
 call_cgi "$TMP/config-good" 'Bearer test-secret' 'http://no-such-host.invalid/' direct 1
 assert_status '502 Bad Gateway'

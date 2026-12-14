@@ -3,6 +3,7 @@
 #
 # 每次请求只做「一跳」，且只有直连一条通道：
 #   X-Sub-Route: direct  → 强制从 WAN 出去，绕开 TUN / fake-ip
+#   X-Sub-Route: proxy   → 用户显式开启，经本机 mihomo 代理拉取
 #   X-Sub-Route: tun     → 按 T1 停用，鉴权通过后直接 409 proxy-disabled
 #
 # 代理通道与两跳编排都已移除，本脚本不自己重试，也不回落到代理。
@@ -103,12 +104,12 @@ fi
 # 所以同时支持头部（直调 / 测试）和 query（真实 uhttpd 路径）。
 route=$(printf '%s' "${HTTP_X_SUB_ROUTE:-}" | tr 'A-Z' 'a-z')
 case "$route" in
-    direct|tun) ;;
+    direct|tun|proxy) ;;
     *)
         route=$(printf '%s' "${QUERY_STRING:-}" | sed -n 's/.*route=\([^&]*\).*/\1/p' | head -1 | tr 'A-Z' 'a-z')
         ;;
 esac
-case "$route" in direct|tun) ;; *) route=direct ;; esac
+case "$route" in direct|tun|proxy) ;; *) route=direct ;; esac
 
 want=$(api_secret)
 if [ -z "$want" ]; then
@@ -127,8 +128,9 @@ fi
 # 不应该知道服务端支持哪些路由。直连是唯一通道，URL 解析之前就定死。
 case "$route" in
     tun) fail '409 Conflict' '订阅拉取不走代理通道（T1 已停用 tun）' 'proxy-disabled' ;;
+    proxy) ROUTE='proxy' ;;
+    *) ROUTE='direct' ;;
 esac
-ROUTE='direct'
 
 # ── 读取 URL ───────────────────────────────────────────────────
 len=${CONTENT_LENGTH:-}
@@ -417,6 +419,23 @@ pick_wan() {
     WAN=$(ip -4 route show table main 2>/dev/null | awk '$1 == "default" { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
     case "$WAN" in *tun*|*Tun*|*TUN*|Meta|*mihomo*) WAN='' ;; esac
     WAN=${MIHOMO_SUB_WAN:-$WAN}
+}
+
+# 显式代理拉取：只接受本机 mihomo 端口，且只由 route=proxy 触发。
+pick_proxy() {
+    PROXY_OPT=''; PROXY_ARG=''
+    for _pk in mixed-port socks-port port; do
+        _pv=$(sed -n "s/^${_pk}:[[:space:]]*//p" "$CFG" 2>/dev/null | head -1 | tr -d '" ')
+        case "$_pv" in ''|*[!0-9]*) continue ;; esac
+        [ "$_pv" -gt 0 ] && [ "$_pv" -lt 65536 ] || continue
+        if [ "$_pk" = socks-port ]; then
+            PROXY_OPT='--socks5-hostname'; PROXY_ARG="127.0.0.1:$_pv"
+        else
+            PROXY_OPT='--proxy'; PROXY_ARG="http://127.0.0.1:$_pv"
+        fi
+        return 0
+    done
+    return 1
 }
 
 # 解析通道：只允许「证书校验通过的 HTTPS DoH」。
@@ -1110,14 +1129,22 @@ hop_fetch() {
     # 这条分支只在 MIHOMO_SUB_ALLOW_LOOPBACK=1 且主机名就是 127.0.0.1 / ::1 时成立。
     # IPv6 字面量不传 --resolve：curl 不接受 IPv6 写法的 CURLOPT_RESOLVE 条目
     # （rc=49），而 URL 里已经是 [地址]，连接目标本来就已固定。
-    case "$U_HOST" in
-        *:*) ;;
-        *)   set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" ;;
-    esac
-    doh_loopback_allowed "$U_HOST" || set -- "$@" --interface "$WAN"
+    if [ "$ROUTE" = proxy ]; then
+        set -- "$@" "$PROXY_OPT" "$PROXY_ARG"
+    else
+        case "$U_HOST" in
+            *:*) ;;
+            *)   set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" ;;
+        esac
+        doh_loopback_allowed "$U_HOST" || set -- "$@" --interface "$WAN"
+    fi
     set -- "$@" -- "$_url"
     curl "$@"
 }
+
+if [ "$ROUTE" = proxy ]; then
+    pick_proxy || fail '409 Conflict' '未找到本机 mihomo 代理端口' 'proxy-unavailable'
+fi
 
 T0=$(date +%s 2>/dev/null || echo 0)
 HOPS=0
@@ -1135,7 +1162,7 @@ while :; do
     pick_wan
     # 缺 WAN 时直连这条路本身不可用；C4 放行的字面量回环例外：
     # hop_fetch 那一支只下发 --resolve，不绑接口，缺 default route 也应当能连通环夹具。
-    if [ -z "$WAN" ] && ! doh_loopback_allowed "$U_HOST"; then
+    if [ "$ROUTE" = direct ] && [ -z "$WAN" ] && ! doh_loopback_allowed "$U_HOST"; then
         fail '409 Conflict' '直连不可用（WAN 接口缺失）' 'direct-unavailable'
     fi
     if doh_loopback_allowed "$U_HOST"; then

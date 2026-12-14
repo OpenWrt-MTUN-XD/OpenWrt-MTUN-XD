@@ -27,9 +27,11 @@ function load(opts) {
   const els = {
     'sub-url': makeEl('sub-url'),
     'sub-fetch': makeEl('sub-fetch'),
-    'sub-note': makeEl('sub-note')
+    'sub-note': makeEl('sub-note'),
+    'sub-proxy': makeEl('sub-proxy')
   };
   els['sub-fetch'].textContent = '拉取订阅';
+  els['sub-proxy'].checked = !!o.proxy;
   els['sub-url'].value = 'https://sub.example.com/link?token=abc';
   els['sub-note'].textContent = '粘贴机场订阅链接';
 
@@ -120,6 +122,13 @@ describe('订阅拉取单通道', () => {
     expect(app.els['sub-url'].value).toBe('');
   });
 
+  test('T1b 勾选经代理：一次请求、route=proxy', async () => {
+    const app = await run({ proxy: true, addNodes: 1, res: [{ status: 200, text: 'proxies:\n  - name: a\n' }] });
+    expect(posts(app.calls).length).toBe(1);
+    expect(posts(app.calls)[0].url).toContain('route=proxy');
+    expect(app.els['sub-note'].textContent).toContain('经代理拉取成功');
+  });
+
   test('T2 直连 200 但返回网页：一次请求，不再降级', async () => {
     const app = await run({ res: [{ status: 200, text: '<html><body>login</body></html>' }] });
 
@@ -198,9 +207,10 @@ describe('订阅拉取静态约束', () => {
     expect(/lastUrl/.test(code)).toBe(false);
   });
 
-  test('T9b 只有一处 route 注入，且固定为 direct', () => {
+  test('T9b 只有一处 route 注入，直连/代理由显式开关决定', () => {
     const hits = SRC.match(/route=/g) || [];
     expect(hits.length).toBe(1);
-    expect(SRC).toContain("'route=direct'");
+    expect(SRC).toContain("var hopUrl = endpoint + sep + 'route=' + route;");
+    expect(SRC).toContain("var route = proxyEnabled() ? 'proxy' : 'direct';");
   });
 });

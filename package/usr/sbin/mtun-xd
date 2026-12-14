@@ -858,6 +858,30 @@ panel_patched() {
     return 1
 }
 
+# 面板换完把两条 CGI 链接重新指过去，返回 0 = 都通，1 = 至少一条没挂上。
+# ⚠️ 只看 `[ -x ]` 不够：旧链接还指着上一版文件时它一样是「可执行」的，页面看着正常、
+#    点「载入配置文件」却打到不存在的脚本上。必须核对链接**目标本身**（readlink）。
+#    生成器部署脚本（deploy/generator.sh）对同一件事是有复查的，这里对齐。
+# ⚠️ 源文件不在 = 这套功能没装：保持现状、不动已有链接，也不算失败。
+relink_cgi() {
+    _rbad=0
+    if [ -f "$UI/config/mihomo-apply" ]; then
+        ln -sf "$UI/config/mihomo-apply" "$CGI" 2>/dev/null
+        _rtgt=$(readlink "$CGI" 2>/dev/null)
+        if [ "$_rtgt" != "$UI/config/mihomo-apply" ] || [ ! -x "$CGI" ]; then
+            _rbad=1
+        fi
+    fi
+    if [ -f "$UI/config/mihomo-sub" ]; then
+        ln -sf "$UI/config/mihomo-sub" "$SUBCGI" 2>/dev/null
+        _rtgt=$(readlink "$SUBCGI" 2>/dev/null)
+        if [ "$_rtgt" != "$UI/config/mihomo-sub" ] || [ ! -x "$SUBCGI" ]; then
+            _rbad=1
+        fi
+    fi
+    return "$_rbad"
+}
+
 # 配置工具补全：$UI/config 是面板的子目录，缺 index / core/render.js / ui.js，
 # 或 CGI 没有执行位，LuCI 里「配置工具」页就是空白 —— 半截复制和中断换名都长这样。
 ensure_panel_tool() {
@@ -870,8 +894,9 @@ ensure_panel_tool() {
     if ! install_tool; then
         say "✘ 配置工具：安装失败（网络异常）—— 请之后手动执行 mtun-xd tool"
     fi
-    [ -f "$UI/config/mihomo-apply" ] && ln -sf "$UI/config/mihomo-apply" "$CGI"
-    [ -f "$UI/config/mihomo-sub" ] && ln -sf "$UI/config/mihomo-sub" "$SUBCGI"
+    if ! relink_cgi; then
+        say "⚠️ 配置工具：写盘 / 订阅接口没挂上（$CGI、$SUBCGI）—— 检查 /www 是否可写"
+    fi
 }
 
 upgrade_ui() {
@@ -1008,8 +1033,9 @@ upgrade_ui() {
         return 1
     fi
 
-    [ -f "$UI/config/mihomo-apply" ] && ln -sf "$UI/config/mihomo-apply" "$CGI"
-    [ -f "$UI/config/mihomo-sub" ] && ln -sf "$UI/config/mihomo-sub" "$SUBCGI"
+    if ! relink_cgi; then
+        say "⚠️ 面板：写盘 / 订阅接口没挂上（$CGI、$SUBCGI）—— 检查 /www 是否可写"
+    fi
     seed_panel_cfg
     # 换完、校验也过了 → 旧的那份直接删掉（面板是静态文件，升级成功就没用了）。
     # $UIOLD 仅在这几十秒内充当「换名失败可移回」的缓冲。
@@ -1871,48 +1897,95 @@ expose_on() {
     return 1
 }
 
+# uhttpd 重启单独一层：真机上是 /etc/init.d/uhttpd restart，测试里整个替换掉，
+# 这样「配置改了、服务没起来」能作为一个可测的状态被如实报出来，而不是吞掉。
+uhttpd_restart() {
+    /etc/init.d/uhttpd restart >/dev/null 2>&1
+}
+
+# 摘掉 80 端口的挂载。
+# 返回 0 = 已还原；1 = 一步都没动、配置原样（调用方可以放心回滚）；
+#      3 = 条目已摘，但 uhttpd 没重启成功 —— 此时不回滚：把条目写回去只会让
+#          「HAProxy 已停、nginx 已改」的环境更乱，由调用方如实报「未生效」。
 expose_off() {
-    local changed=0 failed=0
+    local changed=0
     # HAProxy 路径分流：停服务、恢复 uhttpd 原来的 80 监听。
     if [ -f "$HAPROXY_STATE" ]; then
         if [ -x "$HAPROXY_HELPER" ] && sh "$HAPROXY_HELPER" off >/dev/null 2>&1; then
             changed=1
         else
-            # 绝不能在这里 stop/disable 系统的 haproxy：那可能是外部实例。
-            failed=1
+            # ⚠️ 绝不能在这里 stop/disable 系统的 haproxy：那可能是外部实例。
+            # ⚠️ 也绝不能接着去摘 uhttpd 的条目：HAProxy 还占着 80，把「另一条路」也拆了，
+            #    面板会两头都进不去。就地停手，交给调用方重试（卸载侧还有备份回滚兜底）。
+            say "✘ 80 端口：HAProxy 未退出 —— uhttpd 配置未改动，重试即可"
+            return 1
         fi
     fi
     # nginx 那套（Kwrt / QWRT）先摘：它会删掉 nginx 的 locations、把 uhttpd.main 的
     # enabled 还原回去，并留一个 expose-off 标记（跟我们这里的语义一致）。
+    # ⚠️ 它改的是 uhttpd.main.enabled，所以也要算「动过配置」，下面必须重启 uhttpd。
     if [ -x "$NGINX_HELPER" ] && [ -f "$NGINX_STATE" ]; then
-        sh "$NGINX_HELPER" off >/dev/null 2>&1 || failed=1
+        if ! sh "$NGINX_HELPER" off >/dev/null 2>&1; then
+            say "✘ 80 端口：nginx 配置未还原（/etc/nginx/conf.d/mtun-xd.locations）—— 重试即可"
+            return 1
+        fi
+        changed=1
     fi
     # ⚠️ 只摘我们挂的那 16 条，不整份还原备份 —— 备份是第一次挂上去那一刻的快照，
     #    整份 cp 回去会把那之后用户自己对 uhttpd 的改动（别的 proxy_prefix、别的 listen
     #    端口…）一起抹掉。strip 只碰我们的条目。
-    expose_strip && changed=1
+    # ⚠️ strip 的三个返回要分开：1 是「本来就没有我们的条」（正常），2 是 uci 读不了 /
+    #    commit 失败（异常）。以前用 `&&` 判断，两种都当成「没东西可摘」，异常被吞掉。
+    expose_strip
+    _osr=$?
+    case "$_osr" in
+        0) changed=1 ;;
+        1) : ;;
+        *)
+            say "✘ 80 端口：uhttpd 配置摘除失败（uci 不可用或写入失败）"
+            return 1
+            ;;
+    esac
     # ⚠️ 不删 $EXPOSE_STATE：它记的是"我们写过哪几条"。删了它，下一次 `expose on` 的
     #    strip 就只能退回按名字判 —— 用户自己挂的 /ui、/dns 会被一起当我们的删掉。
     #    条目已经摘干净了，留着这份记录没有副作用。
     rm -f "$EXPOSE_ADDR_CACHE" "$EXPOSE_BAK"
     : > "$EXPOSE_OFF_MARK"            # 记下"是人主动关的" ⇒ setup / install.sh 不再自动开回来
-    [ "$changed" = 1 ] && /etc/init.d/uhttpd restart >/dev/null 2>&1
-    if [ "$failed" = 1 ]; then
-        say "✘ 80 端口：未完全还原（见上）—— 请重新执行 mtun-xd expose off；快照未删除"
-        return 1
+    if [ "$changed" = 1 ]; then
+        if ! uhttpd_restart; then
+            say "✘ 80 端口：条目已摘，但 uhttpd 未重启成功（看 logread）"
+            return 3
+        fi
     fi
     say "✔ 80 端口：已还原"
     return 0
 }
 
+# 把**我们这一项**在 UCI 暂存区的改动撤掉。
+# ⚠️ 只 revert 到 option 级：`uci revert uhttpd` 会连带清掉别人（或用户）
+#    尚未提交的修改，那比残留更糟。
+# ⚠️ 必须调：uci 的 delete/add_list 先进 /tmp/.uci 暂存，commit 才落盘。
+#    中途失败若不 revert，残留变更会被后续**任何一次** `uci commit uhttpd`
+#    顺带提交 —— 外层把 /etc/config/uhttpd cp 回来也拦不住。
+uci_abort_pfx() {
+    uci -q revert uhttpd.main.proxy_prefix >/dev/null 2>&1 || true
+}
+
 # 把我们挂的那些条从 uhttpd 配置里摘掉（别人的一条不碰）。
 # ⚠️ 不整份还原备份 —— 备份是装机那一刻的快照，整份还原会把那之后
 #    用户自己对 uhttpd 的改动一起抹了。
-# 返回 0 = 确实摘掉了东西（已 commit，没重启，调用方自己决定要不要重启）。
+# 返回 0 = 确实摘掉了东西（已 commit，没重启，调用方自己决定要不要重启）；
+#      1 = 本来就没有我们的条（正常）；2 = uci 不可用或 commit 失败（异常）。
 expose_strip() {
     local e name keep='' dropped=0 ours=''
-    command -v uci >/dev/null 2>&1 || return 1
-    uci -q show uhttpd.main.proxy_prefix >/dev/null 2>&1 || return 1
+    command -v uci >/dev/null 2>&1 || return 2
+    # ⚠️ uci show 返回非 0 有两种原因：选项本来就不存在（正常，说明没有我们的条），
+    #    以及配置读不出来（异常）。先确认 section 本身可读，再判选项 —— 否则
+    #    「配置损坏」会被当成「没有我们的条」静默放行。
+    uci -q get uhttpd.main >/dev/null 2>&1 || return 2
+    if ! uci -q show uhttpd.main.proxy_prefix >/dev/null 2>&1; then
+        return 1
+    fi
     # 我们写过的原文（一行一条）；老机器上没有这份 → ours 为空，退回按名字判
     [ -f "$EXPOSE_STATE" ] && ours=" $(tr '\n' ' ' < "$EXPOSE_STATE" 2>/dev/null) "
     for e in $(uci -q show uhttpd.main.proxy_prefix 2>/dev/null | tr ' ' '\n'); do
@@ -1938,11 +2011,17 @@ expose_strip() {
         fi
     done
     if [ "$dropped" = 1 ]; then
-        uci -q delete uhttpd.main.proxy_prefix
+        uci -q delete uhttpd.main.proxy_prefix || { uci_abort_pfx; return 2; }
         for e in $keep; do
-            uci -q add_list uhttpd.main.proxy_prefix="$e"
+            # ⚠️ 逐条判：失败就停，并且把这一项在暂存区的改动一起撤掉。
+            #    只把文件 cp 回去是不够的 —— 暂存区残留会在下一次
+            #    `uci commit uhttpd` 时被重新提交。
+            uci -q add_list uhttpd.main.proxy_prefix="$e" 2>/dev/null || {
+                uci_abort_pfx
+                return 2
+            }
         done
-        uci commit uhttpd 2>/dev/null
+        uci commit uhttpd 2>/dev/null || { uci_abort_pfx; return 2; }
         return 0                          # 0 = 摘掉了东西（已 commit）
     fi
     return 1                              # 1 = 本来就没我们的条
@@ -1951,13 +2030,89 @@ expose_strip() {
 # 卸载时用：摘掉 + 重启 + 清标记。
 # ⚠️ `$EXPOSE_BAK` 是老版本（整份还原那套）留下的快照，现在只会被删；
 #    留着它会让人以为还有"整份还原"这条路。
+# ⚠️ 这一步会改 uhttpd 配置，是整轮卸载里唯一可能失败的步骤，所以先把 uhttpd 配置
+#    备份到 /tmp：HAProxy / nginx 的 helper 做到一半失败时写回去，不留「配置已改、
+#    服务没起来」的半截状态。备份都做不出来就不动手 —— 宁可中止卸载，也不冒这个险。
 expose_purge() {
-    if [ -f "$HAPROXY_STATE" ]; then
-        expose_off || return 1
+    # 回滚失败时留给管理员手工恢复的备份路径（多个用空格分隔）
+    EXPOSE_ROLLBACK_BAK=''
+    _upcfg=${UHTTPD_CFG:-/etc/config/uhttpd}
+    _upbak=''
+    if [ -f "$_upcfg" ]; then
+        _upbak=$(mktemp /tmp/mtun-uhttpd.XXXXXX 2>/dev/null) || {
+            say "✘ 80 端口：建不出配置备份，未做任何改动"
+            return 1
+        }
+        if ! cp -p "$_upcfg" "$_upbak" 2>/dev/null; then
+            rm -f "$_upbak"
+            say "✘ 80 端口：配置备份失败，未做任何改动"
+            return 1
+        fi
     fi
-    if expose_strip; then
-        /etc/init.d/uhttpd restart >/dev/null 2>&1
+    # nginx 的 locations 也会被 helper 删改：同样先备份，备份不出来就不动手
+    _ngbak=''
+    if [ -f "$NGINX_LOC" ]; then
+        _ngbak=$(mktemp /tmp/mtun-ngloc.XXXXXX 2>/dev/null) || {
+            rm -f "$_upbak"
+            say "✘ 80 端口：建不出 nginx 备份，未做任何改动"
+            return 1
+        }
+        if ! cp -p "$NGINX_LOC" "$_ngbak" 2>/dev/null; then
+            rm -f "$_upbak" "$_ngbak"
+            say "✘ 80 端口：nginx 备份失败，未做任何改动"
+            return 1
+        fi
     fi
+
+    expose_off
+    _orc=$?
+    if [ "$_orc" = 3 ]; then
+        # 条目已摘、服务没起来：回滚会把条目写回去，反而更乱。如实上报，卸载继续。
+        rm -f "$_upbak" "$_ngbak"
+        return 5
+    fi
+    if [ "$_orc" != 0 ]; then
+        # 一个备份都没有 ⇒ 没有配置文件被我们改过，谈不上回滚，直接中止即可
+        if [ -z "$_upbak" ] && [ -z "$_ngbak" ]; then
+            say "✔ 80 端口：无需回滚（没有可恢复的配置）"
+            return 1
+        fi
+        # ⚠️ 一律 cp -p：备份是 mktemp 出来的 600，普通 cp 到已存在的目标
+        #    不会改权限，回滚后原配置就从 644 变成 600 了。
+        _rb=0
+        if [ -n "$_upbak" ]; then
+            cp -p "$_upbak" "$_upcfg" 2>/dev/null || _rb=1
+        fi
+        if [ -n "$_ngbak" ]; then
+            if cp -p "$_ngbak" "$NGINX_LOC" 2>/dev/null; then
+                /etc/init.d/nginx reload >/dev/null 2>&1 || true
+            else
+                _rb=1
+            fi
+        fi
+        if [ "$_rb" = 1 ]; then
+            _keep=''
+            [ -n "$_upbak" ] && _keep="$_upbak"
+            [ -n "$_ngbak" ] && _keep="${_keep:+$_keep }$_ngbak"
+            EXPOSE_ROLLBACK_BAK=$_keep
+            say "✘ 80 端口：配置未能回滚 —— 备份保留在 ${_keep:-（无备份）}"
+            return 4
+        fi
+        if ! uhttpd_restart; then
+            _keep=''
+            [ -n "$_upbak" ] && _keep="$_upbak"
+            [ -n "$_ngbak" ] && _keep="${_keep:+$_keep }$_ngbak"
+            EXPOSE_ROLLBACK_BAK=$_keep
+            say "✘ 80 端口：配置已写回，但 uhttpd 未重启成功 —— 备份保留在 ${_keep:-（无备份）}"
+            return 4
+        fi
+        rm -f "$_upbak" "$_ngbak"
+        say "✔ 80 端口：已回滚到卸载前的配置"
+        return 1
+    fi
+
+    # 成功：条目已摘、uhttpd 已重启（都在 expose_off 里做完了）
+    rm -f "$_upbak" "$_ngbak"
     rm -f "$EXPOSE_BAK" "$EXPOSE_OFF_MARK" "$EXPOSE_ADDR_CACHE" "$EXPOSE_STATE" \
           "$HAPROXY_STATE" "$HAPROXY_UHTTPD_BAK" "$HAPROXY_CFG" "$HAPROXY_PID" \
           "$HAPROXY_INIT" /etc/rc.d/S99mtun-xd-haproxy
@@ -2270,6 +2425,105 @@ ask_purge() {
     return 1
 }
 
+# 从 crontab 里删掉本套件那一条。返回值：
+#   0 = 已处理（删完还有别的行，或删完一行不剩都算）
+#   1 = 本来就没有我们的行，什么都没动
+#   2 = 读不了 / 写不进 / 换名失败 —— 原文件保持不动
+#   3 = 文件已经换好，但 cron 没重启成功 —— 改动尚未生效（重启即可，别重跑）
+# ⚠️ 两次 grep 的退出码都要分开看：
+#    · `grep -q` 找有没有我们那行：0=有 1=没有 2+=读不了（权限、IO）。
+#      早先写成 `|| return 1`，把「读不了」当成「没有」，用户的孤儿任务就静默留着。
+#    · `grep -v` 过滤：0=还有别的行 1=**过滤后一行不剩**（我们的任务是唯一那条）——
+#      这是正常结果，要写成空文件（空 crontab 合法），不能当失败；2+ 才是真出错。
+# ⚠️ 临时文件用 mktemp 落在**同目录**（只有同分区 rename 才是原子的，跨分区 mv 会退化成复制）：
+#    固定名 `$cf.mtun-new` 会被同目录的残留或并发重跑抢走。
+# ⚠️ 写回后权限必须是原文件的：mktemp 建的是 600，crontab 可能是别的。
+#    先用 `cp -p` 继承，再按原文件权限校正一次；校正不了就放弃，不留半截。
+CRON_PULL='mihomo-gen-pull'
+
+# 单独一层：重启失败要能跟「文件没换」区分开。真机上 cron 是 procd 服务，
+# restart 退出码就是它自己；测试里整个替换掉。
+cron_restart() {
+    /etc/init.d/cron restart >/dev/null 2>&1
+}
+
+strip_cron_entry() {
+    _cf=$1
+    [ -f "$_cf" ] || return 1
+
+    grep -q "$CRON_PULL" "$_cf" 2>/dev/null
+    _crc=$?
+    case "$_crc" in
+        0) ;;
+        1) return 1 ;;
+        *) return 2 ;;
+    esac
+
+    _cnew=$(mktemp "$_cf.XXXXXX" 2>/dev/null) || return 2
+    if ! cp -p "$_cf" "$_cnew" 2>/dev/null; then
+        rm -f "$_cnew" 2>/dev/null
+        return 2
+    fi
+
+    grep -v "$CRON_PULL" "$_cf" > "$_cnew" 2>/dev/null
+    _crc=$?
+    case "$_crc" in
+        0|1) ;;
+        *)
+            rm -f "$_cnew" 2>/dev/null
+            return 2
+            ;;
+    esac
+
+    # 权限：cp -p 已继承；stat 可用时再核一遍，不一致以原文件为准
+    _cm=$(stat -c %a "$_cf" 2>/dev/null)
+    _cn=$(stat -c %a "$_cnew" 2>/dev/null)
+    if [ -n "$_cm" ] && [ -n "$_cn" ] && [ "$_cm" != "$_cn" ]; then
+        if ! chmod "$_cm" "$_cnew" 2>/dev/null; then
+            rm -f "$_cnew" 2>/dev/null
+            return 2
+        fi
+    fi
+
+    if ! mv -f "$_cnew" "$_cf" 2>/dev/null; then
+        rm -f "$_cnew" 2>/dev/null
+        return 2
+    fi
+    # 文件已经换好了：这一步再失败不能报「原文件未改动」，但要如实说「没生效」
+    cron_restart || return 3
+    return 0
+}
+
+# 卸载前记下服务原样：核心是否在跑、是否开机自启，自检脚本是否开机自启。
+# 卸载在删除任何东西之前失败时，靠它把服务恢复（否则「没删掉」却把代理停了）。
+# 参数只为测试可控，真机上传空即用默认路径。
+uninstall_state_snapshot() {
+    _u_init=${1:-/etc/init.d/mihomo}
+    _u_rcd=${2:-/etc/rc.d}
+    _u_sc=${3:-/etc/init.d/mtun-xd-selfcheck}
+    _u_mh_en=0; _u_mh_run=0; _u_sc_en=0
+    if [ -x "$_u_init" ]; then
+        set -- "$_u_rcd"/S[0-9][0-9]mihomo
+        [ -e "$1" ] && _u_mh_en=1
+        core_alive && _u_mh_run=1
+    fi
+    set -- "$_u_rcd"/S[0-9][0-9]mtun-xd-selfcheck
+    [ -e "$1" ] && _u_sc_en=1
+    return 0
+}
+
+# 按快照把服务恢复成卸载前的样子。原本停着的不会因为「卸载没成」被顺手起起来。
+uninstall_state_restore() {
+    _u_init2=${1:-/etc/init.d/mihomo}
+    _u_sc2=${2:-/etc/init.d/mtun-xd-selfcheck}
+    if [ -x "$_u_init2" ]; then
+        [ "${_u_mh_en:-0}" = 1 ] && "$_u_init2" enable >/dev/null 2>&1
+        [ "${_u_mh_run:-0}" = 1 ] && "$_u_init2" start >/dev/null 2>&1
+    fi
+    [ "${_u_sc_en:-0}" = 1 ] && [ -x "$_u_sc2" ] && "$_u_sc2" enable >/dev/null 2>&1
+    return 0
+}
+
 uninstall_all() {
     # 我们自己叫的包管理器又绕回 prerm 来了（见下面）—— 运行时那会儿就清完了，不要再打一遍。
     [ "${MTUN_XD_DONE:-0}" = 1 ] && return 0
@@ -2283,11 +2537,47 @@ uninstall_all() {
 
     : > "$STEP_LOG" 2>/dev/null
     STEP_QUIET=1
+    # 先把服务原样记下来：下面任何一步在「删除」之前失败，都靠它恢复
+    # （否则会出现「卸载没成功、核心和面板都还在，代理却被停了」）。
+    uninstall_state_snapshot
     ui_step "1/4 停止服务"
     # 开机自检那个 init 脚本也别留个指向空文件的 S99 链接
     /etc/init.d/mtun-xd-selfcheck disable >/dev/null 2>&1 || true
     [ -x /etc/init.d/mihomo ] && { /etc/init.d/mihomo stop >/dev/null 2>&1; /etc/init.d/mihomo disable >/dev/null 2>&1; }
     ui_ok "服务已停止"
+
+    # ⚠️ 80 端口还原必须排在所有删除动作之前：它会去改 uhttpd / HAProxy，
+    #    是整轮卸载里唯一可能失败的步骤。放在删核心、删面板之后，一旦失败就停在
+    #    「核心没了、面板没了、包还在」的半卸载态，重试还得从头再走一遍。
+    expose_purge
+    _eprc=$?
+    case "$_eprc" in
+    0) ;;
+    5)
+        # 条目摘了、uhttpd 没重启起来：卸载继续，但必须说清楚，不能报「都好了」
+        say "⚠️ 80 端口：条目已摘除，但 uhttpd 未重启成功 —— 卸载继续，完成后执行 /etc/init.d/uhttpd restart"
+        ;;
+    *)
+        say "✘ 80 端口还原失败，已中止卸载（核心与面板都完整，什么都没删）"
+        if [ "$_eprc" = 4 ]; then
+            say "⚠️ 配置也未能自动回滚 —— 请手工恢复备份：${EXPOSE_ROLLBACK_BAK:-（无备份）}"
+        fi
+        uninstall_state_restore
+        if [ "${_u_mh_run:-0}" = 1 ]; then
+            _uw=0
+            while [ "$_uw" -lt 2 ]; do _uw=$((_uw + 1)); core_alive && break; sleep 1; done
+            if core_alive; then
+                say "→ 服务已恢复：核心运行中"
+            else
+                say "→ 已发起启动，核心尚未确认运行（随后用 mtun-xd status 看）"
+            fi
+        else
+            say "→ 服务保持停止（卸载前也是停止状态）；需要时执行 /etc/init.d/mihomo start"
+        fi
+        say "→ 先修 uhttpd / 80 端口占用，再重试卸载"
+        return 1
+        ;;
+    esac
 
     ui_step "2/4 删除核心"
     rm -f "$BIN" "$BIN.bak"
@@ -2298,7 +2588,7 @@ uninstall_all() {
     ui_step "3/4 卸载面板与配置工具"
     rm -rf "$UI" "$CGI" "$SUBCGI"
     # 订阅 CGI 的临时文件、安装/校验日志；它们不在 $UI 里，必须单独清。
-    rm -f /tmp/mihomo-sub.* /tmp/mihomo-sub-err.* \
+    rm -f /tmp/mihomo-sub.* /tmp/mihomo-sub-err.* /tmp/mtun-uhttpd.* \
           /tmp/mtun-xd.setup.log /tmp/mtun-xd.cfgtest /tmp/mtun-xd.raw \
           /tmp/mtun-xd.rc /tmp/mtun-xd.install.log /tmp/mtun-xd-install.sh \
           /tmp/mtun-xd.boot.log /tmp/mtun-xd.pm.log /tmp/mtun-xd.lock 2>/dev/null
@@ -2318,13 +2608,13 @@ uninstall_all() {
     # 生成器装的那条「取信」cron（只映射了 9090 的机器靠它落盘）和那个脚本 ——
     # 同样由本套件安装，一并移除（否则残留一条每分钟执行一次的孤儿任务）。
     rm -f /usr/bin/mihomo-gen-pull
-    # uhttpd 上挂载的入口（expose on 挂载的）—— 同样一并移除，不要残留大量指向失效端口的孤儿项
-    expose_purge || { say "✘ 80 端口还原失败，已中止卸载；先修 uhttpd 再重试"; return 1; }
-    if [ -f /etc/crontabs/root ] && grep -q 'mihomo-gen-pull' /etc/crontabs/root 2>/dev/null; then
-        grep -v 'mihomo-gen-pull' /etc/crontabs/root > /etc/crontabs/root.tmp 2>/dev/null
-        mv /etc/crontabs/root.tmp /etc/crontabs/root
-        /etc/init.d/cron restart >/dev/null 2>&1
-    fi
+    # 80 端口还原已在第 1 步之前做完（那里失败就已经中止，什么都没删）
+    strip_cron_entry /etc/crontabs/root
+    case "$?" in
+        0|1) : ;;   # 0 = 删完还有别的行；1 = 本来就没有我们的行
+        3)   say "⚠️ 定时任务已删除，但 cron 未重启成功 —— 重启后才生效（/etc/init.d/cron restart）" ;;
+        *)   say "⚠️ 定时任务未清理（读取或写入失败，原文件未改动）—— 请手工检查 /etc/crontabs/root" ;;
+    esac
     ui_ok "面板与配置工具已删除"
 
     ui_step "4/4 清理数据"

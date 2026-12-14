@@ -1,12 +1,10 @@
 /*!
  * iStoreOS-Mihomo-config 生成器 — 机场订阅一次性拉取
  *
- * 两跳编排：
- *   hop1 direct → 强制 WAN 直连，绕开 TUN / fake-ip
- *   hop2 tun    → 经本机 mihomo 的本地端口；没有端口时靠 TUN 接管
+ * 单通道：只走 direct（强制 WAN 直连，绕开 TUN / fake-ip）。
+ * 服务端按 T1 停用了旧代理通道，route 只接受 direct，其它取值一律 409，
+ * 所以前端不发第二次请求、也没有任何自动降级：拿不到就如实报错。
  *
- * 只有 hop1 无法获取内容（非 2xx / 网络失败 / 空正文）才自动走 hop2。
- * hop1 一旦 200，绝不再发第二次请求。
  * 不保存 URL、不定时刷新、不托管订阅。
  */
 (function (root) {
@@ -21,8 +19,6 @@
   var inFlight = false;
   var hintText = '';
   var noteTimer = null;
-  var lastUrl = '';
-  var retryBtn = null;
 
   function toast(msg, kind) {
     if (root.MH && root.MH.ui && root.MH.ui.toast) root.MH.ui.toast(msg, kind);
@@ -43,29 +39,6 @@
       var cur = PAGE_DOC.getElementById('sub-note');
       if (cur) cur.textContent = hintText;
     }, TEMP_NOTE_MS);
-  }
-
-  function removeRetry() {
-    if (retryBtn && retryBtn.parentNode) retryBtn.parentNode.removeChild(retryBtn);
-    retryBtn = null;
-  }
-
-  function showRetry() {
-    removeRetry();
-    var note = PAGE_DOC.getElementById('sub-note');
-    if (!note) return;
-    var btn = PAGE_DOC.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn';
-    btn.id = 'sub-retry';
-    btn.textContent = '经 mihomo 重试';
-    btn.style.marginLeft = '8px';
-    btn.addEventListener('click', function () {
-      removeRetry();
-      startFetch(true);
-    });
-    note.parentNode.insertBefore(btn, note.nextSibling);
-    retryBtn = btn;
   }
 
   function readSecret() {
@@ -104,12 +77,6 @@
     return (st && Array.isArray(st.nodes)) ? st.nodes.length : 0;
   }
 
-  function routeLabel(route) {
-    if (route === 'direct') return '直连';
-    if (route === 'tun-port') return '经 mihomo（端口）';
-    return '经 mihomo（TUN）';
-  }
-
   function reasonMessage(status, text, reason) {
     var msg = String(text || '').trim();
     if (reason === 'no-secret') return 'mihomo 配置里没有 secret，订阅接口不可用';
@@ -117,12 +84,15 @@
     if (reason === 'no-auth') return '还没从面板登录';
     if (reason === 'ssrf') return '不支持内网或本机地址';
     if (reason === 'no-space') return '路由器临时空间不足';
-    if (reason === 'direct-unavailable') return '直连不可用（DNS 解析或 WAN 接口无法获取），只能经 mihomo';
+    if (reason === 'proxy-disabled') return '服务端已停用代理通道，订阅只走直连';
+    if (reason === 'dns-fail') return '无法解析订阅域名，或解析结果不可信';
+    if (reason === 'direct-unavailable') return '直连不可用（WAN 接口缺失或无法绑定），请检查路由器默认路由';
     if (reason === 'html') return '订阅站返回网页而不是订阅内容：可能需要 IP 白名单、登录或浏览器验证，请向机场索取直连订阅地址';
     if (reason === 'forbidden') return '订阅站返回 403：CDN/WAF 拦截或 token 失效。需要浏览器验证的订阅，本工具拉不到，请向机场索取直连订阅地址';
     if (reason === 'no-curl') return '路由器没有 curl，请先安装 curl 和 ca-bundle';
     if (status === 401) return '还没从面板登录';
     if (status === 403) return msg || '订阅接口拒绝访问';
+    if (status === 409) return msg || '服务端拒绝了这次订阅拉取';
     if (status === 413) return msg || '订阅内容超过 4 MiB';
     if (status === 504) return '订阅拉取超时';
     if (status === 507) return '路由器临时空间不足';
@@ -131,10 +101,10 @@
     return msg || ('订阅拉取失败（HTTP ' + status + '）');
   }
 
-  function fetchHop(endpoint, url, route, secret) {
+  function fetchHop(endpoint, url, secret) {
     // uhttpd 不传自定义 X-Sub-Route 头，因此 route 同时放进 query。
     var sep = endpoint.indexOf('?') === -1 ? '?' : '&';
-    var hopUrl = endpoint + sep + 'route=' + encodeURIComponent(route);
+    var hopUrl = endpoint + sep + 'route=direct';
     var AC = root.AbortController;
     var ac = AC ? new AC() : null;
     var timer = ac ? root.setTimeout(function () { ac.abort(); }, HOP_TIMEOUT) : null;
@@ -145,7 +115,7 @@
       headers: {
         'Content-Type': 'text/plain;charset=utf-8',
         'Authorization': 'Bearer ' + secret,
-        'X-Sub-Route': route
+        'X-Sub-Route': 'direct'
       },
       body: url,
       signal: ac ? ac.signal : undefined
@@ -156,7 +126,6 @@
           ok: r.ok,
           status: r.status,
           text: text,
-          route: (r.headers && r.headers.get && r.headers.get('X-Sub-Route')) || (route === 'direct' ? 'direct' : 'tun-plain'),
           upstream: (r.headers && r.headers.get && r.headers.get('X-Sub-Upstream')) || '',
           reason: (r.headers && r.headers.get && r.headers.get('X-Sub-Reason')) || ''
         };
@@ -164,9 +133,9 @@
     }).catch(function (e) {
       if (timer) root.clearTimeout(timer);
       if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))) {
-        return { ok: false, status: 0, timeout: true, text: '', route: route, reason: '' };
+        return { ok: false, status: 0, timeout: true, text: '', reason: '' };
       }
-      return { ok: false, status: 0, error: String(e && e.message || e), text: '', route: route, reason: '' };
+      return { ok: false, status: 0, error: String(e && e.message || e), text: '', reason: '' };
     });
   }
 
@@ -186,33 +155,29 @@
     return '没有可导入的有效节点';
   }
 
-  function importAndNote(text, res, directStatus, input) {
+  function importAndNote(text, input) {
     var before = nodeCount();
     var ok = root.MH.ui.importText(text);
     var after = nodeCount();
-    var route = routeLabel(res.route);
-    var prefix = (directStatus != null && directStatus > 0)
-      ? '直连失败（HTTP ' + directStatus + '），经 mihomo 拉取'
-      : (res.route === 'direct' ? '直连拉取' : '经 mihomo 拉取');
 
     if (ok && after > before) {
       input.value = '';
-      showNote(prefix + '成功，已新增 ' + (after - before) + ' 个节点。');
+      showNote('直连拉取成功，已新增 ' + (after - before) + ' 个节点。');
     } else if (ok && after === before) {
-      showNote(prefix + '，没有新增节点（订阅里这些节点都已存在）。');
+      showNote('直连拉取，没有新增节点（订阅里这些节点都已存在）。');
     } else {
       var reason = parserReason(text);
-      showNote(prefix + '，但没有可导入的节点：' + reason);
-      showRetry();
+      showNote('直连拉取，但没有可导入的节点：' + reason);
+      toast(reason, 'err');
     }
   }
 
-  function startFetch(forceTun) {
+  function startFetch() {
     var input = PAGE_DOC.getElementById('sub-url');
     var btn = PAGE_DOC.getElementById('sub-fetch');
     if (!input || !btn || btn.disabled || inFlight) return;
 
-    var url = forceTun ? lastUrl : String(input.value || '').trim();
+    var url = String(input.value || '').trim();
     // 从机场面板网页复制时 & 常被转义成 &amp;，原样请求会 404
     url = url.replace(/&amp;/g, '&');
     if (!url) {
@@ -229,15 +194,11 @@
       return;
     }
 
-    removeRetry();
-    lastUrl = url;
     var label = btn.textContent;
     inFlight = true;
     btn.disabled = true;
     btn.textContent = '拉取中…';
-    showNote(forceTun ? '正在经 mihomo 拉取…' : '正在直连拉取…');
-
-    var before = nodeCount();
+    showNote('正在直连拉取…');
 
     function done() {
       inFlight = false;
@@ -247,52 +208,33 @@
 
     findCgi().then(function (endpoint) {
       if (!endpoint) throw new Error('无法连接订阅拉取接口 —— 请从 LuCI 的「配置工具」页进入，或映射路由器 80 端口');
-
-      function hop(route) {
-        return fetchHop(endpoint, url, route, secret);
+      return fetchHop(endpoint, url, secret);
+    }).then(function (res) {
+      done();
+      if (res.timeout) {
+        showNote('直连拉取超时（超过 75 秒），请确认订阅站可达');
+        toast('订阅拉取超时', 'err');
+        return;
       }
-
-      if (forceTun) {
-        return hop('tun').then(function (res) {
-          done();
-          if (!res.ok || !res.text) {
-            var msg = reasonMessage(res.status, res.text, res.reason);
-            showNote('经 mihomo 拉取失败（' + (res.timeout ? '超时' : 'HTTP ' + (res.status || 0)) + '）：' + msg);
-            toast(msg, 'err');
-            return;
-          }
-          importAndNote(res.text, res, null, input);
-        });
+      if (!res.ok) {
+        var msg = reasonMessage(res.status, res.text, res.reason);
+        showNote('直连拉取失败（HTTP ' + (res.status || 0) + '）：' + msg);
+        toast(msg, 'err');
+        return;
       }
-
-      return hop('direct').then(function (res1) {
-        // 200 但正文是网页（机场的验证页 / 登录页）：直连出口被拦，自动改走 mihomo，
-        // 不能让用户对着「返回网页」自己猜该点重试。
-        var isHtml = !!(res1.ok && res1.text && /^\s*</.test(res1.text));
-        if (res1.ok && res1.text && !isHtml) {
-          // 200 已拿到正文：绝不再发第二次请求。
-          done();
-          if (input) input.value = '';
-          importAndNote(res1.text, res1, null, input);
-          return;
-        }
-
-        var directStatus = res1.timeout ? 0 : res1.status;
-        showNote(isHtml
-          ? '直连被订阅站拦截（返回网页），改经 mihomo 拉取…'
-          : ('直连失败（HTTP ' + (directStatus || 0) + '），改经 mihomo 拉取…'));
-        return hop('tun').then(function (res2) {
-          done();
-          if (res2.ok && res2.text) {
-            if (input) input.value = '';
-            importAndNote(res2.text, res2, directStatus, input);
-            return;
-          }
-          var reason = reasonMessage(res2.status, res2.text, res2.reason);
-          showNote('直连失败（HTTP ' + (directStatus || 0) + '），经 mihomo 也失败（HTTP ' + (res2.status || 0) + '）：' + reason);
-          toast(reason, 'err');
-        });
-      });
+      // 200 但正文是网页：机场的验证页 / 登录页，不是订阅内容。
+      if (/^\s*</.test(res.text)) {
+        var html = reasonMessage(0, '', 'html');
+        showNote('直连返回网页而不是订阅内容：' + html);
+        toast(html, 'err');
+        return;
+      }
+      if (!String(res.text || '').trim()) {
+        showNote('直连返回空正文，请稍后重试');
+        toast('订阅内容为空', 'err');
+        return;
+      }
+      importAndNote(res.text, input);
     }).catch(function (e) {
       done();
       var msg = (e && e.message) ? e.message : '订阅拉取失败';
@@ -305,12 +247,12 @@
     rememberHint();
     var btn = PAGE_DOC.getElementById('sub-fetch');
     var input = PAGE_DOC.getElementById('sub-url');
-    if (btn) btn.addEventListener('click', function () { startFetch(false); });
+    if (btn) btn.addEventListener('click', function () { startFetch(); });
     if (input) {
       input.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') {
           e.preventDefault();
-          startFetch(false);
+          startFetch();
         }
       });
     }

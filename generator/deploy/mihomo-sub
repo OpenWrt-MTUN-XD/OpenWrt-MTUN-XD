@@ -425,11 +425,12 @@ pick_wan() {
 # 结构判定交给真实 JSON 解析器（jsonfilter 优先，其次 jq），不用文本匹配猜结构；
 # Answer 的真实长度也从解析器取，不靠「字段缺失」判断数组结束。
 #
-# 返回码（doh_validate / doh_query / resolve_host_all 一致）：
+# 返回码（doh_validate / doh_query / doh_trace / resolve_host_all 一致）：
 #   0  完整成功：每条记录结构合法，且至少一条与请求类型一致的地址
-#   2  CNAME 待追踪：响应里出现 CNAME，最终地址尚未取得；不换端点，不输出地址
+#   2  CNAME 待追踪：仅出现在 doh_validate / doh_query 这一层，表示本响应含 CNAME
+#      且尚未拿到最终地址；doh_trace 会在同一端点内继续追踪，resolve_host_all 不再返回 2
 #   3  解析失败：JSON 非法、结构不符、记录损坏、类型不符、非 UTF-8、超 64 KiB、
-#      Status 非 0 —— 按 v3 的 C-1 / C-4，这类失败允许换下一个端点
+#      Status 非 0、CNAME 链超 8 跳 / 成环 / 出边歧义 —— 按 v3 的 C-1 / C-4，允许换端点
 #   4  地址安全拒绝：记录格式合法但地址落在私网 / 保留段；立即结束，不得换端点规避
 #   5  合法 NODATA：Status=0、Answer 是数组且为空，表示该地址族确实没有记录
 #      （RFC 2308）。这不是失败，是这份响应的最终答案，不换端点。
@@ -714,12 +715,45 @@ doh_ep_pin() {
     return 1
 }
 
-# doh_validate <文件> <请求类型：1|28>
+# doh_chain_tail <查询名>：从 stdin 读「owner target」行，输出链尾名（小写、去结尾点）。
+# 失败返回 3：记录不成对、同一 owner 有多个不同 target、链不从查询名开始、
+# 成环、或超过 8 跳。名称比较前统一小写并去掉结尾点（DNS 名称大小写不敏感）。
+doh_chain_tail() {
+    LC_ALL=C awk -v q="$1" '
+        function norm(s) { s = tolower(s); sub(/\.$/, "", s); return s }
+        {
+            if (NF != 2) { bad = 1; next }
+            o = norm($1)
+            t = norm($2)
+            if (o in to) { if (to[o] != t) bad = 1 }
+            else to[o] = t
+        }
+        END {
+            if (bad) exit 3
+            cur = norm(q)
+            hops = 0
+            while (cur in to) {
+                cur = to[cur]
+                hops++
+                if (hops > 8) exit 3
+                if (cur in seen) exit 3
+                seen[cur] = 1
+            }
+            if (cur == norm(q)) exit 3
+            print cur
+        }'
+}
+
+# doh_validate <文件> <请求类型：1|28> [查询名]
 # 逐条校验 Answer 的全部记录；成功返回 0 并把地址逐行写 stdout。
 # Answer 缺失 / 为 null / 为空数组时返回 5（合法 NODATA），与解析失败 3 区分。
+# 给了查询名时按 C-2 处理 CNAME：能算到链尾且地址记录都属于链尾就算追踪完成（0），
+# 否则把链尾写 stdout 并返回 2，由 doh_trace 发起下一跳独立请求。
+# 没给查询名（直接调用）时保持严格语义：出现 CNAME 即返回 2，不输出任何内容。
 doh_validate() {
     _v_f=$1
     _v_want=$2
+    _v_q=${3:-}
     [ -n "$DOH_JSON" ] || return 3
 
     # 最终大小二次检查（写入上限在 doh_fetch，这里再确认一次）
@@ -756,6 +790,8 @@ doh_validate() {
     _v_i=0
     _v_cn=0
     _v_ips=''
+    _v_edges=''
+    _v_addrs=''
     while [ "$_v_i" -lt "$_v_len" ]; do
         _v_nt=$(doh_t "$_v_f" ".Answer[$_v_i].name" "@.Answer[$_v_i].name")
         _v_lt=$(doh_t "$_v_f" ".Answer[$_v_i].TTL" "@.Answer[$_v_i].TTL")
@@ -786,6 +822,9 @@ doh_validate() {
         if [ "$_v_ty" -eq 5 ]; then
             doh_name_shape "$_v_da" || return 3
             _v_cn=$((_v_cn + 1))
+            # owner 与 target 都是已校验的域名，直接按空格成对记录，供链尾计算
+            _v_edges="$_v_edges$_v_na $_v_da
+"
         elif [ "$_v_ty" -eq "$_v_want" ]; then
             if [ "$_v_want" -eq 1 ]; then
                 doh_ip4_shape "$_v_da" || return 3
@@ -794,6 +833,8 @@ doh_validate() {
             fi
             # 格式合法但落在私网 / 保留段：安全拒绝，不换端点
             ip_bad "$_v_da" && return 4
+            _v_addrs="$_v_addrs$_v_na $_v_da
+"
             _v_ips="$_v_ips$_v_da
 "
         else
@@ -801,9 +842,30 @@ doh_validate() {
         fi
         _v_i=$((_v_i + 1))
     done
-    # C-1：CNAME 未追踪完成时不得把中间记录当作最终地址。
-    # 链追踪在 P1-A 落地，本批只要出现 CNAME 就返回 2，且不输出任何地址。
-    [ "$_v_cn" -gt 0 ] && return 2
+    # C-1 / C-2：CNAME 未追踪完成时不得把中间记录当作最终地址。
+    # 给了查询名就按本次响应内的 CNAME 图算链尾：
+    #   地址记录全部属于链尾 → 追踪完成，输出地址（0）；
+    #   只有 CNAME → 输出链尾，由 doh_trace 再发一次独立请求（2）。
+    # 出边歧义、成环、超 8 跳、链不以查询名开头，一律解析失败（3）。
+    if [ "$_v_cn" -gt 0 ]; then
+        [ -n "$_v_q" ] || return 2
+        _v_tail=$(printf '%s' "$_v_edges" | doh_chain_tail "$_v_q") || return 3
+        [ -n "$_v_tail" ] || return 3
+        if [ -n "$_v_ips" ]; then
+            # 混合响应只有在「每条地址记录的 owner 都等于链尾」时才算追踪完成；
+            # 出现挂在中间节点上的地址，等同于把中间记录当最终答案，整份拒绝。
+            # 用标志位而不是 exit：awk 在规则里 exit 仍会走 END，END 里再 exit 0
+            # 会把判定结果抹掉。
+            printf '%s' "$_v_addrs" | LC_ALL=C awk -v t="$_v_tail" '
+                function norm(s) { s = tolower(s); sub(/\.$/, "", s); return s }
+                { if (NF != 2 || norm($1) != t) bad = 1 }
+                END { exit bad ? 1 : 0 }' || return 3
+            printf '%s' "$_v_ips"
+            return 0
+        fi
+        printf '%s\n' "$_v_tail"
+        return 2
+    fi
     # 有记录但没有一条属于请求的地址类型：这是类型不符，不是 NODATA。
     [ -n "$_v_ips" ] || return 3
     printf '%s' "$_v_ips"
@@ -887,13 +949,54 @@ doh_query() {
     doh_fetch "$_q_url" "$_q_to" "$_q_eh" "$_q_epn" "$_q_pin"
     _q_frc=$?
     [ "$_q_frc" -eq 0 ] || return "$_q_frc"
-    doh_validate "$DOH_TMP" "$_q_t"
+    doh_validate "$DOH_TMP" "$_q_t" "$_q_h"
     return $?
 }
 
+# doh_trace <host> <类型 1|28> <超时> <端点>：在一个端点内完成 C-2 全链追踪。
+# 0 成功（stdout 为最终地址，逐行，全部已过 ip_bad）；1 传输失败；3 解析失败；
+# 4 地址安全拒绝；5 链端合法 NODATA。
+# 整条链绑定同一端点：任一跳失败即返回该码，由调用方换端点从头重跑整条链，
+# 不在端点之间拼接记录（C-4「完整成功或完全失败」）。
+# 跳数上限 8，已访问名称去重，重复即失败（C-2 第 3、4 条）。
+doh_trace() {
+    _k_h=$1
+    _k_w=$2
+    _k_to=$3
+    _k_ep=$4
+    _k_vis=" $(printf '%s' "$_k_h" | tr 'A-Z' 'a-z' | sed 's/\.$//') "
+    _k_hop=0
+    while :; do
+        _k_out=$(doh_query "$_k_h" "$_k_w" "$_k_to" "$_k_ep")
+        _k_rc=$?
+        case "$_k_rc" in
+            # 「成功但没有地址」不是可用结果：沿用 P1-0 的语义记为端点不可用（1），
+            # 由调用方换下一个端点，与传输失败同一条处理路径。
+            0) [ -n "$_k_out" ] && { printf '%s\n' "$_k_out"; return 0; }; return 1 ;;
+            2) ;;
+            4) return 4 ;;
+            5) return 5 ;;
+            *) return "$_k_rc" ;;
+        esac
+        _k_next=$(printf '%s' "$_k_out" | sed -n '1p' | tr 'A-Z' 'a-z' | sed 's/\.$//')
+        [ -n "$_k_next" ] || return 3
+        # 链尾必须是合法主机名才允许作为下一跳的查询参数
+        doh_valid_host "$_k_next" || return 3
+        case "$_k_vis" in
+            *" $_k_next "*) return 3 ;;
+        esac
+        _k_hop=$((_k_hop + 1))
+        [ "$_k_hop" -le 8 ] || return 3
+        _k_vis="$_k_vis$_k_next "
+        _k_h=$_k_next
+    done
+}
+
 # resolve_host_all <host> [超时] [保留位] [A|AAAA]：输出该类型的全部地址（每行一个）。
+# 每个端点跑一次完整链追踪（doh_trace）：CNAME 会在同一端点内跟到最终地址，
+# 因此本函数不再返回 2；链追踪失败按 1 / 3 记为该端点失败，可换下一个端点。
 # 只有 1（传输失败）与 3（解析失败）允许换端点；
-# 2（CNAME 待追踪）与 4（地址安全拒绝）立即终止。
+# 4（地址安全拒绝）与 5（合法 NODATA）立即终止。
 resolve_host_all() {
     _h=$1
     _t=${2:-8}
@@ -912,13 +1015,14 @@ resolve_host_all() {
     for _ep in "$@"; do
         _ep=$(printf '%s' "$_ep" | tr -d ' \t\r\n')
         [ -n "$_ep" ] || continue
-        _out=$(doh_query "$_h" "$_want" "$_t" "$_ep")
+        _out=$(doh_trace "$_h" "$_want" "$_t" "$_ep")
         _rc=$?
         case "$_rc" in
             0)
                 [ -n "$_out" ] && { printf '%s\n' "$_out"; return 0; }
                 ;;
-            2) return 2 ;;
+            # 2 不会从 doh_trace 逃出来；真出现说明链尾没被追踪，按解析失败处理
+            2) _last=3 ;;
             4) return 4 ;;
             # 5 = 合法 NODATA：这份响应已经是最终答案，换端点不会有别的结果
             5) return 5 ;;
@@ -930,7 +1034,8 @@ resolve_host_all() {
 }
 
 # 直连分支只绑一个地址：取首条即可，--resolve 决定实际连接目标。
-resolve_host() {
+# 地址已在 doh_validate 内逐条过 ip_bad，这里取的必定是校验过的公网地址。
+resolve_verified() {
     _rh=$(resolve_host_all "$1" "${2:-8}" "${3:-0}")
     _rr=$?
     printf '%s\n' "$_rh" | sed -n '1p'
@@ -946,7 +1051,7 @@ dns_ip_bad() {
 # tun 分支旁路预检：DNS 由 mihomo 侧完成，CGI 看不到最终目标 IP。
 # 这里只走一次 WAN 侧 DoH——明确解析到内网才拒，解析不到不阻断。
 # TUN 旁路预检结论：0 = 已验证安全，4 = 地址安全拒绝，3 = DNS 无法验证。
-# 解析失败（1）、CNAME 待追踪（2）、结构失败（3）都不得当作「安全」。
+# 传输失败（1）、链追踪失败（3）、NODATA 在两侧都出现（3）都不得当作「安全」。
 tun_target_verdict() {
     _h=$1
     # IP 字面量不需要 DNS：IPv6 先剥方括号。
@@ -1094,21 +1199,23 @@ while :; do
             [ "$HOP_IP" = "[::1]" ] && HOP_IP=::1
             DNS_RC=0
         else
-            HOP_IP=$(resolve_host "$U_HOST")
+            HOP_IP=$(resolve_verified "$U_HOST")
             DNS_RC=$?
-            # 4 = 解析成功但地址不合格（私网 / 保留段），与「解析不到」分开判定
+            # 4 = 解析成功但地址不合格（私网 / 保留段），与「解析不到」分开判定。
+            # 空地址不参与这里的判定：解析失败已由下面的 DNS_RC 分支拦成 502，
+            # dns_ip_bad "" 恒为 1，不会把「没有地址」误判成 SSRF。
             if [ "$DNS_RC" -eq 4 ] || dns_ip_bad "$HOP_IP"; then
                 fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
             fi
+            # C-2：无法解析到最终地址一律 502 dns-fail —— 传输失败、结构损坏、
+            # CNAME 链超 8 跳 / 成环 / 出边歧义、链端 NODATA（IPv6 单栈）都算解析不到。
+            # 409 direct-unavailable 只留给「直连这条路本身不可用」：缺 WAN 或绑定失败。
+            if [ "$DNS_RC" -ne 0 ] || [ -z "$HOP_IP" ]; then
+                fail '502 Bad Gateway' 'DNS 查询失败，无法确认订阅目标' 'dns-fail'
+            fi
         fi
-        # 5 = 合法 NODATA：域名没有 IPv4 记录。C-3 未在目标 curl 实测通过前
-        # 按规格拒绝 IPv6 单栈，不猜 --resolve 写法。
-        if [ -z "$HOP_IP" ] && [ "$DNS_RC" -eq 5 ]; then
-            fail '409 Conflict' '直连不可用（域名无 IPv4 记录，IPv6 单栈）' 'direct-unavailable'
-        fi
-        # 解析不到、或没有可绑的 WAN：不猜地址，直接判直连不可用
-        if [ -z "$HOP_IP" ] || [ -z "$WAN" ]; then
-            fail '409 Conflict' '直连不可用（解析或 WAN 接口缺失）' 'direct-unavailable'
+        if [ -z "$WAN" ]; then
+            fail '409 Conflict' '直连不可用（WAN 接口缺失）' 'direct-unavailable'
         fi
     else
         # tun / tun-port / tun-plain：只做旁路预检，不改变路由方式。

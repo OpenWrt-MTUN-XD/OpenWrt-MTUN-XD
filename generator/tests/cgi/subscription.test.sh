@@ -245,10 +245,10 @@ call_cgi_query "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" tun
 assert_status '200 OK'
 [ "$(sed -n 's/^X-Sub-Route: //p' "$TMP/out" | tr -d '\r')" = 'tun-plain' ] || fail 'route should be tun-plain'
 
-# 10. direct 且解析不到 → 409 / direct-unavailable
+# 10. direct 且解析不到 → 502 / dns-fail（解析失败一律 fail-closed）
 call_cgi "$TMP/config-good" 'Bearer test-secret' 'http://no-such-host.invalid/' direct 1
-assert_status '409 Conflict'
-assert_reason 'direct-unavailable'
+assert_status '502 Bad Gateway'
+assert_reason 'dns-fail'
 
 # 11. 四段域名不得落入 ssrf
 call_cgi "$TMP/config-good" 'Bearer test-secret' 'https://sub.example.co.uk/x' direct

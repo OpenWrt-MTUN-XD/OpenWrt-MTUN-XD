@@ -93,11 +93,13 @@ extract() {
     extract doh_ip4_shape
     extract doh_ip6_shape
     extract doh_name_shape
+    extract doh_chain_tail
     extract doh_validate
+    extract doh_trace
     extract resolve_host_all
 } > "$TMP/lib.sh"
 
-for _f in ip6_bad ip_bad doh_validate doh_len resolve_host_all; do
+for _f in ip6_bad ip_bad doh_validate doh_chain_tail doh_trace doh_len resolve_host_all; do
     if ! grep -q "^$_f() {" "$TMP/lib.sh"; then
         printf 'FAIL 无法从 %s 抽取函数 %s\n' "$SRC" "$_f"
         printf '合计 PASS=0 FAIL=1 SKIP=0\n'
@@ -336,26 +338,48 @@ for _h in '' '.a.com' '-a.com' 'a b.com' 'a;b.com' 'a/b.com' 'a&b.com' 'a?b.com'
 done
 
 # ── 10. 端点切换策略 ─────────────────────────────────────────
+# 每个端点内部跑完整链追踪（doh_trace）。本节断言「什么时候换端点」以及
+# 「换端点后是否从原始主机名重新解析」——不允许把端点 A 的中间结果交给端点 B。
 CALLS="$TMP/calls"
-switch_case() {
-    _name=$1
-    _exp=$2
-    _seq=$3
-    rm -f "$CALLS"
+EPS_USED="$TMP/eps"
+HOSTS="$TMP/hosts"
+
+# stub_query <返回码序列> [端点列表]：定义 doh_query 替身。
+# 每次调用记录「端点」与「被查询主机名」，按序列返回 1/2/3/4/5/0。
+# 返回 2 时给出不同的 CNAME 目标（c<N>.test），只有显式构造循环时才重复。
+STUB_SEQ=''
+stub_query() {
+    STUB_SEQ=$1
+    _eps=${2:-https://a.test/q,https://b.test/q}
+    rm -f "$CALLS" "$EPS_USED" "$HOSTS"
+    MIHOMO_SUB_DOH=$_eps
+    export MIHOMO_SUB_DOH
     doh_query() {
         _n=$(wc -l < "$CALLS" 2>/dev/null | tr -d ' ')
         [ -n "$_n" ] || _n=0
         printf 'x\n' >> "$CALLS"
-        _r=$(printf '%s' "$_seq" | cut -d' ' -f $((_n + 1)))
+        printf '%s\n' "$4" >> "$EPS_USED"
+        printf '%s\n' "$1" >> "$HOSTS"
+        _r=$(printf '%s' "$STUB_SEQ" | cut -d' ' -f $((_n + 1)))
         [ -n "$_r" ] || _r=99
-        [ "$_r" = 0 ] && printf '1.2.3.4\n'
+        case "$_r" in
+            0) printf '1.2.3.4\n' ;;
+            2) printf 'c%s.test\n' "$_n" ;;
+        esac
         return "$_r"
     }
-    MIHOMO_SUB_DOH='https://a.test/q,https://b.test/q'
-    export MIHOMO_SUB_DOH
+}
+
+nlines() { _c=$(wc -l < "$1" 2>/dev/null | tr -d ' '); [ -n "$_c" ] || _c=0; printf '%s' "$_c"; }
+
+switch_case() {
+    _name=$1
+    _exp=$2
+    _seq=$3
+    stub_query "$_seq"
     _o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null)
     _rc=$?
-    _n=$(wc -l < "$CALLS" 2>/dev/null | tr -d ' ')
+    _n=$(nlines "$CALLS")
     if [ "$_rc" -ne "$_exp" ]; then
         say_fail "$_name（期望 rc=$_exp，实际 rc=$_rc，调用 $_n 次）"
         return 1
@@ -366,30 +390,28 @@ switch_case() {
 
 switch_case 'C46 端点1 解析失败(3) → 换端点2 成功' 0 '3 0'
 switch_case 'C47 端点1 传输失败(1) → 换端点2 成功' 0 '1 0'
-switch_case 'C48 端点1 CNAME 待追踪(2) → 立即结束，不换端点' 2 '2 0'
+switch_case 'C48 端点1 首跳 CNAME(2) → 同一端点内追踪成功，不换端点' 0 '2 0'
 switch_case 'C49 端点1 地址安全拒绝(4) → 立即结束，不换端点' 4 '4 0'
 switch_case 'C50 两个端点都传输失败 → 返回 1' 1 '1 1'
 switch_case 'C51 两端点都是解析失败(3) → 返回 3' 3 '3 3'
 
-# 调用次数校核：2 与 4 必须只调用一次端点
-for _pair in 'C48 2' 'C49 4'; do
-    set -- $_pair
-    rm -f "$CALLS"
-    _seq=$2
-    doh_query() {
-        printf 'x\n' >> "$CALLS"
-        return "$_seq"
-    }
-    MIHOMO_SUB_DOH='https://a.test/q,https://b.test/q'
-    export MIHOMO_SUB_DOH
-    resolve_host_all a.example.com 3 0 A >/dev/null 2>&1
-    _n=$(wc -l < "$CALLS" 2>/dev/null | tr -d ' ')
-    if [ "$_n" = 1 ]; then
-        say_pass "$1 端点调用次数为 1（未切到第二端点）"
-    else
-        say_fail "$1 端点调用次数为 $_n，应为 1"
-    fi
-done
+# 端点归属校核：C48 的两次调用必须都在端点 a；C49 只调用一次。
+stub_query '2 0'
+resolve_host_all a.example.com 3 0 A >/dev/null 2>&1
+_n=$(nlines "$CALLS"); _e=$(sort -u "$EPS_USED" | wc -l | tr -d ' ')
+if [ "$_n" = 2 ] && [ "$_e" = 1 ]; then
+    say_pass 'C48a CNAME 追踪的两次调用都在同一端点（未切端点拼接）'
+else
+    say_fail "C48a CNAME 追踪跨了端点（调用 $_n 次，端点 $_e 个）"
+fi
+
+stub_query '4'
+resolve_host_all a.example.com 3 0 A >/dev/null 2>&1
+if [ "$(nlines "$CALLS")" = 1 ]; then
+    say_pass 'C49a 地址安全拒绝只调用一次（未重试、未切端点）'
+else
+    say_fail "C49a 地址安全拒绝后仍调用 $(nlines "$CALLS") 次"
+fi
 
 # ── 11. 解析器计数：Answer[*] 必须覆盖空对象与后续记录 ──────
 len_case() {
@@ -1178,7 +1200,259 @@ else
     say_fail "C168 存在缩进声明或声明缺失（缩进 ${_bad} 个，行首 ${_cnt} 个）"
 fi
 
-# ── 25. 汇总 ─────────────────────────────────────────────────
+# ── 26. C-2 CNAME 全链追踪（P1-A） ──────────────────────────
+# 前面几节用替身覆盖过 doh_validate / doh_query / resolve_host_all，
+# 本节重新载入被测函数的原始实现，避免继承上一节的替身。
+. "$TMP/lib.sh"
+WANT=1
+# 两层证据：
+#   C169–C184 在 doh_validate 层验证「单份响应内的链尾计算」，
+#   C185–C196 在 resolve_host_all / doh_trace 层验证「跨响应跳数、循环、换端点不拼接」。
+# 链尾规则：从查询名沿 owner→target 走，出边必须唯一；地址记录只认挂在链尾上的；
+# 超 8 跳、成环、出边歧义、链不从查询名开始，一律 rc=3。
+
+# vq <查询名> <期望 rc> <说明> [期望输出，逗号结尾]
+vq() {
+    _vq=$1
+    _e=$2
+    _m=$3
+    _wo=$4
+    _o=$(doh_validate "$JSON" "$WANT" "$_vq" 2>/dev/null)
+    _r=$?
+    if [ "$_r" -ne "$_e" ]; then
+        say_fail "$_m（期望 rc=$_e，实际 rc=$_r，输出 [$_o]）"
+        return 1
+    fi
+    if [ -n "$_wo" ]; then
+        _g=$(printf '%s' "$_o" | tr '\n' ',')
+        if [ "$_g" != "$_wo" ]; then
+            say_fail "$_m（期望输出 $_wo，实际 $_g）"
+            return 1
+        fi
+    fi
+    say_pass "$_m"
+    return 0
+}
+
+# C169 单跳：只有 CNAME，给出链尾供下一跳使用
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"cdn.example.net."}]}'
+vq a.example.com 2 'C169 单跳 CNAME：rc=2 且输出链尾' 'cdn.example.net'
+
+# C170 同一响应内两跳 + 链端 A：链尾地址即最终答案
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"b.example.net","type":5,"TTL":60,"data":"c.example.net."},{"name":"c.example.net","type":1,"TTL":60,"data":"1.2.3.4"}]}'
+vq a.example.com 0 'C170 单响应两跳 CNAME + 链端 A：追踪完成 rc=0' '1.2.3.4'
+
+# C171 地址挂在中间节点上：等同把中间记录当最终答案，整份拒绝
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"a.example.com","type":1,"TTL":60,"data":"1.2.3.4"}]}'
+vq a.example.com 3 'C171 地址 owner 不等于链尾：rc=3，不得当作最终地址'
+
+# C172 同一 owner 两条不同 CNAME：出边歧义
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"a.example.com","type":5,"TTL":60,"data":"d.example.net."}]}'
+vq a.example.com 3 'C172 出边歧义（a 同时指向 b 和 d）：rc=3'
+
+# C173 单响应内成环
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"b.example.net","type":5,"TTL":60,"data":"a.example.com."}]}'
+vq a.example.com 3 'C173 单响应内 CNAME 成环：rc=3'
+
+# C173b 单响应内自指：走链时第二圈命中已访问集合，不依赖 8 跳上限
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"a.example.com."}]}'
+vq a.example.com 3 'C173b 单响应内自指 CNAME（a 指向 a）：rc=3'
+
+# C174 单响应内 9 跳，超过上限
+put '{"Status":0,"Answer":[{"name":"h1.test","type":5,"TTL":60,"data":"h2.test"},{"name":"h2.test","type":5,"TTL":60,"data":"h3.test"},{"name":"h3.test","type":5,"TTL":60,"data":"h4.test"},{"name":"h4.test","type":5,"TTL":60,"data":"h5.test"},{"name":"h5.test","type":5,"TTL":60,"data":"h6.test"},{"name":"h6.test","type":5,"TTL":60,"data":"h7.test"},{"name":"h7.test","type":5,"TTL":60,"data":"h8.test"},{"name":"h8.test","type":5,"TTL":60,"data":"h9.test"},{"name":"h9.test","type":5,"TTL":60,"data":"h10.test"}]}'
+vq h1.test 3 'C174 单响应内 9 跳 CNAME：rc=3（上限 8）'
+
+# C175 链不从查询名开始：响应里的 CNAME 属于别的主机
+put '{"Status":0,"Answer":[{"name":"x.example.com","type":5,"TTL":60,"data":"b.example.net."}]}'
+vq a.example.com 3 'C175 CNAME owner 与查询名不符：rc=3'
+
+# C176 大小写与结尾点归一：DNS 名称大小写不敏感
+put '{"Status":0,"Answer":[{"name":"A.Example.COM.","type":5,"TTL":60,"data":"B.Example.NET."},{"name":"b.example.net","type":1,"TTL":60,"data":"1.2.3.4"}]}'
+vq a.example.com 0 'C176 owner 大小写与结尾点归一后追踪完成' '1.2.3.4'
+
+# C177 链端地址落在私网：安全拒绝优先于「追踪完成」
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"b.example.net","type":1,"TTL":60,"data":"10.0.0.7"}]}'
+vq a.example.com 4 'C177 链端 A 为私网地址：rc=4 安全拒绝'
+
+# C178 链端两条 A，一条公网一条私网：整体拒绝
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"b.example.net","type":1,"TTL":60,"data":"1.2.3.4"},{"name":"b.example.net","type":1,"TTL":60,"data":"192.168.1.1"}]}'
+vq a.example.com 4 'C178 链端两条 A 中一条私网：rc=4（只校验一部分等同于漏检）'
+
+# C179 不给查询名时保持严格语义：出现 CNAME 即 rc=2，且不输出任何内容
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"b.example.net","type":1,"TTL":60,"data":"1.2.3.4"}]}'
+v 2 'C179 未给查询名：CNAME + 最终 A 仍为 rc=2，不输出地址'
+
+# C180 单跳 CNAME + 链端 NODATA 语义分界：只有 CNAME 时不返回 5
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."}]}'
+vq a.example.com 2 'C180 只有 CNAME 的响应不得被当成 NODATA(5)'
+
+# C181 CNAME 记录缺 owner 字段：结构失败
+put '{"Status":0,"Answer":[{"type":5,"TTL":60,"data":"b.example.net."}]}'
+vq a.example.com 3 'C181 CNAME 记录缺 name 字段：rc=3'
+
+# C182 同一 owner 两条相同 CNAME（重复记录）：不算歧义
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"b.example.net","type":1,"TTL":60,"data":"1.2.3.4"}]}'
+vq a.example.com 0 'C182 重复的同向 CNAME 不算歧义，追踪完成' '1.2.3.4'
+
+# C183 链尾只输出一次（stdout 只有链尾名，不含中间节点）
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"b.example.net."},{"name":"b.example.net","type":5,"TTL":60,"data":"c.example.net."}]}'
+_o=$(doh_validate "$JSON" 1 a.example.com 2>/dev/null)
+if [ "$_o" = 'c.example.net' ]; then
+    say_pass 'C183 两跳且无地址：只输出链尾 c.example.net'
+else
+    say_fail "C183 链尾输出不正确：[$_o]"
+fi
+
+# C184 链尾长度合法但超出标签数上限的域名已由 doh_name_shape 拦截（对照）
+put '{"Status":0,"Answer":[{"name":"a.example.com","type":5,"TTL":60,"data":"a..b"}]}'
+vq a.example.com 3 'C184 CNAME 目标含空标签：rc=3'
+
+# ── 27. doh_trace / resolve_host_all 跨响应追踪 ─────────────
+# 用替身控制「每次独立请求」的返回码，验证跳数上限、循环检测、
+# 以及链中途失败后换端点是否从头解析（C-4 禁止跨端点拼接）。
+
+# 8 跳边界：8 次 CNAME 之后成功
+_seq=$(awk 'BEGIN { for (i = 1; i <= 8; i++) printf "2 "; printf "0" }')
+stub_query "$_seq" 'https://a.test/q'
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+if [ "$_r" = 0 ] && [ "$_o" = '1.2.3.4' ] && [ "$(nlines "$CALLS")" = 9 ]; then
+    say_pass 'C185 8 跳 CNAME 后取到最终地址：rc=0，共 9 次独立请求'
+else
+    say_fail "C185 8 跳边界不正确（rc=$_r，out=[$_o]，调用 $(nlines "$CALLS") 次）"
+fi
+
+# 9 跳超限
+_seq=$(awk 'BEGIN { for (i = 1; i <= 9; i++) printf "2 "; printf "0" }')
+stub_query "$_seq" 'https://a.test/q'
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+if [ "$_r" = 3 ]; then
+    say_pass 'C186 9 跳 CNAME 超过上限：rc=3（解析失败，不是传输失败）'
+else
+    say_fail "C186 9 跳未被拒绝（rc=$_r，out=[$_o]）"
+fi
+
+# 循环：链尾回到已访问名称
+stub_query '2'
+doh_query() {
+    printf 'x\n' >> "$CALLS"
+    printf '%s\n' "$1" >> "$HOSTS"
+    case "$1" in
+        a.example.com) printf 'b.example.net\n' ;;
+        b.example.net) printf 'a.example.com\n' ;;
+        *) printf 'z.example.net\n' ;;
+    esac
+    return 2
+}
+o_res=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); r_res=$?
+if [ "$r_res" = 3 ]; then
+    say_pass 'C187 CNAME 成环（a→b→a）：rc=3，检测到循环即停'
+else
+    say_fail "C187 循环未被拒绝（rc=$r_res，out=[$o_res]）"
+fi
+
+# 链中途地址安全拒绝
+stub_query '2 4' 'https://a.test/q'
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+if [ "$_r" = 4 ] && [ "$(nlines "$CALLS")" = 2 ]; then
+    say_pass 'C188 链端返回安全拒绝(4)：rc=4，立即结束'
+else
+    say_fail "C188 链端安全拒绝未生效（rc=$_r，调用 $(nlines "$CALLS") 次）"
+fi
+
+# 链端 NODATA：最终答案，不换端点
+stub_query '2 5' 'https://a.test/q,https://b.test/q'
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+if [ "$_r" = 5 ] && [ "$(nlines "$CALLS")" = 2 ]; then
+    say_pass 'C189 链端 NODATA(5)：rc=5，不换端点'
+else
+    say_fail "C189 链端 NODATA 处理不正确（rc=$_r，调用 $(nlines "$CALLS") 次）"
+fi
+
+# 链中途传输失败 → 换端点从头解析（不拼接）：seq 2 1 0，第三跳必须是原始主机名
+stub_query '2 1 0'
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+_last_host=$(sed -n '3p' "$HOSTS" 2>/dev/null)
+_eps_count=$(sort -u "$EPS_USED" | wc -l | tr -d ' ')
+if [ "$_r" = 0 ] && [ "$_last_host" = 'a.example.com' ] && [ "$_eps_count" = 2 ]; then
+    say_pass 'C190 链中途传输失败：换端点后从原始主机名重跑整链（未拼接中间结果）'
+else
+    say_fail "C190 换端点行为不正确（rc=$_r，第三次查询 [$_last_host]，端点 $_eps_count 个）"
+fi
+
+# 链中途解析失败 → 同样换端点重跑
+stub_query '2 3 0'
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+_last_host=$(sed -n '3p' "$HOSTS" 2>/dev/null)
+if [ "$_r" = 0 ] && [ "$_last_host" = 'a.example.com' ]; then
+    say_pass 'C191 链中途解析失败：换端点从头重跑，仍返回可用地址'
+else
+    say_fail "C191 链中途解析失败的处理不正确（rc=$_r，第三次查询 [$_last_host]）"
+fi
+
+# 单跳即可：正常响应不受链逻辑影响
+stub_query '0' 'https://a.test/q'
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+if [ "$_r" = 0 ] && [ "$_o" = '1.2.3.4' ] && [ "$(nlines "$CALLS")" = 1 ]; then
+    say_pass 'C192 无 CNAME 的正常响应仍只发一次请求'
+else
+    say_fail "C192 正常响应被多余请求影响（rc=$_r，调用 $(nlines "$CALLS") 次）"
+fi
+
+# 链尾主机名非法（替身给出带空格的名称）：按解析失败处理，不再发出请求
+stub_query '2' 'https://a.test/q'
+doh_query() {
+    printf 'x\n' >> "$CALLS"
+    printf 'bad host\n'
+    return 2
+}
+_o=$(resolve_host_all a.example.com 3 0 A 2>/dev/null); _r=$?
+if [ "$_r" = 3 ] && [ "$(nlines "$CALLS")" = 1 ]; then
+    say_pass 'C193 链尾名非法（含空格）：rc=3，不再把非法名当下一跳'
+else
+    say_fail "C193 非法链尾未被拒绝（rc=$_r，调用 $(nlines "$CALLS") 次，out=[$_o]）"
+fi
+
+# AAAA 请求同样走链追踪
+stub_query '2 0' 'https://a.test/q'
+_o=$(resolve_host_all a.example.com 3 0 AAAA 2>/dev/null); _r=$?
+if [ "$_r" = 0 ] && [ "$(nlines "$CALLS")" = 2 ]; then
+    say_pass 'C194 AAAA 请求同样执行 CNAME 链追踪'
+else
+    say_fail "C194 AAAA 链追踪不正确（rc=$_r，调用 $(nlines "$CALLS") 次）"
+fi
+
+# tun 旁路预检：A 侧链追踪失败必须判「无法验证」而不是「安全」
+# A 侧链追踪返回 3，AAAA 侧 NODATA：两侧都没有可用结论 → 3
+doh_query() {
+    case "$2" in
+        28) printf ''; return 5 ;;
+        *)  return 3 ;;
+    esac
+}
+tun_target_verdict a.example.com
+_r=$?
+if [ "$_r" = 3 ]; then
+    say_pass 'C195 tun 预检：A 侧链追踪失败 + AAAA NODATA → rc=3（不得视为安全）'
+else
+    say_fail "C195 tun 预检把链追踪失败当成安全（rc=$_r）"
+fi
+
+# A 侧链端为私网 → 4
+doh_query() {
+    case "$2" in
+        28) printf ''; return 5 ;;
+        *)  return 4 ;;
+    esac
+}
+tun_target_verdict a.example.com
+_r=$?
+if [ "$_r" = 4 ]; then
+    say_pass 'C196 tun 预检：A 侧链端安全拒绝 → rc=4'
+else
+    say_fail "C196 tun 预检未传播安全拒绝（rc=$_r）"
+fi
+
+# ── 28. 汇总 ─────────────────────────────────────────────────
 printf '合计 PASS=%d FAIL=%d SKIP=%d\n' "$T_PASS" "$T_FAIL" "$T_SKIP"
 [ "$T_FAIL" -eq 0 ] || exit 1
 exit 0

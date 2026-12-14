@@ -107,6 +107,78 @@ MOUNT_TAG='mihomo-generator-button'
 # config.js 是面板官方留的「构建完还能改」的部署期配置 —— nuxt.config.ts 里它以 tagPosition 'head'
 # + defer/async 全 false 阻塞加载，而且在 globIgnores 里、不进 SW 预缓存，所以改了立刻生效。
 # 幂等：已存在则不重复添加；面板升级后 config.js 会恢复原样，重新执行本脚本即补齐。
+# 旧布局里 /etc/mihomo/config 当过生成器的家，装 / 撤时要清掉。
+# ⚠️ 但不能一刀 rm -rf：有人用 `mihomo -d /etc/mihomo/config` 跑，那目录里就是
+#    在用的 config.yaml / cache.db / GEO，删了等于抹掉用户配置。
+# ⚠️ 也不能「看到 index.html 就删」：目录里可能还有用户自己放的东西。
+#    判据是**整目录**而不是某个文件 —— 目录里每一项都必须是旧 kit 的组成部分，
+#    出现任何未知文件 / 子目录 / 符号链接就整体保留（宁可留一个目录，也不删错）：
+#      · 有用户数据迹象（配置文件 / 数据库 / GEO）→ 不动；
+#      · 目录本身是符号链接，或里面有符号链接 → 不动（可能指到用户别处的数据）；
+#      · 一个旧 kit 特征文件都没有（空目录 / 别人的目录）→ 不动；
+#      · 除下面白名单之外还有任何东西 → 不动；
+#      · 全都落在白名单里 → 认作我们的残留，删。
+#    白名单跟 dist/mihomo-deploy.tar.gz 里 config/ 一致；kit 以后加文件要同步这里，
+#    漏了只会「不删」，不会误删。
+strip_legacy_config_dir() {
+    _ld=${1:-/etc/mihomo/config}
+    _ld=${_ld%/}
+    [ -n "$_ld" ] || return 0
+    [ -d "$_ld" ] || return 0
+    [ -L "$_ld" ] && return 0
+
+    for _lm in config.yaml config.yml cache.db Country.mmdb Country.mmdb.bak geoip.db geoip.db.bak; do
+        [ -e "$_ld/$_lm" ] && return 0
+    done
+
+    _lhas=0
+    for _lm in index.html main.js mihomo-apply mihomo-sub state.js; do
+        if [ -e "$_ld/$_lm" ]; then _lhas=1; break; fi
+    done
+    [ "$_lhas" = 1 ] || return 0
+
+    # ⚠️ 清单必须**完整**：find 的退出码单独判，不能看管道末端。
+    #    `find … | head -1` 的退出状态是 head 的，find 失败也返回 0 ——
+    #    于是「一个都没列出来」被当成「没有未知条目」，整目录就被删了。
+    command -v find >/dev/null 2>&1 || return 0
+    _llist=$(mktemp 2>/dev/null) || return 0
+    if ! find "$_ld" -mindepth 1 -print > "$_llist" 2>/dev/null; then
+        rm -f "$_llist"
+        return 0
+    fi
+    if [ ! -s "$_llist" ]; then
+        rm -f "$_llist"
+        return 0
+    fi
+    _lcnt=$(wc -l < "$_llist" 2>/dev/null | tr -d ' ')
+    [ -n "$_lcnt" ] || { rm -f "$_llist"; return 0; }
+
+    # 逐项看：符号链接、不在白名单里的一律保留；清单没读全也按「有未知」处理。
+    _lseen=0
+    _lbad=0
+    while IFS= read -r _le; do
+        _lseen=$((_lseen + 1))
+        if [ -L "$_le" ]; then _lbad=1; break; fi
+        _lrel=${_le#"$_ld"/}
+        case "$_lrel" in
+            apply.js|btn.js|embed.js|favicon.png|gate.js|index.html|main.js|\
+            mihomo-apply|mihomo-sub|secret.js|state.js|style.css|\
+            subscription.js|theme-hint.js|ui.js|\
+            core|core/engines.js|core/parsers.js|core/render.js|core/util.js|\
+            core/yaml-load.js|core/yaml.js|\
+            vendor|vendor/js-yaml.min.js|vendor/sha256.js) ;;
+            *) _lbad=1; break ;;
+        esac
+    done < "$_llist"
+    rm -f "$_llist"
+
+    [ "$_lseen" = "$_lcnt" ] || return 0
+    [ "$_lbad" = 0 ] || return 0
+
+    rm -rf "$_ld"
+    return 0
+}
+
 unmount_button(){
     local js="$D/config.js"
     [ -f "$js" ] || return 0
@@ -529,7 +601,7 @@ install_gen(){
         [ -d "$old" ] && rm -rf "$old"
     done
     # ⚠️ 注意别把**真正在跑的那份配置**删了 —— /etc/mihomo/config.yaml 是个文件不是目录
-    [ -d /etc/mihomo/config ] && rm -rf /etc/mihomo/config
+    strip_legacy_config_dir
 
     # 老布局把 btn.js 单独摆在 /ui/ 根下一个（那时它不在生成器目录里）—— 清掉。
     # 现在它就在 $G 里，跟生成器一起走。
@@ -637,7 +709,7 @@ uninstall_gen(){
     for old in /etc/mihomo/ni /etc/mihomo-gen; do
         [ -d "$old" ] && rm -rf "$old"
     done
-    [ -d /etc/mihomo/config ] && rm -rf /etc/mihomo/config
+    strip_legacy_config_dir
 
     # 取信脚本 + 它那行 cron
     uninstall_pull

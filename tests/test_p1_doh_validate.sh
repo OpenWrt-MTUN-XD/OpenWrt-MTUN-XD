@@ -76,7 +76,6 @@ extract() {
     extract ip6_bad
     extract doh_labels_ok
     extract doh_fetch
-    extract tun_target_verdict
     extract ip_bad
     extract ssrf_host_bad
     extract doh_valid_host
@@ -856,42 +855,14 @@ else
 fi
 PATH=${PATH#"$TMP/bin:"}
 
-# ── 19. TUN 旁路预检 fail-closed（P1-0-5）────────────────────
-. "$TMP/lib.sh"
-tun_case() {
-    _exp=$1
-    _msg=$2
-    _a_out=$3
-    _a_rc=$4
-    _b_out=$5
-    _b_rc=$6
-    _host=${7-d.example.com}
-    resolve_host_all() {
-        case "$4" in
-            A) printf '%s\n' "$_a_out"; return "$_a_rc" ;;
-            AAAA) printf '%s\n' "$_b_out"; return "$_b_rc" ;;
-        esac
-        return 1
-    }
-    tun_target_verdict "$_host"
-    _rc=$?
-    if [ "$_rc" = "$_exp" ]; then
-        say_pass "$_msg"
-    else
-        say_fail "$_msg（期望 $_exp，实际 $_rc）"
-    fi
-}
-
-tun_case 0 'C100 A 与 AAAA 都验证通过 → 安全' '1.2.3.4' 0 '2606:4700::1111' 0
-tun_case 3 'C101 A 传输/解析失败 → DNS 失败，不放行' '' 1 '2606:4700::1111' 0
-tun_case 3 'C102 AAAA 解析失败 → DNS 失败，不放行' '1.2.3.4' 0 '' 3
-tun_case 3 'C103 CNAME 待追踪 → 不得视为已验证安全' '' 2 '2606:4700::1111' 0
-tun_case 4 'C104 A 地址安全拒绝 → ssrf' '1.2.3.4' 4 '2606:4700::1111' 0
-tun_case 4 'C105 记录里出现私网地址 → ssrf' '10.0.0.1' 0 '2606:4700::1111' 0
-tun_case 4 'C106 字面量回环地址 → ssrf' '' 0 '' 0 '127.0.0.1'
-tun_case 4 'C107 字面量 IPv6 回环（带方括号）→ ssrf' '' 0 '' 0 '[::1]'
-tun_case 0 'C108 字面量公网 IPv4 → 安全' '' 0 '' 0 '1.2.3.4'
-tun_case 3 'C109 空主机名 → DNS 失败' '' 0 '' 0 ''
+# ── 19. （已随 T1 移除）──────────────────────────────────────
+# 原 19 节是 tun 旁路预检的 10 条用例（C100–C109）。T1 停用代理通道后
+# tun_target_verdict 整函数删除，这些断言按下列归属被承接，故不再保留：
+#   地址安全拒绝（原 C104/C105）→ C177 / C178（链端私网、双记录一条私网）
+#   字面量回环（原 C106/C107）  → C142 / C143（ssrf_host_bad 对 127.0.0.1、[::1]）
+#   字面量公网（原 C108）       → C146 / C154 / C155（公网字面量不发 DoH）
+#   DNS 失败不放行（原 C101–C103）→ C188–C191（链中失败、换端点、NODATA 不换端点）
+# 空主机名（原 C109）在直连路径由 url_parse 拦成 400 ssrf，当前无独立单测，属已知缺口。
 
 # ── 20. 端点端口/主机名与名称长度边界（P1-0-6 / P1-0-7）──────
 . "$TMP/lib.sh"
@@ -1018,17 +989,23 @@ nd_case 5 'C135 端点1 解析失败、端点2 NODATA → 5' '3 5' 2
 nd_case 3 'C136 两端点都解析失败 → 3，不得变成 NODATA' '3 3' 2
 
 # ── 23. 非常规 IPv4 写法仍归 SSRF（P1-0-9）───────────────────
+# T1 之后直连成了唯一通道，字面量/非常规写法的判定由主循环里的 ssrf_host_bad 承担。
+# 这里直接对 ssrf_host_bad 断言，语义与原 tun_target_verdict 的字面量分支一致：
+# 4 = 判为内网或非常规写法，0 = 判为公网字面量，且全程不发起 DoH。
 . "$TMP/lib.sh"
 LIT="$TMP/lit"
 mkdir -p "$LIT" 2>/dev/null
+literal_verdict() {
+    ssrf_host_bad "$1" && { printf '4'; return 0; }
+    printf '0'
+}
 lit_case() {
     _exp=$1
     _msg=$2
     _host=$3
     : > "$LIT/calls"
     resolve_host_all() { printf 'x\n' >> "$LIT/calls"; printf '1.2.3.4\n'; return 0; }
-    tun_target_verdict "$_host"
-    _rc=$?
+    _rc=$(literal_verdict "$_host")
     _n=$(wc -l < "$LIT/calls" 2>/dev/null | tr -d ' ')
     [ -n "$_n" ] || _n=0
     if [ "$_rc" = "$_exp" ] && [ "$_n" -eq 0 ]; then
@@ -1057,10 +1034,12 @@ lit_case 4 'C160 非法 IPv6 2606::zzzz → 拒绝' '2606::zzzz'
 lit_case 4 'C161 裸 :: → 拒绝' '::'
 lit_case 4 'C162 组数超 8 的 IPv6 → 拒绝' '2606:4700::1111:aaaa:bbbb:cccc:dddd:eeee'
 
-if sed -n '/^tun_target_verdict() {/,/^}/p' "$SRC" | grep -q 'ssrf_host_bad'; then
-    say_pass 'C147 tun_target_verdict 保留 ssrf_host_bad 检查'
+# 非常规写法的判据必须仍在主循环里生效（原 C147 断言的是 tun_target_verdict，
+# T1 删掉该函数后，同一条安全属性由主循环的 ssrf_host_bad 承担）。
+if grep -q 'if ! doh_loopback_allowed "$U_HOST" && ssrf_host_bad "$U_HOST"; then' "$SRC"; then
+    say_pass 'C147 主循环仍用 ssrf_host_bad 拦本机 / 内网目标'
 else
-    say_fail 'C147 tun_target_verdict 未使用 ssrf_host_bad（非常规 IPv4 回归）'
+    say_fail 'C147 主循环不再调用 ssrf_host_bad（非常规 IPv4 会漏判）'
 fi
 
 # ── 24. 端点引导解析超时（P1-0-10）───────────────────────────
@@ -1188,7 +1167,7 @@ else
     say_fail "C167 中断后清理未生效（rc=$_rc 前 $_epb 后 $_epa）"
 fi
 
-# 函数声明风格不变量：全部 33 个函数都在行首声明，无缩进声明。
+# 函数声明风格不变量：全部 34 个函数都在行首声明，无缩进声明。
 _bad=$(grep -cE '^[[:space:]]+[A-Za-z_][A-Za-z0-9_]*\(\) *\{' "$SRC" 2>/dev/null || true)
 _cnt=$(grep -cE '^[A-Za-z_][A-Za-z0-9_]*\(\) *\{' "$SRC" 2>/dev/null || true)
 [ -n "$_bad" ] || _bad=0
@@ -1207,7 +1186,7 @@ fi
 WANT=1
 # 两层证据：
 #   C169–C184 在 doh_validate 层验证「单份响应内的链尾计算」，
-#   C185–C196 在 resolve_host_all / doh_trace 层验证「跨响应跳数、循环、换端点不拼接」。
+#   C185–C194 在 resolve_host_all / doh_trace 层验证「跨响应跳数、循环、换端点不拼接」。
 # 链尾规则：从查询名沿 owner→target 走，出边必须唯一；地址记录只认挂在链尾上的；
 # 超 8 跳、成环、出边歧义、链不从查询名开始，一律 rc=3。
 
@@ -1421,36 +1400,9 @@ else
     say_fail "C194 AAAA 链追踪不正确（rc=$_r，调用 $(nlines "$CALLS") 次）"
 fi
 
-# tun 旁路预检：A 侧链追踪失败必须判「无法验证」而不是「安全」
-# A 侧链追踪返回 3，AAAA 侧 NODATA：两侧都没有可用结论 → 3
-doh_query() {
-    case "$2" in
-        28) printf ''; return 5 ;;
-        *)  return 3 ;;
-    esac
-}
-tun_target_verdict a.example.com
-_r=$?
-if [ "$_r" = 3 ]; then
-    say_pass 'C195 tun 预检：A 侧链追踪失败 + AAAA NODATA → rc=3（不得视为安全）'
-else
-    say_fail "C195 tun 预检把链追踪失败当成安全（rc=$_r）"
-fi
-
-# A 侧链端为私网 → 4
-doh_query() {
-    case "$2" in
-        28) printf ''; return 5 ;;
-        *)  return 4 ;;
-    esac
-}
-tun_target_verdict a.example.com
-_r=$?
-if [ "$_r" = 4 ]; then
-    say_pass 'C196 tun 预检：A 侧链端安全拒绝 → rc=4'
-else
-    say_fail "C196 tun 预检未传播安全拒绝（rc=$_r）"
-fi
+# 原 C195 / C196 断言的是 tun 旁路预检对「链追踪失败 / 链端安全拒绝」的传播。
+# T1 删掉预检后不再有双地址族的合并结论，同一条属性由直连路径承担：
+#   C188（链端 4 立即结束）、C189（链端 5 不换端点）、C190 / C191（链中失败换端点重跑）。
 
 # ── 28. 汇总 ─────────────────────────────────────────────────
 printf '合计 PASS=%d FAIL=%d SKIP=%d\n' "$T_PASS" "$T_FAIL" "$T_SKIP"

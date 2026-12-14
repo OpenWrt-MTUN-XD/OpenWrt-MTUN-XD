@@ -1,12 +1,11 @@
 #!/bin/sh
 # 配置工具「机场订阅」的一次性拉取接口。
 #
-# 每次请求只做「一跳」：
+# 每次请求只做「一跳」，且只有直连一条通道：
 #   X-Sub-Route: direct  → 强制从 WAN 出去，绕开 TUN / fake-ip
-#   X-Sub-Route: tun     → 优先经本机 mihomo 的 mixed/socks/http 口
-#                          没有本地端口时退化为 tun-plain（靠 TUN 接管）
+#   X-Sub-Route: tun     → 按 T1 停用，鉴权通过后直接 409 proxy-disabled
 #
-# 两跳由前端编排；这个脚本绝不自己重试第二次。
+# 代理通道与两跳编排都已移除，本脚本不自己重试，也不回落到代理。
 #
 # 调用：POST /cgi-bin/mihomo-sub
 #       Authorization: Bearer <config.yaml 里的 secret>
@@ -110,7 +109,6 @@ case "$route" in
         ;;
 esac
 case "$route" in direct|tun) ;; *) route=direct ;; esac
-ROUTE="$route"
 
 want=$(api_secret)
 if [ -z "$want" ]; then
@@ -124,6 +122,13 @@ fi
 if [ "$given" != "$want" ]; then
     fail '403 Forbidden' 'bad secret' 'bad-secret'
 fi
+
+# T1：代理通道停用。显式 tun 在鉴权之后才回 409——未鉴权的请求
+# 不应该知道服务端支持哪些路由。直连是唯一通道，URL 解析之前就定死。
+case "$route" in
+    tun) fail '409 Conflict' '订阅拉取不走代理通道（T1 已停用 tun）' 'proxy-disabled' ;;
+esac
+ROUTE='direct'
 
 # ── 读取 URL ───────────────────────────────────────────────────
 len=${CONTENT_LENGTH:-}
@@ -147,8 +152,8 @@ case "$url" in
 esac
 
 # ── URL 解析与 SSRF：只允许公网主机 ──────────────────────────
-# 每一跳（含重定向）都重跑这套：url_parse → ssrf_host_bad →（直连时）解析 + 判内网。
-# 代理地址 127.0.0.1 不在这里判，判据只针对目标 URL。
+# 每一跳（含重定向）都重跑这套：url_parse → ssrf_host_bad → 解析 + 判内网。
+# 判据只针对目标 URL，不涉及任何本机代理地址。
 U_SCHEME=''
 U_HOST=''
 U_PORT=''
@@ -406,10 +411,7 @@ if [ -z "$DOH_JSON" ]; then
 fi
 
 WAN=''
-PROXY_OPT=''
-PROXY_ARG=''
 HOP_IP=''
-TUN_CHK_HOST=''
 
 pick_wan() {
     WAN=$(ip -4 route show table main 2>/dev/null | awk '$1 == "default" { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
@@ -434,7 +436,6 @@ pick_wan() {
 #   4  地址安全拒绝：记录格式合法但地址落在私网 / 保留段；立即结束，不得换端点规避
 #   5  合法 NODATA：Status=0、Answer 是数组且为空，表示该地址族确实没有记录
 #      （RFC 2308）。这不是失败，是这份响应的最终答案，不换端点。
-#      TUN 预检里 A / AAAA 允许恰好一侧 NODATA，但两侧都没有合法地址仍然 fail-closed。
 #   1  传输失败：连接 / 超时 / TLS / HTTP 非 200 —— 允许换下一个端点
 
 # DoH 查询只接受主机名形态的参数：标签级校验，不允许结尾点。
@@ -1048,56 +1049,6 @@ dns_ip_bad() {
     return $?
 }
 
-# tun 分支旁路预检：DNS 由 mihomo 侧完成，CGI 看不到最终目标 IP。
-# 这里只走一次 WAN 侧 DoH——明确解析到内网才拒，解析不到不阻断。
-# TUN 旁路预检结论：0 = 已验证安全，4 = 地址安全拒绝，3 = DNS 无法验证。
-# 传输失败（1）、链追踪失败（3）、NODATA 在两侧都出现（3）都不得当作「安全」。
-tun_target_verdict() {
-    _h=$1
-    # IP 字面量不需要 DNS：IPv6 先剥方括号。
-    case "$_h" in
-        \[*\]) _h=${_h#\[}; _h=${_h%\]} ;;
-    esac
-    case "$_h" in
-        '') return 3 ;;
-    esac
-    # 字面量与「像地址但不是标准写法」的输入统一交给 ssrf_host_bad：
-    # curl 接受 0x / 八进制 / 少段 / 整数形式的 IPv4，ip_bad 只认标准点分与整数写法，
-    # 0x 与八进制它不认，所以这里不能只用 ip_bad（A3-2 的判定不能回退）。
-    ssrf_host_bad "$_h" && return 4
-    # 含冒号的不可能是域名；能走到这里说明 ssrf_host_bad 已用 ip6_bad 判过
-    # 格式与网段（公网 2000::/3）。公网 IPv6 字面量不需要 DoH，也不能塞进
-    # doh_valid_host（那里按域名标签校验，必然失败）。
-    case "$_h" in
-        *:*) return 0 ;;
-    esac
-    # 全数字点写法到这里已经由 ssrf_host_bad 判过公网，不需要再做 DNS。
-    case "$_h" in
-        *[!0-9.]*) ;;
-        *) return 0 ;;
-    esac
-    # 域名：A 与 AAAA 各自查询、各自逐条过 ip_bad。
-    # 5 = 合法 NODATA，表示该地址族没有记录，不算失败；
-    # 但一个地址族都无法验证，或两侧都没有任何合法地址，仍然 fail-closed。
-    _tv_any=0
-    for _ty in A AAAA; do
-        _ra=$(resolve_host_all "$_h" 3 1 "$_ty")
-        case "$?" in
-            0)
-                for _a in $_ra; do
-                    ip_bad "$_a" && return 4
-                done
-                _tv_any=1
-                ;;
-            5) ;;                # 该地址族无记录，合法
-            4) return 4 ;;
-            *) return 3 ;;
-        esac
-    done
-    [ "$_tv_any" = 1 ] || return 3
-    return 0
-}
-
 # redirect_join <当前 url> <Location>：拼成绝对 URL；协议不是 http/https 返回 1。
 # 覆盖：绝对地址、协议相对（//host/path）、绝对路径（/path）、相对路径（path）。
 redirect_join() {
@@ -1154,29 +1105,17 @@ hop_fetch() {
         -D "$HD_TMP" \
         --output "$SUB_TMP" \
         --write-out '%{http_code}'
-    if [ "$ROUTE" = direct ]; then
+    # 固定连接 IP + 绑 WAN。C4 放行的字面量回环例外：
+    # 回环流量不能绑到 WAN（SO_BINDTODEVICE 到物理口连 127.0.0.1 必超时），
+    # 这条分支只在 MIHOMO_SUB_ALLOW_LOOPBACK=1 且主机名就是 127.0.0.1 / ::1 时成立。
+    if doh_loopback_allowed "$U_HOST"; then
+        set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP"
+    else
         set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" --interface "$WAN"
-    elif [ -n "$PROXY_OPT" ]; then
-        set -- "$@" "$PROXY_OPT" "$PROXY_ARG"
     fi
     set -- "$@" -- "$_url"
     curl "$@"
 }
-
-# 跳2：优先本地监听口；端口全部无效就靠 TUN 自然接管（端口不随跳变化，算一次）。
-if [ "$ROUTE" != direct ]; then
-    ROUTE='tun-plain'
-    mp=$(sed -n 's/^mixed-port:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '" ')
-    sp=$(sed -n 's/^socks-port:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '" ')
-    hp=$(sed -n 's/^port:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '" ')
-    if [ -n "$mp" ] && [ "$mp" -gt 0 ] 2>/dev/null; then
-        PROXY_OPT='--proxy'; PROXY_ARG="http://127.0.0.1:$mp"; ROUTE='tun-port'
-    elif [ -n "$sp" ] && [ "$sp" -gt 0 ] 2>/dev/null; then
-        PROXY_OPT='--socks5-hostname'; PROXY_ARG="127.0.0.1:$sp"; ROUTE='tun-port'
-    elif [ -n "$hp" ] && [ "$hp" -gt 0 ] 2>/dev/null; then
-        PROXY_OPT='--proxy'; PROXY_ARG="http://127.0.0.1:$hp"; ROUTE='tun-port'
-    fi
-fi
 
 T0=$(date +%s 2>/dev/null || echo 0)
 HOPS=0
@@ -1191,46 +1130,30 @@ while :; do
         fail '400 Bad Request' '不支持内网或本机地址' 'ssrf'
     fi
 
-    if [ "$ROUTE" = direct ]; then
-        pick_wan
-        if doh_loopback_allowed "$U_HOST"; then
-            # C4 隔离：只放开 127.0.0.1 / ::1，不做 DNS，直接用字面量固定
-            HOP_IP=$U_HOST
-            [ "$HOP_IP" = "[::1]" ] && HOP_IP=::1
-            DNS_RC=0
-        else
-            HOP_IP=$(resolve_verified "$U_HOST")
-            DNS_RC=$?
-            # 4 = 解析成功但地址不合格（私网 / 保留段），与「解析不到」分开判定。
-            # 空地址不参与这里的判定：解析失败已由下面的 DNS_RC 分支拦成 502，
-            # dns_ip_bad "" 恒为 1，不会把「没有地址」误判成 SSRF。
-            if [ "$DNS_RC" -eq 4 ] || dns_ip_bad "$HOP_IP"; then
-                fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
-            fi
-            # C-2：无法解析到最终地址一律 502 dns-fail —— 传输失败、结构损坏、
-            # CNAME 链超 8 跳 / 成环 / 出边歧义、链端 NODATA（IPv6 单栈）都算解析不到。
-            # 409 direct-unavailable 只留给「直连这条路本身不可用」：缺 WAN 或绑定失败。
-            if [ "$DNS_RC" -ne 0 ] || [ -z "$HOP_IP" ]; then
-                fail '502 Bad Gateway' 'DNS 查询失败，无法确认订阅目标' 'dns-fail'
-            fi
-        fi
-        if [ -z "$WAN" ]; then
-            fail '409 Conflict' '直连不可用（WAN 接口缺失）' 'direct-unavailable'
-        fi
+    pick_wan
+    if doh_loopback_allowed "$U_HOST"; then
+        # C4 隔离：只放开 127.0.0.1 / ::1，不做 DNS，直接用字面量固定
+        HOP_IP=$U_HOST
+        [ "$HOP_IP" = "[::1]" ] && HOP_IP=::1
+        DNS_RC=0
     else
-        # tun / tun-port / tun-plain：只做旁路预检，不改变路由方式。
-        # 真实解析在 mihomo 侧完成，此处只兜「域名直接指向内网」这一层。
-        if [ "${MIHOMO_SUB_TUN_SSRF:-1}" != 0 ] && [ "$U_HOST" != "$TUN_CHK_HOST" ] \
-            && ! doh_loopback_allowed "$U_HOST"; then
-            pick_wan
-            tun_target_verdict "$U_HOST"
-            case "$?" in
-                0) ;;
-                4) fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf' ;;
-                *) fail '502 Bad Gateway' 'DNS 查询失败，无法确认订阅目标' 'dns-fail' ;;
-            esac
-            TUN_CHK_HOST=$U_HOST
+        HOP_IP=$(resolve_verified "$U_HOST")
+        DNS_RC=$?
+        # 4 = 解析成功但地址不合格（私网 / 保留段），与「解析不到」分开判定。
+        # 空地址不参与这里的判定：解析失败已由下面的 DNS_RC 分支拦成 502，
+        # dns_ip_bad "" 恒为 1，不会把「没有地址」误判成 SSRF。
+        if [ "$DNS_RC" -eq 4 ] || dns_ip_bad "$HOP_IP"; then
+            fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
         fi
+        # C-2：无法解析到最终地址一律 502 dns-fail —— 传输失败、结构损坏、
+        # CNAME 链超 8 跳 / 成环 / 出边歧义、链端 NODATA（IPv6 单栈）都算解析不到。
+        # 409 direct-unavailable 只留给「直连这条路本身不可用」：缺 WAN 或绑定失败。
+        if [ "$DNS_RC" -ne 0 ] || [ -z "$HOP_IP" ]; then
+            fail '502 Bad Gateway' 'DNS 查询失败，无法确认订阅目标' 'dns-fail'
+        fi
+    fi
+    if [ -z "$WAN" ]; then
+        fail '409 Conflict' '直连不可用（WAN 接口缺失）' 'direct-unavailable'
     fi
 
     now=$(date +%s 2>/dev/null || echo 0)

@@ -2,11 +2,11 @@
 # mihomo-sub CGI 回归测试：直接构造 CGI 环境变量，不依赖 uhttpd。
 #
 # 覆盖：认证、secret 缺失、错误 secret、3.9/4.1 MiB、重定向到 ftp、SSRF、超时。
-# 本地 HTTP 服务通过 sub.127.0.0.1.nip.io 访问，避免测试自身命中 SSRF 黑名单。
+# 本地 HTTP 服务通过 127.0.0.1 字面量访问：T1 之后只有 direct 通道，
+# 回环目标靠 C4 开关放行，且只认 127.0.0.1 / ::1 两个字面量。
 set -u
-# 本文件用 nip.io 指向本地服务；TUN 预检默认拒绝解析到内网的域名，
-# 这里显式关闭该测试旁路，生产默认仍为 1（fail-closed）。
-export MIHOMO_SUB_TUN_SSRF=0
+# 测试专用旁路：生产默认 0，回环目标一律按内网拒绝。
+export MIHOMO_SUB_ALLOW_LOOPBACK=1
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 CGI="$ROOT/generator/deploy/mihomo-sub"
@@ -44,7 +44,7 @@ call_cgi() {
     auth=$2
     url=$3
     route=${4:-direct}
-    dns_disabled=${5:-0}
+    loopback=${5:-1}
     len=$(printf '%s' "$url" | wc -c | tr -d ' ')
     printf '%s' "$url" | env \
         REQUEST_METHOD=POST \
@@ -52,7 +52,7 @@ call_cgi() {
         HTTP_AUTHORIZATION="$auth" \
         HTTP_HOST=router.example \
         HTTP_X_SUB_ROUTE="$route" \
-        MIHOMO_SUB_DNS_DISABLED="$dns_disabled" \
+        MIHOMO_SUB_ALLOW_LOOPBACK="$loopback" \
         MIHOMO_SUB_CONFIG="$cfg" \
         sh "$CGI" > "$TMP/out"
 }
@@ -62,7 +62,7 @@ call_cgi_query() {
     cfg=$1
     auth=$2
     url=$3
-    route=${4:-tun}
+    route=${4:-direct}
     len=$(printf '%s' "$url" | wc -c | tr -d ' ')
     printf '%s' "$url" | env \
         REQUEST_METHOD=POST \
@@ -70,13 +70,14 @@ call_cgi_query() {
         HTTP_AUTHORIZATION="$auth" \
         HTTP_HOST=router.example \
         QUERY_STRING="route=$route" \
+        MIHOMO_SUB_ALLOW_LOOPBACK=1 \
         MIHOMO_SUB_CONFIG="$cfg" \
         sh "$CGI" > "$TMP/out"
 }
 
 printf 'secret: "test-secret"\n' > "$TMP/config-good"
 printf 'secret: ""\n' > "$TMP/config-empty"
-HOST='sub.127.0.0.1.nip.io'
+HOST='127.0.0.1'
 PY=${PYTHON:-python3}
 
 # 本地 HTTP 服务
@@ -140,6 +141,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith('/r-int'):
             self.send_response(302)
             self.send_header('Location', 'http://192.168.1.1/x')
+            self.end_headers()
+            return
+        if self.path.startswith('/r-userinfo-int'):
+            self.send_response(302)
+            self.send_header('Location', 'http://x@192.168.1.1/x')
             self.end_headers()
             return
         if self.path.startswith('/r-userinfo'):
@@ -212,38 +218,38 @@ call_cgi "$TMP/config-good" 'Bearer bad' "$BASE/normal" direct
 assert_status '403 Forbidden'
 assert_reason 'bad-secret'
 
-# 4. SSRF（目标 127.0.0.1）
-call_cgi "$TMP/config-good" 'Bearer test-secret' "http://127.0.0.1:$PORT/normal" direct
+# 4. SSRF（C4 关闭时，回环目标仍按内网拒绝）
+call_cgi "$TMP/config-good" 'Bearer test-secret' "http://127.0.0.1:$PORT/normal" direct 0
 assert_status '400 Bad Request'
 assert_reason 'ssrf'
 
-# 5. 3.9 MiB，经 tun（无本地端口 → tun-plain）
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" tun
+# 5. 3.9 MiB，经 direct + C4 回环夹具
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" direct
 assert_status '200 OK'
 [ "$(sed -n 's/^X-Sub-Upstream: //p' "$TMP/out" | tr -d '\r')" = '200' ] || fail 'missing upstream 200'
 
 # 6. 4.1 MiB + 临时文件清理
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/large" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/large" direct
 assert_status '413 Payload Too Large'
 if find /tmp -maxdepth 1 \( -name 'mihomo-sub.*' -o -name 'mihomo-sub-err.*' \) | grep -q .; then
     fail 'mihomo-sub temp files remain after 413'
 fi
 
 # 7. 302 到 ftp
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/redirect" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/redirect" direct
 status=$(status_of "$TMP/out")
 [ "$status" = '502 Bad Gateway' ] || [ "$status" = '400 Bad Request' ] || fail "ftp redirect status: $status"
 body_of "$TMP/out" | grep -q '只允许 http/https' || { echo "redirect_status=$(status_of "$TMP/out")" >&2; body_of "$TMP/out" | head -c 300 >&2; echo >&2; fail 'ftp redirect body lacks protocol message'; }
 
 # 8. 服务器 sleep 40s，CGI 总超时 25s
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/slow" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/slow" direct
 assert_status '504 Gateway Timeout'
 assert_reason 'timeout'
 
-# 9. route=tun 且无本地端口 → tun-plain（query 形式，模拟 uhttpd）
+# 9. route=tun 已按 T1 停用：409 proxy-disabled（query 形式，模拟 uhttpd）
 call_cgi_query "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" tun
-assert_status '200 OK'
-[ "$(sed -n 's/^X-Sub-Route: //p' "$TMP/out" | tr -d '\r')" = 'tun-plain' ] || fail 'route should be tun-plain'
+assert_status '409 Conflict'
+assert_reason 'proxy-disabled'
 
 # 10. direct 且解析不到 → 502 / dns-fail（解析失败一律 fail-closed）
 call_cgi "$TMP/config-good" 'Bearer test-secret' 'http://no-such-host.invalid/' direct 1
@@ -255,57 +261,62 @@ call_cgi "$TMP/config-good" 'Bearer test-secret' 'https://sub.example.co.uk/x' d
 [ "$(reason_of "$TMP/out")" != 'ssrf' ] || fail 'four-segment domain incorrectly marked ssrf'
 
 # 12. 上游 403 必须映射为 forbidden
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/403" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/403" direct
 assert_status '502 Bad Gateway'
 assert_reason 'forbidden'
 
 # 13. 网页内容不能当订阅
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/html" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/html" direct
 assert_status '502 Bad Gateway'
 assert_reason 'html'
 
 # 14. 相对路径 302：跟随成功
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-rel" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-rel" direct
 assert_status '200 OK'
 body_of "$TMP/out" | grep -q 'sub-content-2' || fail 'relative redirect body mismatch'
 
 # 15. 绝对地址 302：跟随成功
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-abs" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-abs" direct
 assert_status '200 OK'
 body_of "$TMP/out" | grep -q 'sub-content-2' || fail 'absolute redirect body mismatch'
 
 # 16. 协议相对（//host/path）302：跟随成功
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-proto" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-proto" direct
 assert_status '200 OK'
 body_of "$TMP/out" | grep -q 'sub-content-2' || fail 'protocol-relative redirect body mismatch'
 
 # 17. 302 跳内网地址必须被拒
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-int" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-int" direct
 assert_status '400 Bad Request'
 assert_reason 'ssrf'
 
-# 18. 302 带 userinfo 指向回环必须被拒
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-userinfo" tun
+# 18a. 302 带 userinfo：凭据段先丢弃，主机取 @ 之后那段。回环字面量在 C4 放行时正常跟随
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-userinfo" direct
+assert_status '200 OK'
+body_of "$TMP/out" | grep -q 'sub-content-2' || fail 'userinfo redirect body mismatch'
+
+# 18b. userinfo 不得成为绕过内网判定的手段
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-userinfo-int" direct
 assert_status '400 Bad Request'
 assert_reason 'ssrf'
 
 # 19. 超过 3 次跳转必须被拒
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-loop" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-loop" direct
 assert_status '502 Bad Gateway'
 assert_reason 'redir'
 
 # 20. 302 到 file:/ 必须被拒
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-file" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-file" direct
 assert_status '400 Bad Request'
 assert_reason 'redir'
 
 # 21. 302 缺 Location 必须被拒
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-noloc" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-noloc" direct
 assert_status '502 Bad Gateway'
 assert_reason 'redir'
 
 # 22. 302 到 ftp 必须被拒（逐跳判定，不靠 curl 的 --proto-redir）
-call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-ftp" tun
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-ftp" direct
 assert_status '400 Bad Request'
 assert_reason 'redir'
 

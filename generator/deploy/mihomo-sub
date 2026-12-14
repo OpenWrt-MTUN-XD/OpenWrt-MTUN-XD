@@ -31,6 +31,11 @@ ERR_TMP=''
 ROUTE='direct'
 UPSTREAM='000'
 HD_TMP=''
+DOH_TMP=''
+DOH_HDR=''
+DOH_RC=''
+DOH_JSON=''
+DOH_JSON_BIN=''
 
 # 清理上一次请求被客户端中断时留下的临时文件。UI 是单飞的，/tmp 下这些前缀
 # 只可能是本接口自己的；不清理会让 ls /tmp/mihomo-sub* 看起来永远不干净。
@@ -41,6 +46,11 @@ cleanup_sub_files() {
     [ -n "$SUB_TMP" ] && rm -f "$SUB_TMP"
     [ -n "$ERR_TMP" ] && rm -f "$ERR_TMP"
     [ -n "$HD_TMP" ] && rm -f "$HD_TMP"
+    [ -n "$DOH_TMP" ] && rm -f "$DOH_TMP"
+    [ -n "$DOH_HDR" ] && rm -f "$DOH_HDR"
+    [ -n "$DOH_RC" ] && rm -f "$DOH_RC"
+    # 端点引导解析的 mktemp 文件：解析期间发生 INT/TERM 也要清掉。
+    [ -n "$EP_TMP" ] && rm -f "$EP_TMP"
 }
 trap cleanup_sub_files EXIT
 trap 'cleanup_sub_files; exit 130' INT TERM
@@ -357,10 +367,43 @@ ERR_TMP=$(mktemp /tmp/mihomo-sub-err.XXXXXX 2>/dev/null) || \
 # 响应头跟正文同前缀（`find -name 'mihomo-sub.*'` 已覆盖，不另立清理规则）
 HD_TMP="$SUB_TMP.hd"
 : > "$HD_TMP" 2>/dev/null || fail '500 Internal Server Error' '无法创建临时文件'
+DOH_TMP="$SUB_TMP.doh"
+: > "$DOH_TMP" 2>/dev/null || fail '500 Internal Server Error' '无法创建临时文件'
+DOH_HDR="$SUB_TMP.dohh"
+: > "$DOH_HDR" 2>/dev/null || fail '500 Internal Server Error' '无法创建临时文件'
+DOH_RC="$SUB_TMP.dohrc"
 
 # 有些精简 libcurl 没编 zlib，--compressed 会直接 rc=2；有就启用，没就退回原样。
 COMPRESSED_OPT=''
 curl --compressed --version >/dev/null 2>&1 && COMPRESSED_OPT='--compressed'
+
+# 响应结构必须由真实 JSON 解析器判定，不用文本匹配猜结构。
+# OpenWrt 自带 jsonfilter（jsonpath），装了 jq 的机器用 jq；两个都没有就 fail-closed。
+for _pj in /usr/bin/jsonfilter /bin/jsonfilter /usr/local/bin/jsonfilter; do
+    if [ -z "$DOH_JSON" ] && [ -x "$_pj" ]; then
+        DOH_JSON=jsonfilter
+        DOH_JSON_BIN=$_pj
+    fi
+done
+if [ -z "$DOH_JSON" ] && command -v jsonfilter >/dev/null 2>&1; then
+    DOH_JSON=jsonfilter
+    DOH_JSON_BIN=jsonfilter
+fi
+if [ -z "$DOH_JSON" ]; then
+    for _pj in /usr/bin/jq /bin/jq /usr/local/bin/jq; do
+        if [ -z "$DOH_JSON" ] && [ -x "$_pj" ]; then
+            DOH_JSON=jq
+            DOH_JSON_BIN=$_pj
+        fi
+    done
+fi
+if [ -z "$DOH_JSON" ] && command -v jq >/dev/null 2>&1; then
+    DOH_JSON=jq
+    DOH_JSON_BIN=jq
+fi
+if [ -z "$DOH_JSON" ]; then
+    printf 'mihomo-sub: 无 jsonfilter/jq，DoH 解析通道不可用\n' >&2
+fi
 
 WAN=''
 PROXY_OPT=''
@@ -374,51 +417,524 @@ pick_wan() {
     WAN=${MIHOMO_SUB_WAN:-$WAN}
 }
 
-# resolve_host <host>：输出一个 IPv4（空 = 解析失败）。
-# 直连跳的 DNS 必须绕开 mihomo 的 fake-ip：nslookup 走 UDP/53 会被劫持，
-# 只过滤 198.18/198.19 又会被自定义 fake-ip 段绕过 ⇒ 先走 WAN 上的 DoH，
-# 获取失败时退回 nslookup（并过滤 fake-ip）。
-# $2 = 超时秒数（默认 8），$3 = 1 时禁用全部兜底（tun 分支旁路预检用）。
+# 解析通道：只允许「证书校验通过的 HTTPS DoH」。
+# P1 把最终连接目标托付给解析结果；通道可被投毒时，--resolve 固定的只是伪造结果。
+# 因此不保留 -k / --insecure、明文 HTTP 查询、UDP/53 兜底。
+# 端点由 MIHOMO_SUB_DOH 配置（逗号分隔），按顺序尝试。
+#
+# 结构判定交给真实 JSON 解析器（jsonfilter 优先，其次 jq），不用文本匹配猜结构；
+# Answer 的真实长度也从解析器取，不靠「字段缺失」判断数组结束。
+#
+# 返回码（doh_validate / doh_query / resolve_host_all 一致）：
+#   0  完整成功：每条记录结构合法，且至少一条与请求类型一致的地址
+#   2  CNAME 待追踪：响应里出现 CNAME，最终地址尚未取得；不换端点，不输出地址
+#   3  解析失败：JSON 非法、结构不符、记录损坏、类型不符、非 UTF-8、超 64 KiB、
+#      Status 非 0 —— 按 v3 的 C-1 / C-4，这类失败允许换下一个端点
+#   4  地址安全拒绝：记录格式合法但地址落在私网 / 保留段；立即结束，不得换端点规避
+#   5  合法 NODATA：Status=0、Answer 是数组且为空，表示该地址族确实没有记录
+#      （RFC 2308）。这不是失败，是这份响应的最终答案，不换端点。
+#      TUN 预检里 A / AAAA 允许恰好一侧 NODATA，但两侧都没有合法地址仍然 fail-closed。
+#   1  传输失败：连接 / 超时 / TLS / HTTP 非 200 —— 允许换下一个端点
+
+# DoH 查询只接受主机名形态的参数：标签级校验，不允许结尾点。
+doh_valid_host() { doh_labels_ok "$1" 0; }
+
+# 取字段类型，归一成 jq 的措辞（number/string/array/object/boolean/null）。
+# 字段不存在时统一输出 null。
+doh_t() {
+    case "$DOH_JSON" in
+        jsonfilter)
+            if _dt_v=$("$DOH_JSON_BIN" -q -i "$1" -t "$3" 2>/dev/null); then
+                case "$_dt_v" in
+                    int|double) printf 'number\n' ;;
+                    '')         printf 'null\n' ;;
+                    *)          printf '%s\n' "$_dt_v" ;;
+                esac
+            else
+                printf 'null\n'
+            fi
+            ;;
+        jq)
+            _dt_v=$("$DOH_JSON_BIN" -r "$2 | type" "$1" 2>/dev/null) || _dt_v=null
+            printf '%s\n' "$_dt_v"
+            ;;
+        *) printf 'null\n' ;;
+    esac
+}
+
+# 取字段值：字符串原样，数字按解析器文本。
+doh_v() {
+    case "$DOH_JSON" in
+        jsonfilter) "$DOH_JSON_BIN" -q -i "$1" -e "$3" 2>/dev/null ;;
+        jq)         "$DOH_JSON_BIN" -r "$2 // empty" "$1" 2>/dev/null ;;
+    esac
+}
+
+# Answer 的真实长度。jsonfilter 没有 length()，用 @.Answer[*] 逐元素输出后计数；
+# 空对象元素同样会被输出，因此不会把空对象当成数组结束。
+doh_len() {
+    case "$DOH_JSON" in
+        jsonfilter) "$DOH_JSON_BIN" -q -i "$1" -e '@.Answer[*]' 2>/dev/null | wc -l | tr -d ' ' ;;
+        jq)         "$DOH_JSON_BIN" -r '.Answer | length' "$1" 2>/dev/null ;;
+        *)          printf '' ;;
+    esac
+}
+
+# 整份响应必须是合法 UTF-8。纯 awk 实现：目标 OpenWrt 的 busybox 没有 od。
+# 强制 LC_ALL=C，让 awk 按字节处理，再把字节映射回数值。
+doh_utf8_ok() {
+    LC_ALL=C awk '
+        { s = s $0 }
+        END {
+            for (i = 1; i < 256; i++) map = map sprintf("%c", i)
+            n = length(s)
+            i = 1
+            while (i <= n) {
+                v = index(map, substr(s, i, 1))
+                if (v == 0) exit 1
+                if (v < 128) { i++; continue }
+                if (v < 194) exit 1
+                lo = 128; hi = 191
+                if (v < 224) k = 1
+                else if (v < 240) { k = 2; if (v == 224) lo = 160; if (v == 237) hi = 159 }
+                else if (v < 245) { k = 3; if (v == 240) lo = 144; if (v == 244) hi = 143 }
+                else exit 1
+                for (j = 1; j <= k; j++) {
+                    if (i + j > n) exit 1
+                    w = index(map, substr(s, i + j, 1))
+                    if (w == 0) exit 1
+                    l = (j == 1) ? lo : 128
+                    h = (j == 1) ? hi : 191
+                    if (w < l || w > h) exit 1
+                }
+                i += k + 1
+            }
+            exit 0
+        }' "$1"
+}
+
+# 原始字节层面的完整性：整份响应必须恰好是一个 JSON 对象。
+# 解析器不保证这点（jsonfilter 会忽略尾部多余内容），因此独立做一次结构扫描：
+#   根对象之前只允许 JSON 空白，根对象必须是第一个非空白字符；
+#   只能有一个完整根对象，其后只允许 JSON 空白；括号按类型配对。
+doh_json_shape_ok() {
+    LC_ALL=C awk '
+        {
+            if (bad) next
+            for (i = 1; i <= length($0); i++) {
+                c = substr($0, i, 1)
+                if (ino) {
+                    if (esc) esc = 0
+                    else if (c == "\\") esc = 1
+                    else if (c == "\"") ino = 0
+                    continue
+                }
+                if (c == " " || c == "\t" || c == "\r") continue
+                if (c == "\"") {
+                    if (!seen || closed) { bad = 1; break }
+                    ino = 1
+                    continue
+                }
+                if (c == "{" || c == "[") {
+                    if (!seen) { if (c != "{") { bad = 1; break } seen = 1 }
+                    else if (closed) { bad = 1; break }
+                    d++
+                    st[d] = c
+                    continue
+                }
+                if (c == "}" || c == "]") {
+                    if (d == 0) { bad = 1; break }
+                    if ((c == "}") != (st[d] == "{")) { bad = 1; break }
+                    d--
+                    if (d == 0) closed = 1
+                    continue
+                }
+                # 其余字符只允许出现在根对象内部
+                if (!seen || closed) { bad = 1; break }
+            }
+        }
+        END { if (bad || ino || esc || d != 0 || !seen || !closed) exit 1; exit 0 }' "$1"
+}
+
+# A 记录：点分四段十进制，每段 0-255，不允许前导零。
+doh_ip4_shape() {
+    awk -v s="$1" 'BEGIN {
+        if (s !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) exit 1
+        if (split(s, o, ".") != 4) exit 1
+        for (i = 1; i <= 4; i++) {
+            if (length(o[i]) > 3 || o[i] + 0 > 255) exit 1
+            if (length(o[i]) > 1 && substr(o[i], 1, 1) == "0") exit 1
+        }
+        exit 0
+    }'
+}
+
+# AAAA 记录：允许 :: 压缩与尾部 IPv4，组数必须严格合法。
+# 已在 busybox awk 1.35 上逐条验证（含 {1,4} 区间表达式）。
+doh_ip6_shape() {
+    awk -v s="$1" 'BEGIN {
+        if (s !~ /^[0-9a-fA-F:.]+$/) exit 1
+        if (s ~ /\./) {
+            if (s !~ /^[0-9a-fA-F:]*:[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) exit 1
+            v4 = s
+            sub(/^.*:/, "", v4)
+            if (split(v4, o, ".") != 4) exit 1
+            for (i = 1; i <= 4; i++) {
+                if (length(o[i]) > 3 || o[i] + 0 > 255) exit 1
+                if (length(o[i]) > 1 && substr(o[i], 1, 1) == "0") exit 1
+            }
+            cut = 0
+            for (i = length(s); i > 0; i--) if (substr(s, i, 1) == ":") { cut = i; break }
+            if (!cut) exit 1
+            s = substr(s, 1, cut) "0:0"
+        }
+        if (s ~ /:::/) exit 1
+        p = index(s, "::")
+        if (p) {
+            l = substr(s, 1, p - 1)
+            r = substr(s, p + 2)
+            if (index(r, "::")) exit 1
+            ln = (l == "") ? 0 : split(l, gl, ":")
+            rn = (r == "") ? 0 : split(r, gr, ":")
+            for (i = 1; i <= ln; i++) if (gl[i] !~ /^[0-9a-fA-F]{1,4}$/) exit 1
+            for (i = 1; i <= rn; i++) if (gr[i] !~ /^[0-9a-fA-F]{1,4}$/) exit 1
+            if (ln + rn >= 8) exit 1
+            exit 0
+        }
+        if (s ~ /^:/ || s ~ /:$/) exit 1
+        if (split(s, gp, ":") != 8) exit 1
+        for (i = 1; i <= 8; i++) if (gp[i] !~ /^[0-9a-fA-F]{1,4}$/) exit 1
+        exit 0
+    }'
+}
+
+# 域名标签级校验：标签 1–63 字符、首尾不得是连字符或下划线、
+# 允许结尾点（去掉后总长不超过 253）。第二个参数 0 表示不允许结尾点（主机名）。
+doh_labels_ok() {
+    awk -v s="$1" -v dot="${2:-0}" 'BEGIN {
+        if (s == "") exit 1
+        if (dot == 1 && substr(s, length(s), 1) == ".") s = substr(s, 1, length(s) - 1)
+        if (s == "" || length(s) > 253) exit 1
+        if (s ~ /\.\./ || substr(s, 1, 1) == "." || substr(s, length(s), 1) == ".") exit 1
+        if (s !~ /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/) exit 1
+        n = split(s, lb, ".")
+        for (i = 1; i <= n; i++) {
+            if (length(lb[i]) > 63) exit 1
+            if (lb[i] ~ /^[-_]/ || lb[i] ~ /[-_]$/) exit 1
+        }
+        exit 0
+    }'
+}
+
+# CNAME / 记录 owner 名称：允许结尾点。
+doh_name_shape() { doh_labels_ok "$1" 1; }
+
+# C4 协议隔离开关：只用于测试指向本机的订阅服务，且只认这两个字面量。
+# 生产默认关闭；127.0.0.2、::2、0.0.0.0 等一律不受影响，仍按内网地址拒绝。
+doh_loopback_allowed() {
+    [ "${MIHOMO_SUB_ALLOW_LOOPBACK:-0}" = 1 ] || return 1
+    case "$1" in
+        127.0.0.1|::1|\[::1\]) return 0 ;;
+    esac
+    return 1
+}
+
+# 带超时执行：优先用系统 timeout，没有就自己起一个 killer 子进程。
+# 端点引导解析必须有独立预算，否则 nslookup 卡住会让整个请求在进入 curl 之前挂死。
+# 注：fallback 分支（目标 rootfs 无 timeout applet 时走这里）的 killer 子进程在
+# 外层收到 TERM 时可能残留一个 sleep，由系统在其到期后回收；正常路径会显式 kill。
+doh_timeout() {
+    _to=$1
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$_to" "$@"
+        return $?
+    fi
+    "$@" &
+    _tp=$!
+    ( sleep "$_to"; kill -9 "$_tp" 2>/dev/null ) >/dev/null 2>&1 &
+    _tk=$!
+    wait "$_tp" 2>/dev/null
+    _tr=$?
+    kill "$_tk" 2>/dev/null
+    wait "$_tk" 2>/dev/null
+    return "$_tr"
+}
+
+# 系统解析器只用来给 DoH 端点取一个可连接的 IPv4 引导地址。
+# 它本身不可信：结果必须逐条过格式与 ip_bad，不合格的候选直接丢弃。
+# 3 秒独立超时：超时即视为无法固定该端点，由 resolve_host_all 换下一个端点。
+# 结果先落文件再解析，不走管道：被 kill 的解析器如果留下子进程，子进程仍握着
+# 管道写端，读端会一直等到它自己退出，超时形同虚设。
+doh_ep_resolve4() {
+    _r_h=$1
+    # 不用「固定名 + $$」：共享 /tmp 上该名字可预测，: 重定向还会跟随已存在的
+    # 符号链接，CGI 以 root 运行时可能被本地低权限用户借它改写别的文件。
+    # 改用 mktemp：随机名、0600 创建；任何返回路径都会删除，异常残留由既有的
+    # `find -name 'mihomo-sub.*'` 清理规则覆盖。
+    _r_f=$(mktemp /tmp/mihomo-sub.ep.XXXXXX 2>/dev/null) || return 1
+    # 登记到统一清理：解析期间收到 INT/TERM 时由 cleanup_sub_files 删除。
+    EP_TMP=$_r_f
+    if command -v nslookup >/dev/null 2>&1; then
+        doh_timeout 3 nslookup "$_r_h" > "$_r_f" 2>/dev/null
+        # busybox nslookup 首行会回显解析器 "Address:\t<ip>:53"，带冒号一律丢弃；
+        # 只保留纯 IPv4 候选，IPv6 候选由 --resolve 的 C-3 限制另行拒绝。
+        awk '/^[Aa]ddress[*: ]/{ a = $NF; if (a !~ /:/) print a }' "$_r_f"
+    elif command -v getent >/dev/null 2>&1; then
+        doh_timeout 3 getent ahostsv4 "$_r_h" > "$_r_f" 2>/dev/null
+        awk '{ print $1 }' "$_r_f"
+    fi
+    rm -f "$_r_f" 2>/dev/null
+    EP_TMP=''
+}
+
+# 端点连接固定：输出可直接用于 --resolve 的 IPv4。
+# 端点字面量为 IPv6 时不启用 —— C-3 要求 IPv6 --resolve 在目标 curl 上实测通过，
+# 未通过前按规格拒绝，不猜写法。
+doh_ep_pin() {
+    _p_h=$1
+    case "$_p_h" in
+        \[*\]) _p_h=${_p_h#\[}; _p_h=${_p_h%\]} ;;
+    esac
+    if doh_ip4_shape "$_p_h"; then
+        ip_bad "$_p_h" && return 1
+        printf '%s' "$_p_h"
+        return 0
+    fi
+    case "$_p_h" in
+        *:*) return 1 ;;
+    esac
+    doh_valid_host "$_p_h" || return 1
+    for _p_ip in $(doh_ep_resolve4 "$_p_h"); do
+        doh_ip4_shape "$_p_ip" || continue
+        ip_bad "$_p_ip" && continue
+        printf '%s' "$_p_ip"
+        return 0
+    done
+    return 1
+}
+
+# doh_validate <文件> <请求类型：1|28>
+# 逐条校验 Answer 的全部记录；成功返回 0 并把地址逐行写 stdout。
+# Answer 缺失 / 为 null / 为空数组时返回 5（合法 NODATA），与解析失败 3 区分。
+doh_validate() {
+    _v_f=$1
+    _v_want=$2
+    [ -n "$DOH_JSON" ] || return 3
+
+    # 最终大小二次检查（写入上限在 doh_fetch，这里再确认一次）
+    _v_sz=$(wc -c < "$_v_f" 2>/dev/null | tr -d ' ')
+    case "$_v_sz" in ''|*[!0-9]*) return 3 ;; esac
+    [ "$_v_sz" -gt 0 ] || return 3
+    [ "$_v_sz" -le 65536 ] || return 3
+    doh_utf8_ok "$_v_f" || return 3
+    doh_json_shape_ok "$_v_f" || return 3
+
+    [ "$(doh_t "$_v_f" '.Status' '@.Status')" = number ] || return 3
+    _v_st=$(doh_v "$_v_f" '.Status' '@.Status')
+    case "$_v_st" in
+        0) ;;
+        *)
+            _v_ok=$(awk -v v="$_v_st" 'BEGIN { print (v ~ /^[0-9]+\.[0-9]+$/ && v + 0 == 0) ? "0" : "x" }')
+            [ "$_v_ok" = 0 ] || return 3
+            ;;
+    esac
+    # Answer：Status=0 时缺失、为 null、或为空数组，都表示该地址族没有记录。
+    # 真实 NODATA 响应（dns.alidns.com / doh.pub 实测）连 Answer 字段都不给，
+    # 只带 Authority/SOA，因此不能把「缺 Answer」当成结构损坏。
+    _v_at=$(doh_t "$_v_f" '.Answer' '@.Answer')
+    case "$_v_at" in
+        null) return 5 ;;
+        array) ;;
+        *) return 3 ;;
+    esac
+
+    _v_len=$(doh_len "$_v_f")
+    case "$_v_len" in ''|*[!0-9]*) return 3 ;; esac
+    [ "$_v_len" -gt 0 ] || return 5
+
+    _v_i=0
+    _v_cn=0
+    _v_ips=''
+    while [ "$_v_i" -lt "$_v_len" ]; do
+        _v_nt=$(doh_t "$_v_f" ".Answer[$_v_i].name" "@.Answer[$_v_i].name")
+        _v_lt=$(doh_t "$_v_f" ".Answer[$_v_i].TTL" "@.Answer[$_v_i].TTL")
+        _v_tt=$(doh_t "$_v_f" ".Answer[$_v_i].type" "@.Answer[$_v_i].type")
+        _v_dt=$(doh_t "$_v_f" ".Answer[$_v_i].data" "@.Answer[$_v_i].data")
+        # 长度由解析器给出，缺字段就是坏记录：不跳过，也不提前结束
+        [ "$_v_nt" = string ] || return 3
+        [ "$_v_lt" = number ] || return 3
+        [ "$_v_tt" = number ] || return 3
+        [ "$_v_dt" = string ] || return 3
+        _v_na=$(doh_v "$_v_f" ".Answer[$_v_i].name" "@.Answer[$_v_i].name")
+        _v_ttl=$(doh_v "$_v_f" ".Answer[$_v_i].TTL" "@.Answer[$_v_i].TTL")
+        _v_ty=$(doh_v "$_v_f" ".Answer[$_v_i].type" "@.Answer[$_v_i].type")
+        _v_da=$(doh_v "$_v_f" ".Answer[$_v_i].data" "@.Answer[$_v_i].data")
+        # owner 名称必须是合法域名（允许结尾点）
+        doh_name_shape "$_v_na" || return 3
+        # TTL 必须是 0–2147483647 的十进制整数
+        case "$_v_ttl" in
+            ''|*[!0-9]*) return 3 ;;
+        esac
+        [ "${#_v_ttl}" -le 10 ] || return 3
+        [ "$_v_ttl" -le 2147483647 ] || return 3
+        case "$_v_ty" in
+            ''|*[!0-9]*) return 3 ;;
+        esac
+        [ "${#_v_ty}" -le 5 ] || return 3
+        [ "$_v_ty" -ge 1 ] && [ "$_v_ty" -le 65535 ] || return 3
+        if [ "$_v_ty" -eq 5 ]; then
+            doh_name_shape "$_v_da" || return 3
+            _v_cn=$((_v_cn + 1))
+        elif [ "$_v_ty" -eq "$_v_want" ]; then
+            if [ "$_v_want" -eq 1 ]; then
+                doh_ip4_shape "$_v_da" || return 3
+            else
+                doh_ip6_shape "$_v_da" || return 3
+            fi
+            # 格式合法但落在私网 / 保留段：安全拒绝，不换端点
+            ip_bad "$_v_da" && return 4
+            _v_ips="$_v_ips$_v_da
+"
+        else
+            return 3
+        fi
+        _v_i=$((_v_i + 1))
+    done
+    # C-1：CNAME 未追踪完成时不得把中间记录当作最终地址。
+    # 链追踪在 P1-A 落地，本批只要出现 CNAME 就返回 2，且不输出任何地址。
+    [ "$_v_cn" -gt 0 ] && return 2
+    # 有记录但没有一条属于请求的地址类型：这是类型不符，不是 NODATA。
+    [ -n "$_v_ips" ] || return 3
+    printf '%s' "$_v_ips"
+    return 0
+}
+
+# 单端点传输。
+# 写入上限不依赖 curl：正文经 head -c 硬截断到 65537 字节再落盘，
+# 无论 Content-Length 未知、分块传输还是无限流，磁盘写入都不会超过这个值。
+# 直连保证：代理变量（含大小写）全部清空，再加 --noproxy；连接目标由 --resolve
+# 固定到已校验 IP，URL 仍是原域名，Host 与 SNI 不变。
+# curl 退出码由子 shell 单独记录；-q 关闭配置文件；CA 环境变量在本进程内清空。
+doh_fetch() {
+    [ -n "$WAN" ] || return 1
+    [ -n "$3" ] && [ -n "$4" ] && [ -n "$5" ] || return 1
+    : > "$DOH_TMP" 2>/dev/null || return 1
+    : > "$DOH_HDR" 2>/dev/null || return 1
+    rm -f "$DOH_RC" 2>/dev/null
+    (
+        unset CURL_CA_BUNDLE CURL_HOME SSL_CERT_FILE SSL_CERT_DIR
+        unset http_proxy https_proxy all_proxy ftp_proxy no_proxy
+        unset HTTP_PROXY HTTPS_PROXY ALL_PROXY FTP_PROXY NO_PROXY
+        curl -q -sS -m "$2" --interface "$WAN" \
+            --noproxy '*' \
+            --resolve "$3:$4:$5" \
+            --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            -H 'Accept: application/dns-json' \
+            --max-filesize 65536 \
+            -D "$DOH_HDR" -o - "$1" 2>/dev/null
+        printf '%s' "$?" > "$DOH_RC"
+    ) | head -c 65537 > "$DOH_TMP"
+    [ -r "$DOH_RC" ] || return 1
+    _f_rc=$(cat "$DOH_RC" 2>/dev/null)
+    case "$_f_rc" in
+        ''|*[!0-9]*) return 1 ;;
+        # 0 正常；23 管道被 head 关闭，正文超限，由下面的字节数判定
+        0|23) ;;
+        # 63 命中 --max-filesize，正文根本没读到，按超限处理
+        63) return 3 ;;
+        *) return 1 ;;
+    esac
+    # 状态行可能没有 reason phrase，此时 $2 会带 CR，先剥掉再比较
+    _f_code=$(awk '/^[Hh][Tt][Tt][Pp]\//{ c = $2; gsub(/\r/, "", c) } END { print c }' "$DOH_HDR" 2>/dev/null)
+    [ "$_f_code" = 200 ] || return 1
+    _f_sz=$(wc -c < "$DOH_TMP" 2>/dev/null | tr -d ' ')
+    case "$_f_sz" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_f_sz" -le 65536 ] || return 3
+    return 0
+}
+
+# doh_query <主机> <类型 1|28> <超时> <端点>
+doh_query() {
+    _q_h=$1
+    _q_t=$2
+    _q_to=$3
+    _q_ep=$4
+    case "$_q_ep" in
+        https://*) ;;
+        *) return 1 ;;
+    esac
+    doh_valid_host "$_q_h" || return 3
+    # 端点自身也要固定：先取可用 IPv4，再让 --resolve 绑定，URL 保留原域名。
+    _q_rest=${_q_ep#https://}
+    _q_hp=${_q_rest%%/*}
+    case "$_q_hp" in
+        *:*) _q_eh=${_q_hp%:*}; _q_epn=${_q_hp##*:} ;;
+        *)   _q_eh=$_q_hp; _q_epn=443 ;;
+    esac
+    case "$_q_eh" in ''|*/*) return 1 ;; esac
+    doh_valid_host "$_q_eh" || return 1
+    case "$_q_epn" in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#_q_epn}" -le 5 ] || return 1
+    [ "$_q_epn" -ge 1 ] && [ "$_q_epn" -le 65535 ] || return 1
+    _q_pin=$(doh_ep_pin "$_q_eh")
+    [ -n "$_q_pin" ] || return 1
+    case "$_q_ep" in
+        *\?*) _q_url="$_q_ep&name=$_q_h&type=$_q_t" ;;
+        *)    _q_url="$_q_ep?name=$_q_h&type=$_q_t" ;;
+    esac
+    # 保留 doh_fetch 的原始返回码：1 传输失败、3 超限，交给 resolve_host_all 分类
+    doh_fetch "$_q_url" "$_q_to" "$_q_eh" "$_q_epn" "$_q_pin"
+    _q_frc=$?
+    [ "$_q_frc" -eq 0 ] || return "$_q_frc"
+    doh_validate "$DOH_TMP" "$_q_t"
+    return $?
+}
+
+# resolve_host_all <host> [超时] [保留位] [A|AAAA]：输出该类型的全部地址（每行一个）。
+# 只有 1（传输失败）与 3（解析失败）允许换端点；
+# 2（CNAME 待追踪）与 4（地址安全拒绝）立即终止。
 resolve_host_all() {
     _h=$1
     _t=${2:-8}
-    _nb=${3:-0}
     _qt=${4:-A}
-    _ip=''
-    _off=0
-    [ "${MIHOMO_SUB_DNS_DISABLED:-0}" = 1 ] && _off=1
-    if [ "$_off" = 0 ] && [ -n "$WAN" ]; then
-        _doh=$(curl -4 -sS -m "$_t" --interface "$WAN" -k \
-            "${MIHOMO_SUB_DOH:-https://223.5.5.5/resolve}?name=$_h&type=$_qt" 2>/dev/null)
-        # 逐条答案对象切开后提取；A 取 type 1，AAAA 取 type 28，全部记录都保留
-        case "$_qt" in
-            AAAA) _pt='s/.*"type":28[^}]*"data":"\([0-9a-fA-F:.]*\)".*/\1/p' ;;
-            *)    _pt='s/.*"type":1[^}]*"data":"\([0-9][0-9.]*\)".*/\1/p' ;;
+    [ -n "$WAN" ] || return 1
+    case "$_qt" in
+        AAAA) _want=28 ;;
+        *)    _want=1 ;;
+    esac
+    _eps=${MIHOMO_SUB_DOH:-https://dns.alidns.com/resolve,https://doh.pub/dns-query}
+    _ifs=$IFS
+    IFS=','
+    set -- $_eps
+    IFS=$_ifs
+    _last=1
+    for _ep in "$@"; do
+        _ep=$(printf '%s' "$_ep" | tr -d ' \t\r\n')
+        [ -n "$_ep" ] || continue
+        _out=$(doh_query "$_h" "$_want" "$_t" "$_ep")
+        _rc=$?
+        case "$_rc" in
+            0)
+                [ -n "$_out" ] && { printf '%s\n' "$_out"; return 0; }
+                ;;
+            2) return 2 ;;
+            4) return 4 ;;
+            # 5 = 合法 NODATA：这份响应已经是最终答案，换端点不会有别的结果
+            5) return 5 ;;
+            1|3) _last=$_rc ;;
         esac
-        _ip=$(printf '%s' "$_doh" | tr '}' '\n' | sed -n "$_pt")
-        if [ -z "$_ip" ] && [ "$_nb" = 0 ] && [ "$_qt" = A ]; then
-            _ip=$(curl -4 -sS -m "$_t" --interface "$WAN" \
-                "http://119.29.29.29/d?dn=$_h&type=a" 2>/dev/null | sed 's/;.*//;s/[^0-9.].*$//')
-            case "$_ip" in ''|*[!0-9.]*) _ip='' ;; esac
-        fi
-    fi
-    if [ "$_off" = 0 ] && [ -z "$_ip" ] && [ "$_nb" = 0 ] && [ "$_qt" = A ]; then
-        for _dns in 223.5.5.5 119.29.29.29; do
-            _ip=$(nslookup "$_h" "$_dns" 2>/dev/null | awk '
-                /^Name:/ { found=1; next }
-                found && /^Address: / { print $2; exit }
-            ')
-            [ -n "$_ip" ] && break
-        done
-        case "$_ip" in *:*) _ip='' ;; esac
-        case "$_ip" in 198.18.*|198.19.*|0.0.0.0) _ip='' ;; esac
-    fi
-    printf '%s\n' "$_ip" | sed '/^$/d'
+        _out=''
+    done
+    return "$_last"
 }
 
 # 直连分支只绑一个地址：取首条即可，--resolve 决定实际连接目标。
 resolve_host() {
-    resolve_host_all "$1" "${2:-8}" "${3:-0}" | head -1
+    _rh=$(resolve_host_all "$1" "${2:-8}" "${3:-0}")
+    _rr=$?
+    printf '%s\n' "$_rh" | sed -n '1p'
+    return $_rr
 }
 
 # 解析到内网同样是 SSRF：DNS 层面就能把请求引到内网。
@@ -429,38 +945,52 @@ dns_ip_bad() {
 
 # tun 分支旁路预检：DNS 由 mihomo 侧完成，CGI 看不到最终目标 IP。
 # 这里只走一次 WAN 侧 DoH——明确解析到内网才拒，解析不到不阻断。
-# 返回 0 = 不可接受（拒），1 = 可接受（放），与 ip_bad 一致。
-tun_target_bad() {
+# TUN 旁路预检结论：0 = 已验证安全，4 = 地址安全拒绝，3 = DNS 无法验证。
+# 解析失败（1）、CNAME 待追踪（2）、结构失败（3）都不得当作「安全」。
+tun_target_verdict() {
     _h=$1
     # IP 字面量不需要 DNS：IPv6 先剥方括号。
     case "$_h" in
         \[*\]) _h=${_h#\[}; _h=${_h%\]} ;;
     esac
     case "$_h" in
-        '') return 0 ;;
-        *:*) ip_bad "$_h"; return $? ;;
+        '') return 3 ;;
     esac
-    # 分两类：整串只由数字与点组成（任意段数的 IPv4 写法）交给分类器；
-    # 含其他字符的只有 0x 十六进制候选走分类器，其余按域名。
-    # case 取首个匹配分支，含字母的域名只会命中下面这个分支，不落到字面量。
+    # 字面量与「像地址但不是标准写法」的输入统一交给 ssrf_host_bad：
+    # curl 接受 0x / 八进制 / 少段 / 整数形式的 IPv4，ip_bad 只认标准点分与整数写法，
+    # 0x 与八进制它不认，所以这里不能只用 ip_bad（A3-2 的判定不能回退）。
+    ssrf_host_bad "$_h" && return 4
+    # 含冒号的不可能是域名；能走到这里说明 ssrf_host_bad 已用 ip6_bad 判过
+    # 格式与网段（公网 2000::/3）。公网 IPv6 字面量不需要 DoH，也不能塞进
+    # doh_valid_host（那里按域名标签校验，必然失败）。
     case "$_h" in
-        *[!0-9.]*)
-            case "$_h" in
-                *0[xX]*)
-                    case "$_h" in
-                        *[!0-9a-fA-F.xX]*) ;;                    # 含其他字符，按域名
-                        *) ssrf_host_bad "$_h"; return $? ;;     # 0x 写法
-                    esac
-                    ;;
-            esac
-            ;;
-        *) ip_bad "$_h"; return $? ;;
+        *:*) return 0 ;;
     esac
-    # 域名：A 与 AAAA 都查，任一记录不可接受即拒。
-    for _a in $(resolve_host_all "$_h" 3 1 A) $(resolve_host_all "$_h" 3 1 AAAA); do
-        ip_bad "$_a" && return 0
+    # 全数字点写法到这里已经由 ssrf_host_bad 判过公网，不需要再做 DNS。
+    case "$_h" in
+        *[!0-9.]*) ;;
+        *) return 0 ;;
+    esac
+    # 域名：A 与 AAAA 各自查询、各自逐条过 ip_bad。
+    # 5 = 合法 NODATA，表示该地址族没有记录，不算失败；
+    # 但一个地址族都无法验证，或两侧都没有任何合法地址，仍然 fail-closed。
+    _tv_any=0
+    for _ty in A AAAA; do
+        _ra=$(resolve_host_all "$_h" 3 1 "$_ty")
+        case "$?" in
+            0)
+                for _a in $_ra; do
+                    ip_bad "$_a" && return 4
+                done
+                _tv_any=1
+                ;;
+            5) ;;                # 该地址族无记录，合法
+            4) return 4 ;;
+            *) return 3 ;;
+        esac
     done
-    return 1
+    [ "$_tv_any" = 1 ] || return 3
+    return 0
 }
 
 # redirect_join <当前 url> <Location>：拼成绝对 URL；协议不是 http/https 返回 1。
@@ -552,15 +1082,29 @@ while :; do
         fi
         fail '400 Bad Request' '订阅重定向目标只允许 http/https' 'redir'
     fi
-    if ssrf_host_bad "$U_HOST"; then
+    if ! doh_loopback_allowed "$U_HOST" && ssrf_host_bad "$U_HOST"; then
         fail '400 Bad Request' '不支持内网或本机地址' 'ssrf'
     fi
 
     if [ "$ROUTE" = direct ]; then
         pick_wan
-        HOP_IP=$(resolve_host "$U_HOST")
-        if dns_ip_bad "$HOP_IP"; then
-            fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
+        if doh_loopback_allowed "$U_HOST"; then
+            # C4 隔离：只放开 127.0.0.1 / ::1，不做 DNS，直接用字面量固定
+            HOP_IP=$U_HOST
+            [ "$HOP_IP" = "[::1]" ] && HOP_IP=::1
+            DNS_RC=0
+        else
+            HOP_IP=$(resolve_host "$U_HOST")
+            DNS_RC=$?
+            # 4 = 解析成功但地址不合格（私网 / 保留段），与「解析不到」分开判定
+            if [ "$DNS_RC" -eq 4 ] || dns_ip_bad "$HOP_IP"; then
+                fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
+            fi
+        fi
+        # 5 = 合法 NODATA：域名没有 IPv4 记录。C-3 未在目标 curl 实测通过前
+        # 按规格拒绝 IPv6 单栈，不猜 --resolve 写法。
+        if [ -z "$HOP_IP" ] && [ "$DNS_RC" -eq 5 ]; then
+            fail '409 Conflict' '直连不可用（域名无 IPv4 记录，IPv6 单栈）' 'direct-unavailable'
         fi
         # 解析不到、或没有可绑的 WAN：不猜地址，直接判直连不可用
         if [ -z "$HOP_IP" ] || [ -z "$WAN" ]; then
@@ -569,11 +1113,15 @@ while :; do
     else
         # tun / tun-port / tun-plain：只做旁路预检，不改变路由方式。
         # 真实解析在 mihomo 侧完成，此处只兜「域名直接指向内网」这一层。
-        if [ "${MIHOMO_SUB_TUN_SSRF:-1}" != 0 ] && [ "$U_HOST" != "$TUN_CHK_HOST" ]; then
+        if [ "${MIHOMO_SUB_TUN_SSRF:-1}" != 0 ] && [ "$U_HOST" != "$TUN_CHK_HOST" ] \
+            && ! doh_loopback_allowed "$U_HOST"; then
             pick_wan
-            if tun_target_bad "$U_HOST"; then
-                fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
-            fi
+            tun_target_verdict "$U_HOST"
+            case "$?" in
+                0) ;;
+                4) fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf' ;;
+                *) fail '502 Bad Gateway' 'DNS 查询失败，无法确认订阅目标' 'dns-fail' ;;
+            esac
             TUN_CHK_HOST=$U_HOST
         fi
     fi

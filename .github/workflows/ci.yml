@@ -49,6 +49,19 @@ jobs:
           node tools/check-yaml-tokens.mjs
           node tools/check-copy-integrity.mjs
           node tools/check-docs-consistency.mjs
+      - name: P1-0 环境预检（rootfs）
+        # 先把「镜像能拉、jsonfilter/awk/wc 都在」验掉，避免主测试因缺工具 exit 3
+        # 被误读成脚本缺陷。这一 step 红就是环境问题。
+        run: |
+          docker run --rm openwrt/rootfs:x86_64-24.10.0 \
+            sh -c 'command -v jsonfilter && command -v wc && command -v awk && echo ENV_OK'
+      - name: P1-0 DoH 校验（目标解析器环境）
+        # jsonfilter 只有 OpenWrt 有，Ubuntu 上跑本测试会 SKIP（退出码 3）。
+        # 这里进官方 rootfs 跑一次，保证校验逻辑在真实 busybox + jsonfilter 上被执行。
+        # 脚本在无解析器时以 3 退出，因此这一步不能是「跳过也算过」。
+        run: |
+          docker run --rm -v "$PWD":/w -w /w openwrt/rootfs:x86_64-24.10.0 \
+            sh -c 'cd /w && sh tests/test_p1_doh_validate.sh'
       - name: 打包自检
         # 造一遍 ipk 再逐项验：control 字段、指纹文件名、menu.d 指向、执行位、
         # 目录条目、两次构建字节一致、install.sh 不再写死版本号 —— 全在 tests/test_package.py

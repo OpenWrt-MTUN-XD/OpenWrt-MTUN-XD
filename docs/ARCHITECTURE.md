@@ -84,7 +84,7 @@ direct（唯一通道）
 - 解析失败一律 fail-closed：解析不到最终地址或结果不可信返回 `502 dns-fail`；结果集含内网地址返回 `400 ssrf`。不降级到系统解析，也不用单条记录凑数。
 - 订阅目标只解析 A 记录：`resolve_host_all` 支持 `A` / `AAAA` 两种类型，但订阅链路只按默认 `A` 调用，不查 AAAA。只有 AAAA、没有 A 的单栈 IPv6 订阅源在首选端点得到合法 NODATA，按解析失败处理，直接返回 `502 dns-fail`，不换端点重试、不降级到系统解析。需要经 IPv6 出口拉订阅时另开批次（P1-3.1），验收点为「单栈 v6 域名返回 200，且握手目标是 DoH 返回的 AAAA 地址」。
 - 地址检查以 `ip_bad` 为准（回环、内网、链路本地、保留段）；测试夹具用 `MIHOMO_SUB_ALLOW_LOOPBACK=1` 单独放行 `127.0.0.1` / `::1`，不受 `ip_bad` 影响。
-- DoH 端点由 `MIHOMO_SUB_DOH` 配置，逗号分隔按序尝试，默认先 `https://dns.alidns.com/resolve` 后 `https://doh.pub/dns-query`。整条 CNAME 链在同一端点内完成，换端点只重跑整链、不跨端点拼接记录；地址安全拒绝与合法 NODATA 立即终止，只有传输或解析失败才换下一个端点。端点必须是公网 HTTPS DoH JSON 接口：回环与内网端点被 `doh_ep_pin` 拒绝，TLS 信任只来自系统 CA（不传 `-k` / `--cacert`，清空 `CURL_CA_BUNDLE`）；端点域名本身由系统解析器解析一次，之后连接目标由 `--resolve` 固定，订阅域名不进系统解析器。第二个端点意味着订阅域名会向第二家解析服务商披露，且只在首选端点不可用时发生；需要单一解析商时，把 `MIHOMO_SUB_DOH` 设为单个端点即可。
+- DoH 端点由 `MIHOMO_SUB_DOH` 配置，逗号分隔按序尝试，默认先 `https://223.5.5.5/resolve` 后 `https://120.53.53.53/dns-query`（字面 IP，避免 TUN fake-ip 劫持端点域名解析）。整条 CNAME 链在同一端点内完成，换端点只重跑整链、不跨端点拼接记录；地址安全拒绝与合法 NODATA 立即终止，只有传输或解析失败才换下一个端点。端点必须是公网 HTTPS DoH JSON 接口：回环与内网端点被 `doh_ep_pin` 拒绝，TLS 信任只来自系统 CA（不传 `-k` / `--cacert`，清空 `CURL_CA_BUNDLE`）；端点域名本身由系统解析器解析一次，之后连接目标由 `--resolve` 固定，订阅域名不进系统解析器。第二个端点意味着订阅域名会向第二家解析服务商披露，且只在首选端点不可用时发生；需要单一解析商时，把 `MIHOMO_SUB_DOH` 设为单个端点即可。
 - 代理通道已停用：`?route=tun` 在鉴权后、URL 解析前返回 `409 proxy-disabled`；WAN 接口缺失或绑定失败返回 `409 direct-unavailable`，回环目标不受此限。
 - uhttpd 不把自定义 `X-Sub-Route` 请求头传进 CGI，路由经 `?route=direct` 查询串传递；缺省或非 `tun` 的取值一律按 `direct` 处理。响应头 `X-Sub-Route` 恒为 `direct`。
 - 前端只发一次请求，单次超时 75 秒；CGI 连接超时 6 秒、总超时 25 秒，正文上限 4 MiB。

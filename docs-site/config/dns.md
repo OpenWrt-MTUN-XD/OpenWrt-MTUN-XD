@@ -17,7 +17,7 @@ dns:
 
 ## 直连订阅的 DNS
 
-订阅域名不使用系统解析器，也不允许明文 DNS 兜底：解析固定走可信 DoH，端点由 `MIHOMO_SUB_DOH` 指定，默认 `https://dns.alidns.com/resolve` 与 `https://doh.pub/dns-query`，按顺序尝试。
+订阅域名不使用系统解析器，也不允许明文 DNS 兜底：解析固定走可信 DoH，端点由 `MIHOMO_SUB_DOH` 指定，默认 `https://223.5.5.5/resolve` 与 `https://120.53.53.53/dns-query`，按顺序尝试（字面 IP，避免 TUN fake-ip 劫持端点域名解析）。
 
 解析规则：
 

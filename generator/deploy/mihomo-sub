@@ -1108,11 +1108,13 @@ hop_fetch() {
     # 固定连接 IP + 绑 WAN。C4 放行的字面量回环例外：
     # 回环流量不能绑到 WAN（SO_BINDTODEVICE 到物理口连 127.0.0.1 必超时），
     # 这条分支只在 MIHOMO_SUB_ALLOW_LOOPBACK=1 且主机名就是 127.0.0.1 / ::1 时成立。
-    if doh_loopback_allowed "$U_HOST"; then
-        set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP"
-    else
-        set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" --interface "$WAN"
-    fi
+    # IPv6 字面量不传 --resolve：curl 不接受 IPv6 写法的 CURLOPT_RESOLVE 条目
+    # （rc=49），而 URL 里已经是 [地址]，连接目标本来就已固定。
+    case "$U_HOST" in
+        *:*) ;;
+        *)   set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" ;;
+    esac
+    doh_loopback_allowed "$U_HOST" || set -- "$@" --interface "$WAN"
     set -- "$@" -- "$_url"
     curl "$@"
 }

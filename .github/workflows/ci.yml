@@ -41,6 +41,8 @@ jobs:
           sh generator/tests/cgi/subscription.test.sh
           sh tests/test_core_rollback.sh
           sh tests/test_b1_fixes.sh
+          # P1-E 证据套件：C-4 双轨、DoH 证书、抓包；缺 root 或 tcpdump 的段落记 SKIP
+          sh tests/test_p1e_c4_tls.sh
           # 发出去的四个前端文件必须能过语法检查
           node --check package/www/luci-static/resources/mtun-xd/common.js
           node --check package/www/luci-static/resources/view/mtun-xd/panel.js

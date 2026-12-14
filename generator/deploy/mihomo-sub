@@ -154,7 +154,18 @@ url_parse() {
     # userinfo 先丢掉：`http://user:pass@host/` 的主机是 @ 之后那段
     U_AUTH=$(printf '%s' "$1" | sed 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#[/?#].*$##; s#^.*@##')
     [ -n "$U_AUTH" ] || return 1
-    U_HOST=$(printf '%s' "$U_AUTH" | sed 's#^\[##; s#\].*$##; s#:.*$##')
+    case "$U_AUTH" in
+        \[*)
+            U_HOST=${U_AUTH#\[}
+            case "$U_HOST" in
+                *\]*)
+                    U_HOST=${U_HOST%%\]*}
+                    ;;
+                *) return 1 ;;
+            esac
+            ;;
+        *) U_HOST=${U_AUTH%%:*} ;;
+    esac
     case "$U_AUTH" in
         \[*\]:*) U_PORT=${U_AUTH##*]:} ;;
         \[*\])   U_PORT='' ;;
@@ -177,42 +188,153 @@ url_parse() {
     return 0
 }
 
-# ssrf_host_bad <host>：本机 / 内网 / 链路本地 / ULA 返回 0（坏），公网 1。
-# 用 0 表示「坏」，调用处写 `if ssrf_host_bad "$h"; then 拒; fi` 读起来最直白。
-ssrf_host_bad() {
-    _h=$1
-    case "$_h" in
-        localhost|localhost.localdomain) return 0 ;;
+# ip_bad <IP>：本机 / 内网 / 链路本地 / ULA / 组播 / 保留 / IPv4 映射地址返回 0（坏），公网 1。
+# 同时覆盖十进制整数 IPv4（如 2130706433）和 IPv6 特殊地址。
+# ip6_bad <v6>：IPv6 字面量是否为「不可接受的目标」，0=坏 1=公网。
+# 不靠前缀字符串匹配 —— `::ffff:127.0.0.1`、`0:0:0:0:0:ffff:7f00:1`、
+# `::7f00:1` 是同一个地址的三种写法。这里先做严格语法校验，
+# 再展开成 8 组 16 位，最后分类：只放行 2000::/3 中可路由的部分。
+# 语法 fail-closed：任一组非 1~4 位十六进制、空分组、多个 `::`、
+# `::` 未实际压缩、组数不为 8、内嵌 IPv4 位置或格式非法，一律判坏。
+# 2000::/3 内再排除 2001::/23、2001:db8::/32、2002::/16、3fff::/20。
+# 内嵌点分 IPv4 先转成两组十六进制，走同一条判定路径。
+ip6_bad() {
+    _r=$(printf '%s\n' "$1" | awk '
+        function hv(h,   i, c, r) {
+            if (length(h) < 1 || length(h) > 4) return -1
+            for (i = 1; i <= length(h); i++) {
+                c = index("0123456789abcdef", substr(h, i, 1))
+                if (c < 1) return -1
+                r = r * 16 + c - 1
+            }
+            return r
+        }
+        {
+            s = tolower($0)
+            if (s == "") { print 1; exit }
+            lb = (substr(s, 1, 1) == "[")
+            rb = (substr(s, length(s), 1) == "]")
+            if (lb != rb) { print 1; exit }
+            if (lb) s = substr(s, 2, length(s) - 2)
+            if (s == "") { print 1; exit }
+            if (s ~ /:::/) { print 1; exit }
+            pos = index(s, "::")
+            if (pos > 0 && index(substr(s, pos + 2), "::") > 0) { print 1; exit }
+            if (s ~ /\./) {
+                n = split(s, p, ":")
+                t = p[n]
+                if (t !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print 1; exit }
+                for (i = 1; i < n; i++) if (p[i] ~ /\./) { print 1; exit }
+                split(t, o, ".")
+                for (i = 1; i <= 4; i++) {
+                    if (length(o[i]) > 3) { print 1; exit }
+                    if (length(o[i]) > 1 && substr(o[i], 1, 1) == "0") { print 1; exit }
+                    if (o[i] + 0 > 255) { print 1; exit }
+                }
+                p[n] = sprintf("%x:%x", o[1] * 256 + o[2], o[3] * 256 + o[4])
+                s = p[1]
+                for (i = 2; i <= n; i++) s = s ":" p[i]
+            }
+            if (s ~ /::/) {
+                left = s; sub(/::.*/, "", left)
+                right = s; sub(/.*::/, "", right)
+                nl = (left == "") ? 0 : split(left, L, ":")
+                nr = (right == "") ? 0 : split(right, R, ":")
+                miss = 8 - nl - nr
+                if (miss < 1) { print 1; exit }
+                g = 0
+                for (i = 1; i <= nl; i++) A[++g] = L[i]
+                for (i = 1; i <= miss; i++) A[++g] = "0"
+                for (i = 1; i <= nr; i++) A[++g] = R[i]
+            } else {
+                if (split(s, A, ":") != 8) { print 1; exit }
+            }
+            for (i = 1; i <= 8; i++) {
+                x = hv(A[i])
+                if (x < 0) { print 1; exit }
+                A[i] = x
+            }
+            # 全球单播 2000::/3，其余一律拒绝
+            if (A[1] < 8192 || A[1] > 16383) { print 1; exit }
+            # 2000::/3 内的特殊用途段
+            if (A[1] == 8193 && A[2] <= 511) { print 1; exit }
+            if (A[1] == 8193 && A[2] == 3512) { print 1; exit }
+            if (A[1] == 8194) { print 1; exit }
+            if (A[1] == 16383 && A[2] <= 4095) { print 1; exit }
+            print 0
+        }
+    ' 2>/dev/null)
+    # awk 异常时按「坏」处理，宁可误拒也不放过
+    [ "$_r" = 0 ] && return 1
+    return 0
+}
+
+ip_bad() {
+    _ip=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    case "$_ip" in
+        ''|*%*) [ -n "$_ip" ] || return 1; _ip=${_ip%%%*} ;;
     esac
-    case "$_h" in
-        *:*)   # 只有 IPv6 才按这些前缀判，别误伤 fc.example.com
-            case "$_h" in
-                ::1|0:0:0:0:0:0:0:1) return 0 ;;
-                fe8*|fe9*|fea*|feb*) return 0 ;;
-                fc*|fd*) return 0 ;;
-            esac
+    case "$_ip" in
+        *:*)
+            ip6_bad "$_ip"
+            return $?
             ;;
     esac
-    case "$_h" in
-        127.*|10.*|192.168.*|169.254.*) return 0 ;;
-        172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+    case "$_ip" in
+        *[!0-9.]*|.*|*.) return 1 ;;
     esac
-    # 全数字 IPv4：补 172.16/12 与非法段（>255）
-    printf '%s\n' "$_h" | awk -F. '
-        NF == 4 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ {
+    if printf '%s\n' "$_ip" | awk -F. '
+        function bad(a, b) {
+            if (a == 0 || a == 10 || a == 127) return 1
+            if (a == 100 && b >= 64 && b <= 127) return 1
+            if (a == 169 && b == 254) return 1
+            if (a == 172 && b >= 16 && b <= 31) return 1
+            if (a == 192 && (b == 168 || b == 88 || (b == 0 && ($3 == 0 || $3 == 2)))) return 1
+            if (a == 198 && (b == 18 || b == 19 || (b == 51 && $3 == 100))) return 1
+            if (a == 203 && b == 0 && $3 == 113) return 1
+            if (a >= 224) return 1
+            return 0
+        }
+        NF == 4 {
             for (i = 1; i <= 4; i++) {
-                if ($i + 0 > 255) exit 2
+                if ($i !~ /^[0-9]+$/ || $i + 0 > 255) exit 1
+                if (length($i) > 1 && substr($i, 1, 1) == "0") exit 1
             }
-            if ($1 == 127 || $1 == 10 || ($1 == 192 && $2 == 168) || ($1 == 169 && $2 == 254)) exit 0
-            if ($1 == 172 && $2 >= 16 && $2 <= 31) exit 0
-            exit 1
+            exit bad($1 + 0, $2 + 0)
+        }
+        NF == 1 {
+            if ($1 !~ /^[0-9]+$/ || $1 + 0 > 4294967295) exit 1
+            n = $1 + 0
+            a = int(n / 16777216)
+            b = int((n % 16777216) / 65536)
+            exit bad(a, b)
         }
         { exit 1 }
-    '
-    _rc=$?
-    [ "$_rc" = 0 ] && return 0
-    [ "$_rc" = 2 ] && return 0
-    return 1
+    '; then
+        return 1   # awk exit 0 = 公网；坏地址让它 exit 1
+    fi
+    return 0
+}
+
+# ssrf_host_bad <host>：本机 / 内网 / 链路本地 / ULA / 特殊 IP 返回 0（坏），公网 1。
+# 纯域名先返回 1，后续由 resolve_host → dns_ip_bad 校验解析结果。
+ssrf_host_bad() {
+    _h=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    _h=${_h#\[}; _h=${_h%\]}; _h=${_h%.}
+    case "$_h" in
+        '' ) return 1 ;;
+        localhost|localhost.localdomain|*.localhost|*.local) return 0 ;;
+    esac
+    # 0x / 八进制 / 混合进制 IPv4：curl 可能接受，统一拒绝
+    case "$_h" in
+        0x*) return 0 ;;
+    esac
+    case "$_h" in
+        *:*) ip_bad "$_h"; return $? ;;
+        *[!0-9.]*) return 1 ;;
+    esac
+    ip_bad "$_h"
+    return $?
 }
 
 # ── 临时空间 ───────────────────────────────────────────────────
@@ -244,6 +366,7 @@ WAN=''
 PROXY_OPT=''
 PROXY_ARG=''
 HOP_IP=''
+TUN_CHK_HOST=''
 
 pick_wan() {
     WAN=$(ip -4 route show table main 2>/dev/null | awk '$1 == "default" { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
@@ -255,22 +378,31 @@ pick_wan() {
 # 直连跳的 DNS 必须绕开 mihomo 的 fake-ip：nslookup 走 UDP/53 会被劫持，
 # 只过滤 198.18/198.19 又会被自定义 fake-ip 段绕过 ⇒ 先走 WAN 上的 DoH，
 # 获取失败时退回 nslookup（并过滤 fake-ip）。
-resolve_host() {
+# $2 = 超时秒数（默认 8），$3 = 1 时禁用全部兜底（tun 分支旁路预检用）。
+resolve_host_all() {
     _h=$1
+    _t=${2:-8}
+    _nb=${3:-0}
+    _qt=${4:-A}
     _ip=''
     _off=0
     [ "${MIHOMO_SUB_DNS_DISABLED:-0}" = 1 ] && _off=1
     if [ "$_off" = 0 ] && [ -n "$WAN" ]; then
-        _doh=$(curl -4 -sS -m 8 --interface "$WAN" -k \
-            "${MIHOMO_SUB_DOH:-https://223.5.5.5/resolve}?name=$_h&type=A" 2>/dev/null)
-        _ip=$(printf '%s' "$_doh" | sed -n 's/.*"type":1[^}]*"data":"\([0-9][0-9.]*\)".*/\1/p' | head -1)
-        if [ -z "$_ip" ]; then
-            _ip=$(curl -4 -sS -m 8 --interface "$WAN" \
+        _doh=$(curl -4 -sS -m "$_t" --interface "$WAN" -k \
+            "${MIHOMO_SUB_DOH:-https://223.5.5.5/resolve}?name=$_h&type=$_qt" 2>/dev/null)
+        # 逐条答案对象切开后提取；A 取 type 1，AAAA 取 type 28，全部记录都保留
+        case "$_qt" in
+            AAAA) _pt='s/.*"type":28[^}]*"data":"\([0-9a-fA-F:.]*\)".*/\1/p' ;;
+            *)    _pt='s/.*"type":1[^}]*"data":"\([0-9][0-9.]*\)".*/\1/p' ;;
+        esac
+        _ip=$(printf '%s' "$_doh" | tr '}' '\n' | sed -n "$_pt")
+        if [ -z "$_ip" ] && [ "$_nb" = 0 ] && [ "$_qt" = A ]; then
+            _ip=$(curl -4 -sS -m "$_t" --interface "$WAN" \
                 "http://119.29.29.29/d?dn=$_h&type=a" 2>/dev/null | sed 's/;.*//;s/[^0-9.].*$//')
             case "$_ip" in ''|*[!0-9.]*) _ip='' ;; esac
         fi
     fi
-    if [ "$_off" = 0 ] && [ -z "$_ip" ]; then
+    if [ "$_off" = 0 ] && [ -z "$_ip" ] && [ "$_nb" = 0 ] && [ "$_qt" = A ]; then
         for _dns in 223.5.5.5 119.29.29.29; do
             _ip=$(nslookup "$_h" "$_dns" 2>/dev/null | awk '
                 /^Name:/ { found=1; next }
@@ -281,15 +413,53 @@ resolve_host() {
         case "$_ip" in *:*) _ip='' ;; esac
         case "$_ip" in 198.18.*|198.19.*|0.0.0.0) _ip='' ;; esac
     fi
-    printf '%s' "$_ip"
+    printf '%s\n' "$_ip" | sed '/^$/d'
+}
+
+# 直连分支只绑一个地址：取首条即可，--resolve 决定实际连接目标。
+resolve_host() {
+    resolve_host_all "$1" "${2:-8}" "${3:-0}" | head -1
 }
 
 # 解析到内网同样是 SSRF：DNS 层面就能把请求引到内网。
 dns_ip_bad() {
-    case "$1" in
-        127.*|0.*|10.*|192.168.*|169.254.*) return 0 ;;
-        172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+    ip_bad "$1"
+    return $?
+}
+
+# tun 分支旁路预检：DNS 由 mihomo 侧完成，CGI 看不到最终目标 IP。
+# 这里只走一次 WAN 侧 DoH——明确解析到内网才拒，解析不到不阻断。
+# 返回 0 = 不可接受（拒），1 = 可接受（放），与 ip_bad 一致。
+tun_target_bad() {
+    _h=$1
+    # IP 字面量不需要 DNS：IPv6 先剥方括号。
+    case "$_h" in
+        \[*\]) _h=${_h#\[}; _h=${_h%\]} ;;
     esac
+    case "$_h" in
+        '') return 0 ;;
+        *:*) ip_bad "$_h"; return $? ;;
+    esac
+    # 分两类：整串只由数字与点组成（任意段数的 IPv4 写法）交给分类器；
+    # 含其他字符的只有 0x 十六进制候选走分类器，其余按域名。
+    # case 取首个匹配分支，含字母的域名只会命中下面这个分支，不落到字面量。
+    case "$_h" in
+        *[!0-9.]*)
+            case "$_h" in
+                *0[xX]*)
+                    case "$_h" in
+                        *[!0-9a-fA-F.xX]*) ;;                    # 含其他字符，按域名
+                        *) ssrf_host_bad "$_h"; return $? ;;     # 0x 写法
+                    esac
+                    ;;
+            esac
+            ;;
+        *) ip_bad "$_h"; return $? ;;
+    esac
+    # 域名：A 与 AAAA 都查，任一记录不可接受即拒。
+    for _a in $(resolve_host_all "$_h" 3 1 A) $(resolve_host_all "$_h" 3 1 AAAA); do
+        ip_bad "$_a" && return 0
+    done
     return 1
 }
 
@@ -348,13 +518,13 @@ hop_fetch() {
         -H 'Cache-Control: no-cache' \
         -D "$HD_TMP" \
         --output "$SUB_TMP" \
-        --write-out '%{http_code}' \
-        -- "$_url"
+        --write-out '%{http_code}'
     if [ "$ROUTE" = direct ]; then
         set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" --interface "$WAN"
     elif [ -n "$PROXY_OPT" ]; then
         set -- "$@" "$PROXY_OPT" "$PROXY_ARG"
     fi
+    set -- "$@" -- "$_url"
     curl "$@"
 }
 
@@ -395,6 +565,16 @@ while :; do
         # 解析不到、或没有可绑的 WAN：不猜地址，直接判直连不可用
         if [ -z "$HOP_IP" ] || [ -z "$WAN" ]; then
             fail '409 Conflict' '直连不可用（解析或 WAN 接口缺失）' 'direct-unavailable'
+        fi
+    else
+        # tun / tun-port / tun-plain：只做旁路预检，不改变路由方式。
+        # 真实解析在 mihomo 侧完成，此处只兜「域名直接指向内网」这一层。
+        if [ "${MIHOMO_SUB_TUN_SSRF:-1}" != 0 ] && [ "$U_HOST" != "$TUN_CHK_HOST" ]; then
+            pick_wan
+            if tun_target_bad "$U_HOST"; then
+                fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
+            fi
+            TUN_CHK_HOST=$U_HOST
         fi
     fi
 

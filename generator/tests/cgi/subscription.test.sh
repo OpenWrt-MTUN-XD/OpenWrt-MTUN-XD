@@ -4,6 +4,9 @@
 # 覆盖：认证、secret 缺失、错误 secret、3.9/4.1 MiB、重定向到 ftp、SSRF、超时。
 # 本地 HTTP 服务通过 sub.127.0.0.1.nip.io 访问，避免测试自身命中 SSRF 黑名单。
 set -u
+# 本文件用 nip.io 指向本地服务；TUN 预检默认拒绝解析到内网的域名，
+# 这里显式关闭该测试旁路，生产默认仍为 1（fail-closed）。
+export MIHOMO_SUB_TUN_SSRF=0
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 CGI="$ROOT/generator/deploy/mihomo-sub"

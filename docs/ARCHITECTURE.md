@@ -63,10 +63,10 @@ install.sh
 
 「机场订阅」是配置工具里的手动入口，不托管订阅、不写订阅地址，也不做定时更新。拉取到的原文直接交给现有解析器（Clash / Meta、SIP008、sing-box、JSON 链接数组、Outline 等），只把节点并入当前配置。
 
-链路只有一条直连通道，前端固定 `route=direct`，失败即终止，不改道：
+默认只有直连通道，前端固定 `route=direct`，失败即终止，不改道；用户勾选「经代理拉取」时才改发 `route=proxy`，交由现有 TUN / 分流接管。两条通道共用同一套解析与地址校验：
 
 ```text
-direct（唯一通道）
+direct（默认通道）
         可信 DoH 逐跳解析：追到最终 A（订阅目标只查 A，不查 AAAA）
         每跳独立校验，最多 8 跳，带循环检测
         结果集全部通过 ip_bad；任一条内网地址即整次拒绝
@@ -77,6 +77,11 @@ direct（唯一通道）
 失败（解析不可信 / 非 2xx / 超时 / 空正文 / 返回网页）
         ｜
         └─ 直接报错，不尝试本机 mihomo，也不改走 TUN
+
+proxy（用户显式勾选「经代理拉取」）
+        同一套 DoH 解析与 ip_bad / ssrf 校验
+        连接交给现有 TUN / 分流，不下发 --interface、也不下发 --resolve
+        无 TUN 网卡：409 proxy-unavailable，不回退直连
 ```
 
 约束：
@@ -84,9 +89,10 @@ direct（唯一通道）
 - 解析失败一律 fail-closed：解析不到最终地址或结果不可信返回 `502 dns-fail`；结果集含内网地址返回 `400 ssrf`。不降级到系统解析，也不用单条记录凑数。
 - 订阅目标只解析 A 记录：`resolve_host_all` 支持 `A` / `AAAA` 两种类型，但订阅链路只按默认 `A` 调用，不查 AAAA。只有 AAAA、没有 A 的单栈 IPv6 订阅源在首选端点得到合法 NODATA，按解析失败处理，直接返回 `502 dns-fail`，不换端点重试、不降级到系统解析。需要经 IPv6 出口拉订阅时另开批次（P1-3.1），验收点为「单栈 v6 域名返回 200，且握手目标是 DoH 返回的 AAAA 地址」。
 - 地址检查以 `ip_bad` 为准（回环、内网、链路本地、保留段）；测试夹具用 `MIHOMO_SUB_ALLOW_LOOPBACK=1` 单独放行 `127.0.0.1` / `::1`，不受 `ip_bad` 影响。
-- DoH 端点由 `MIHOMO_SUB_DOH` 配置，逗号分隔按序尝试，默认先 `https://223.5.5.5/resolve` 后 `https://223.6.6.6/resolve`（均为 AliDNS 字面 IP，避免 TUN fake-ip 劫持端点域名解析）。整条 CNAME 链在同一端点内完成，换端点只重跑整链、不跨端点拼接记录；地址安全拒绝与合法 NODATA 立即终止，只有传输或解析失败才换下一个端点。端点必须是公网 HTTPS DoH JSON 接口：回环与内网端点被 `doh_ep_pin` 拒绝，TLS 信任只来自系统 CA（不传 `-k` / `--cacert`，清空 `CURL_CA_BUNDLE`）；端点域名本身由系统解析器解析一次，之后连接目标由 `--resolve` 固定，订阅域名不进系统解析器。第二个端点意味着订阅域名会向第二家解析服务商披露，且只在首选端点不可用时发生；需要单一解析商时，把 `MIHOMO_SUB_DOH` 设为单个端点即可。
-- 代理通道已停用：`?route=tun` 在鉴权后、URL 解析前返回 `409 proxy-disabled`；WAN 接口缺失或绑定失败返回 `409 direct-unavailable`，回环目标不受此限。
-- uhttpd 不把自定义 `X-Sub-Route` 请求头传进 CGI，路由经 `?route=direct` 查询串传递；缺省或非 `tun` 的取值一律按 `direct` 处理。响应头 `X-Sub-Route` 恒为 `direct`。
+- DoH 端点由 `MIHOMO_SUB_DOH` 配置，逗号分隔按序尝试，默认先 `https://223.5.5.5/resolve` 后 `https://223.6.6.6/resolve`（均为 AliDNS 字面 IP：TUN / fake-ip 环境会把端点域名一并劫持成假地址，字面 IP 不经过系统解析）。整条 CNAME 链在同一端点内完成，换端点只重跑整链、不跨端点拼接记录；地址安全拒绝与合法 NODATA 立即终止，只有传输或解析失败才换下一个端点。端点必须是公网 HTTPS DoH JSON 接口：回环与内网端点被 `doh_ep_pin` 拒绝，TLS 信任只来自系统 CA（不传 `-k` / `--cacert`，清空 `CURL_CA_BUNDLE`）；端点连接目标同样由 `--resolve` 固定（域名端点先解析一次取 IPv4，字面 IP 端点直接固定该 IP），订阅域名始终不进系统解析器。两个默认端点同属 AliDNS，只分担单 IP 故障与限速，不构成跨厂商容错；订阅域名也只会向这一家解析服务商披露，需要换厂商或收成单端点时改 `MIHOMO_SUB_DOH` 即可。DNSPod 的 IP 版 DoH（`120.53.53.53` / `1.12.12.12`）自 2024-09-29 起官方不再公开提供，实测仍可响应但无承诺，故不进默认值。
+- 直连通道（默认）：`?route=direct`，或查询串缺省 / 取值非法；连接从 WAN 出去并绑定该接口。WAN 接口缺失或绑定失败返回 `409 direct-unavailable`，回环目标不受此限。
+- 代理通道（显式开启）：`?route=proxy`，对应前端「经代理拉取」。仅在检测到 tun / utun / Meta / mihomo 网卡时可用，否则在 URL 解析前返回 `409 proxy-unavailable`；检测到后交由现有 TUN / 分流接管，不下发 `--interface`、也不下发 `--resolve`。该通道下 DoH 结果只用于 `ip_bad` 与 `ssrf` 判定，**不锁定最终连接目标**（TUN 侧按域名自行解析），这条与 A3-3「最终连接目标约束」的缺口一并留在该 opt-in 通道上。`?route=tun` 作为旧参数保留停用语义：鉴权后、URL 解析前返回 `409 proxy-disabled`。
+- uhttpd 不把自定义 `X-Sub-Route` 请求头传进 CGI，路由经查询串传递，缺省或非法取值一律按 `direct` 处理。响应头 `X-Sub-Route` 回显实际通道（`direct` / `proxy`）。
 - 前端只发一次请求，单次超时 75 秒；CGI 连接超时 6 秒、总超时 25 秒，正文上限 4 MiB。
 - CGI 必须对 uhttpd 运行用户可执行，权限固定为 `755`；`644` / `744` 会让探测拿到 403，表现为「无法访问订阅拉取接口」。
 - 上游 403、返回 HTML 页面、超时、空正文、超过 4 MiB 等分别映射为明确错误；不会把网页当订阅导入。

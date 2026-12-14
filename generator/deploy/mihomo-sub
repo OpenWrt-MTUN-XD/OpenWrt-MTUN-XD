@@ -421,15 +421,10 @@ pick_wan() {
     WAN=${MIHOMO_SUB_WAN:-$WAN}
 }
 
-# 显式代理拉取：只使用现有 TUN / 分流网卡，不再探测本机代理端口。
+# 显式代理拉取：只使用现有 TUN / 分流网卡，不探测本机 mixed / socks / http 端口。
 tun_available() {
     command -v ip >/dev/null 2>&1 || return 1
     ip -o link show 2>/dev/null | grep -Eiq '(^|[^a-z0-9])(tun|utun|Meta|mihomo)'
-}
-
-pick_proxy() {
-    PROXY_OPT=''; PROXY_ARG=''
-    tun_available
 }
 
 # 解析通道：只允许「证书校验通过的 HTTPS DoH」。
@@ -1137,7 +1132,7 @@ hop_fetch() {
 }
 
 if [ "$ROUTE" = proxy ]; then
-    pick_proxy || fail '409 Conflict' '未找到本机 mihomo 代理端口' 'proxy-unavailable'
+    tun_available || fail '409 Conflict' '未找到可用的 TUN 分流（本机无 tun / utun / Meta / mihomo 网卡）' 'proxy-unavailable'
 fi
 
 T0=$(date +%s 2>/dev/null || echo 0)

@@ -251,7 +251,7 @@ call_cgi_query "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" tun
 assert_status '409 Conflict'
 assert_reason 'proxy-disabled'
 
-# 9b. route=proxy 但没有本机代理端口：409 proxy-unavailable
+# 9b. route=proxy 但没有 TUN 分流网卡：409 proxy-unavailable
 call_cgi_query "$TMP/config-good" 'Bearer test-secret' "$BASE/normal" proxy
 assert_status '409 Conflict'
 assert_reason 'proxy-unavailable'

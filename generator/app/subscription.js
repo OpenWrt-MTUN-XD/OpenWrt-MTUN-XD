@@ -1,9 +1,8 @@
 /*!
  * iStoreOS-Mihomo-config 生成器 — 机场订阅一次性拉取
  *
- * 默认单通道：direct（强制 WAN 直连，绕开 fake-ip）；可显式勾选经代理拉取。
- * 服务端按 T1 停用了旧代理通道，route 只接受 direct，其它取值一律 409，
- * 所以前端不发第二次请求、也没有任何自动降级：拿不到就如实报错。
+ * 默认走 direct（强制 WAN 直连，绕开 fake-ip）；可显式勾选「经 TUN 拉取」切到 proxy。
+ * 两条通道都只发一次请求，失败如实报错，不做任何自动降级：拿不到就报错。
  *
  * 不保存 URL、不定时刷新、不托管订阅。
  */
@@ -185,12 +184,12 @@
 
     if (ok && after > before) {
       input.value = '';
-      showNote(routeLabel + '拉取成功，已新增 ' + (after - before) + ' 个节点。');
+      showNote(routeLabel + '成功，已新增 ' + (after - before) + ' 个节点。');
     } else if (ok && after === before) {
-      showNote(routeLabel + '拉取，没有新增节点（订阅里这些节点都已存在）。');
+      showNote(routeLabel + '，没有新增节点（订阅里这些节点都已存在）。');
     } else {
       var reason = parserReason(text);
-      showNote(routeLabel + '拉取，但没有可导入的节点：' + reason);
+      showNote(routeLabel + '，但没有可导入的节点：' + reason);
       toast(reason, 'err');
     }
   }
@@ -218,12 +217,12 @@
     }
 
     var route = proxyEnabled() ? 'proxy' : 'direct';
-    var routeLabel = route === 'proxy' ? '经代理' : '直连';
+    var routeLabel = route === 'proxy' ? '经 TUN 拉取' : '直连拉取';
     var label = btn.textContent;
     inFlight = true;
     btn.disabled = true;
     btn.textContent = '拉取中…';
-    showNote('正在' + routeLabel + '拉取…');
+    showNote('正在' + routeLabel + '…');
 
     function done() {
       inFlight = false;
@@ -237,13 +236,13 @@
     }).then(function (res) {
       done();
       if (res.timeout) {
-        showNote(routeLabel + '拉取超时（超过 75 秒），请确认订阅站可达');
+        showNote(routeLabel + '超时（超过 75 秒），请确认订阅站可达');
         toast('订阅拉取超时', 'err');
         return;
       }
       if (!res.ok) {
         var msg = reasonMessage(res.status, res.text, res.reason);
-        showNote(routeLabel + '拉取失败（HTTP ' + (res.status || 0) + '）：' + msg);
+        showNote(routeLabel + '失败（HTTP ' + (res.status || 0) + '）：' + msg);
         toast(msg, 'err');
         return;
       }

@@ -122,11 +122,11 @@ describe('订阅拉取单通道', () => {
     expect(app.els['sub-url'].value).toBe('');
   });
 
-  test('T1b 勾选经代理：一次请求、route=proxy', async () => {
+  test('T1b 勾选经 TUN：一次请求、route=proxy', async () => {
     const app = await run({ proxy: true, addNodes: 1, res: [{ status: 200, text: 'proxies:\n  - name: a\n' }] });
     expect(posts(app.calls).length).toBe(1);
     expect(posts(app.calls)[0].url).toContain('route=proxy');
-    expect(app.els['sub-note'].textContent).toContain('经代理拉取成功');
+    expect(app.els['sub-note'].textContent).toContain('经 TUN 拉取成功');
   });
 
   test('T2 直连 200 但返回网页：一次请求，不再降级', async () => {

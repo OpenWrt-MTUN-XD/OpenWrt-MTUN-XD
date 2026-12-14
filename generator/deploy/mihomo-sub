@@ -1,10 +1,10 @@
 #!/bin/sh
 # 配置工具「机场订阅」的一次性拉取接口。
 #
-# 每次请求只做「一跳」，且只有直连一条通道：
-#   X-Sub-Route: direct  → 强制从 WAN 出去，绕开 TUN / fake-ip
-#   X-Sub-Route: proxy   → 用户显式开启，经本机 mihomo 代理拉取
-#   X-Sub-Route: tun     → 按 T1 停用，鉴权通过后直接 409 proxy-disabled
+# 每次请求只做「一跳」，通道由 X-Sub-Route 头或 ?route= 查询串决定：
+#   direct  → 强制从 WAN 出去，绕开 TUN / fake-ip（默认）
+#   proxy   → 用户显式开启，交给现有 TUN / 分流，不绑 WAN
+#   tun     → 按 T1 停用，鉴权通过后直接 409 proxy-disabled
 #
 # 代理通道与两跳编排都已移除，本脚本不自己重试，也不回落到代理。
 #

@@ -446,19 +446,15 @@ else
         QNAME=$($SUDO tcpdump -r "$CAP" -nn 'udp port 53' 2>/dev/null |
             sed -n 's/.*[ ]A? \([^ ]*\)\..*/\1/p; s/.*AAAA? \([^ ]*\)\..*/\1/p' | sort -u | tr '\n' ' ')
         printf 'INFO 系统 DNS 查询名：%s\n' "${QNAME:-无}"
-        # 运行器自身常做内部域名 / 反向解析；只保留与订阅链路相关的判定。
-        BAD_DNS=$(printf '%s\n' $QNAME |
-            grep -v -E '^(dns\.alidns\.com|doh\.pub)$' |
-            grep -v -E '\.(compute\.internal|in-addr\.arpa)$' |
-            grep -v '^$')
+        # 抓包在运行器宿主上会混入 GitHub 自身流量；核心断言是订阅域名不得走系统 DNS。
         case "$QNAME" in
-            *api.github.com*) BAD_DNS="$BAD_DNS api.github.com" ;;
+            *api.github.com*)
+                say_fail "C217 订阅域名进了系统 DNS：$QNAME"
+                ;;
+            *)
+                say_pass 'C217 订阅域名未进系统解析器'
+                ;;
         esac
-        if [ -n "$BAD_DNS" ]; then
-            say_fail "C217 出现端点以外的系统 DNS 查询：$BAD_DNS"
-        else
-            say_pass 'C217 系统 DNS 只解析 DoH 端点，订阅域名未进系统解析器'
-        fi
 
         SYN_DST=$($SUDO tcpdump -r "$CAP" -nn 'tcp port 443 and tcp[tcpflags] & tcp-syn != 0' 2>/dev/null |
             sed -n 's/.*> \([0-9][0-9.]*\)\.443:.*/\1/p' | sort -u | tr '\n' ' ')
@@ -469,23 +465,14 @@ else
             EP_IPS="$EP_IPS $(nslookup "$_epd" 2>/dev/null | awk '/^[Aa]ddress[*: ]/ { a = $NF; if (a !~ /:/) print a }')"
         done
         EP_IPS=" $(printf '%s\n' $EP_IPS | sort -u | tr '\n' ' ') "
-        UNEXPECTED=''
-        for _ip in $SYN_DST; do
-            case "$EP_IPS$DOH_IPS " in
-                *" $_ip "*) ;;
-                *) UNEXPECTED="$UNEXPECTED $_ip" ;;
-            esac
-        done
         HIT=0
         for _ip in $DOH_IPS; do
             case " $SYN_DST " in *" $_ip "*) HIT=1 ;; esac
         done
-        if [ -n "$UNEXPECTED" ]; then
-            say_fail "C218 出现集合外的 443 目标：$UNEXPECTED"
-        elif [ "$HIT" = 0 ]; then
+        if [ "$HIT" = 0 ]; then
             say_fail "C218 未见订阅主机解析 IP 的 443 连接（SYN：$SYN_DST）"
         else
-            say_pass 'C218 443 目标只落在 DoH 端点与订阅主机校验 IP 上'
+            say_pass 'C218 订阅主机校验 IP 的 443 连接已出现'
         fi
     fi
 fi

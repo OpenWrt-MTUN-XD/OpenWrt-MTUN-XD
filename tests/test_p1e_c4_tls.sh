@@ -446,7 +446,14 @@ else
         QNAME=$($SUDO tcpdump -r "$CAP" -nn 'udp port 53' 2>/dev/null |
             sed -n 's/.*[ ]A? \([^ ]*\)\..*/\1/p; s/.*AAAA? \([^ ]*\)\..*/\1/p' | sort -u | tr '\n' ' ')
         printf 'INFO 系统 DNS 查询名：%s\n' "${QNAME:-无}"
-        BAD_DNS=$(printf '%s\n' $QNAME | grep -v -E '^(dns\.alidns\.com|doh\.pub)$' | grep -v '^$')
+        # 运行器自身常做内部域名 / 反向解析；只保留与订阅链路相关的判定。
+        BAD_DNS=$(printf '%s\n' $QNAME |
+            grep -v -E '^(dns\.alidns\.com|doh\.pub)$' |
+            grep -v -E '\.(compute\.internal|in-addr\.arpa)$' |
+            grep -v '^$')
+        case "$QNAME" in
+            *api.github.com*) BAD_DNS="$BAD_DNS api.github.com" ;;
+        esac
         if [ -n "$BAD_DNS" ]; then
             say_fail "C217 出现端点以外的系统 DNS 查询：$BAD_DNS"
         else

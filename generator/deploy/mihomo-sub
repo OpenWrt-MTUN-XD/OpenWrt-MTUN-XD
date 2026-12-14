@@ -1131,6 +1131,11 @@ while :; do
     fi
 
     pick_wan
+    # 缺 WAN 时直连这条路本身不可用；C4 放行的字面量回环例外：
+    # hop_fetch 那一支只下发 --resolve，不绑接口，缺 default route 也应当能连通环夹具。
+    if [ -z "$WAN" ] && ! doh_loopback_allowed "$U_HOST"; then
+        fail '409 Conflict' '直连不可用（WAN 接口缺失）' 'direct-unavailable'
+    fi
     if doh_loopback_allowed "$U_HOST"; then
         # C4 隔离：只放开 127.0.0.1 / ::1，不做 DNS，直接用字面量固定
         HOP_IP=$U_HOST
@@ -1151,9 +1156,6 @@ while :; do
         if [ "$DNS_RC" -ne 0 ] || [ -z "$HOP_IP" ]; then
             fail '502 Bad Gateway' 'DNS 查询失败，无法确认订阅目标' 'dns-fail'
         fi
-    fi
-    if [ -z "$WAN" ]; then
-        fail '409 Conflict' '直连不可用（WAN 接口缺失）' 'direct-unavailable'
     fi
 
     now=$(date +%s 2>/dev/null || echo 0)

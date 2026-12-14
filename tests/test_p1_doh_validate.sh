@@ -78,6 +78,7 @@ extract() {
     extract doh_fetch
     extract ip_bad
     extract ssrf_host_bad
+    extract url_parse
     extract doh_valid_host
     extract doh_t
     extract doh_v
@@ -862,7 +863,41 @@ PATH=${PATH#"$TMP/bin:"}
 #   字面量回环（原 C106/C107）  → C142 / C143（ssrf_host_bad 对 127.0.0.1、[::1]）
 #   字面量公网（原 C108）       → C146 / C154 / C155（公网字面量不发 DoH）
 #   DNS 失败不放行（原 C101–C103）→ C188–C191（链中失败、换端点、NODATA 不换端点）
-# 空主机名（原 C109）在直连路径由 url_parse 拦成 400 ssrf，当前无独立单测，属已知缺口。
+# 空主机名（原 C109）由 19b 节 C197–C200 直接断言 url_parse，缺口已闭合。
+
+# ── 19b. 空主机名（原 C109 缺口补位）─────────────────────────
+# url_parse 是直连第一道闸：主机为空即失败，主循环据此回 400 ssrf。
+url_parse 'http://' >/dev/null 2>&1
+_r=$?
+if [ "$_r" = 1 ]; then
+    say_pass 'C197 空主机名 http:// 被 url_parse 拒绝'
+else
+    say_fail "C197 空主机名未被拒绝（rc=$_r）"
+fi
+
+url_parse 'http:///path' >/dev/null 2>&1
+_r=$?
+if [ "$_r" = 1 ]; then
+    say_pass 'C198 http:///path（路径无主机）被 url_parse 拒绝'
+else
+    say_fail "C198 路径无主机未被拒绝（rc=$_r）"
+fi
+
+url_parse 'http://user@/x' >/dev/null 2>&1
+_r=$?
+if [ "$_r" = 1 ]; then
+    say_pass 'C199 http://user@/x（userinfo 后主机为空）被 url_parse 拒绝'
+else
+    say_fail "C199 userinfo 后空主机未被拒绝（rc=$_r）"
+fi
+
+url_parse 'https://127.0.0.1:8443/sub' >/dev/null 2>&1
+_r=$?
+if [ "$_r" = 0 ] && [ "$U_HOST" = '127.0.0.1' ] && [ "$U_PORT" = '8443' ]; then
+    say_pass 'C200 对照：带端口 URL 解析出 host=127.0.0.1 port=8443'
+else
+    say_fail "C200 正常 URL 解析异常（rc=$_r host=[$U_HOST] port=[$U_PORT]）"
+fi
 
 # ── 20. 端点端口/主机名与名称长度边界（P1-0-6 / P1-0-7）──────
 . "$TMP/lib.sh"

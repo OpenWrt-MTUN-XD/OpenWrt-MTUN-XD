@@ -1,5 +1,31 @@
 # 变更记录
 
+## 2027.01.02
+
+### 修复
+
+- 订阅域名解析曾依赖系统解析器并允许明文 DNS 兜底，CNAME 链尾、fake-ip 污染与「公网 + 内网」混合结果都能绕过地址检查：现改走可信 DoH，沿 CNAME 链逐跳追到最终 A / AAAA，每跳独立校验、最多 8 跳并做循环检测，结果集必须全部通过 `ip_bad`，任一条内网地址即整次拒绝
+- 解析失败时曾继续用系统解析发起请求（fail-open）：现一律 fail-closed，返回 `502 dns-fail`，不把网页或半解析结果当订阅导入
+- 订阅拉取曾保留 `?route=tun` 代理通道，直连失败后自动降级到本机 mihomo 或 TUN（`tun-port` / `tun-plain`）：现收敛为单通道，`route=tun` 在鉴权后、URL 解析前返回 `409 proxy-disabled`；WAN 接口缺失或绑定失败返回 `409 direct-unavailable`
+- 回环地址在无默认路由的环境被 `409 direct-unavailable` 误杀：现回环目标不再要求 WAN 接口存在，非回环目标仍 fail-closed，缺 WAN 时返回 `409 direct-unavailable`
+
+### 变更
+
+- 订阅前端单通道化：删除「经 mihomo 重试」按钮、`lastUrl` 与 `forceTun` 分支，拉取固定 `route=direct`，失败只报错不再改道；新增 `proxy-disabled` / `dns-fail` 文案，重写 `direct-unavailable` 提示
+- `docs/ARCHITECTURE.md` 同步单通道模型：移除 `tun-port` / `tun-plain` 与两跳 hop2 描述，补 `proxy-disabled` / `dns-fail` / `direct-unavailable` 的触发条件
+
+### 新增
+
+- 生成器单测 `generator/tests/unit/subscription-client.test.mjs`：覆盖单次拉取、四类失败分支与导入前缀（T1–T9），单测总数 496 → 506
+- 服务端用例补空主机名字面量（C197–C200）：`url_parse` 对 `http://`、`http:///path`、`http://user@/x` 一律判失败，正常带端口 URL 仍解析出 `host` / `port`
+
+### 说明
+
+- 服务端用例 258 → 246：删 tun 旁路 12 条，字面量安全断言改由 `ssrf_host_bad` 直测承接（C142 / C143 / C146 / C154 / C155），C147 重定位为直连主循环判定
+- 订阅 CGI 夹具迁至回环并启用 `MIHOMO_SUB_ALLOW_LOOPBACK=1`，用例 9 断言 `409 proxy-disabled`，用例 18 拆为回环 `200` 与内网 `400` 两支
+- 规格 §6.3 原定归属的「CGI 夹具迁 direct + 回环跳过 `--interface`」两项前移到 P1-B，依据第九节冲突回报机制确认；`subscription.test.sh` 的 `proxy-disabled` 断言与本文档修订一并落在 P1-D
+- `843027e`（lima-droid，2026-12-15 01:56:53 +0800，`.github/workflows/ci.yml` 2+/2−）为独立 CI 修提交，只把交叉编译镜像的 rootfs 对齐到 `x86_64-24.10.8`，不是对已推送批次的 amend
+
 ## 2027.01.01
 
 ### 修复

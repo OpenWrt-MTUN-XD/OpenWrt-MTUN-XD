@@ -14,7 +14,7 @@ MTUN-XD · 墨枢云境
 ├── 控制面板
 ├── 配置工具
 │   ├── 配置生成 → mihomo-apply → 配置校验 → 写盘 / 热载
-│   └── 订阅拉取 → mihomo-sub → 两跳 direct → tun → 导入节点
+│   └── 订阅拉取 → mihomo-sub → DoH 逐跳校验 → WAN 直连 → 导入节点
 └── 维护中心
                 │
           Mihomo Core
@@ -51,9 +51,10 @@ install.sh
 
 机场订阅（一次性）：
 配置工具
-    └── /cgi-bin/mihomo-sub?route=direct|tun
-          ├── direct：WAN 出口 + 真实 IPv4 + --resolve
-          ├── direct 失败：本机 mihomo（本地端口优先，退 TUN）
+    └── /cgi-bin/mihomo-sub（只走直连，无降级）
+          ├── 可信 DoH 逐跳校验，结果集全过 ip_bad
+          ├── curl --resolve 固定真实 IP --interface <WAN>
+          ├── 解析不可信即终止（fail-closed）
           ├── 原文交给现有解析器
           └── 只导入节点；不保存链接，不自动更新
 ```
@@ -62,29 +63,29 @@ install.sh
 
 「机场订阅」是配置工具里的手动入口，不托管订阅、不写订阅地址，也不做定时更新。拉取到的原文直接交给现有解析器（Clash / Meta、SIP008、sing-box、JSON 链接数组、Outline 等），只把节点并入当前配置。
 
-链路分两跳，由前端编排：
+链路只有一条直连通道，前端固定 `route=direct`，失败即终止，不改道：
 
 ```text
-hop1  direct
-        WAN 接口 + WAN 上的 DoH / HTTP DNS / nslookup
-        过滤 fake-ip，解析到内网地址直接拒绝
-        curl --resolve <host>:<port>:<真实 IPv4> --interface <WAN>
+direct（唯一通道）
+        可信 DoH 逐跳解析：追到最终 A / AAAA
+        每跳独立校验，最多 8 跳，带循环检测
+        结果集全部通过 ip_bad；任一条内网地址即整次拒绝
+        curl --resolve <host>:<port>:<真实 IP> --interface <WAN>
         ｜
-        └─ 2xx 且正文非空：立即导入，不再发 hop2
+        └─ 2xx 且正文非空：交给解析器导入
 
-hop1 失败 / 非 2xx / 超时 / 空正文
+失败（解析不可信 / 非 2xx / 超时 / 空正文 / 返回网页）
         ｜
-        └─ hop2  tun
-                mixed-port / socks-port / port 任一有效：本地代理（tun-port）
-                全部无效：直接靠 TUN 接管（tun-plain）
+        └─ 直接报错，不尝试本机 mihomo，也不改走 TUN
 ```
 
 约束：
 
-- 每次 CGI 请求只执行一跳，`X-Sub-Route` 报告实际路径；前端在提示里显示真实走过的路径，不静默切换。
-- uhttpd 不把自定义 `X-Sub-Route` 请求头传进 CGI，因此路由同时通过 `?route=direct|tun` 查询串传递；CGI 优先读请求头，读不到再读 query。
-- hop1 返回 200 时绝不发第二请求；只有失败、非 2xx、超时或空正文才进入 hop2。
-- 单跳前端超时 75 秒；CGI 连接超时 6 秒、总超时 25 秒，正文上限 4 MiB。
+- 解析失败一律 fail-closed：解析不到最终地址或结果不可信返回 `502 dns-fail`；结果集含内网地址返回 `400 ssrf`。不降级到系统解析，也不用单条记录凑数。
+- 地址检查以 `ip_bad` 为准（回环、内网、链路本地、保留段）；测试夹具用 `MIHOMO_SUB_ALLOW_LOOPBACK=1` 单独放行 `127.0.0.1` / `::1`，不受 `ip_bad` 影响。
+- 代理通道已停用：`?route=tun` 在鉴权后、URL 解析前返回 `409 proxy-disabled`；WAN 接口缺失或绑定失败返回 `409 direct-unavailable`，回环目标不受此限。
+- uhttpd 不把自定义 `X-Sub-Route` 请求头传进 CGI，路由经 `?route=direct` 查询串传递；缺省或非 `tun` 的取值一律按 `direct` 处理。响应头 `X-Sub-Route` 恒为 `direct`。
+- 前端只发一次请求，单次超时 75 秒；CGI 连接超时 6 秒、总超时 25 秒，正文上限 4 MiB。
 - CGI 必须对 uhttpd 运行用户可执行，权限固定为 `755`；`644` / `744` 会让探测拿到 403，表现为「无法访问订阅拉取接口」。
 - 上游 403、返回 HTML 页面、超时、空正文、超过 4 MiB 等分别映射为明确错误；不会把网页当订阅导入。
 - 临时文件只清理超过 5 分钟的旧文件，避免误删并发请求；正常结束由 trap 清理。
@@ -153,7 +154,7 @@ hop1 失败 / 非 2xx / 超时 / 空正文
 | `/etc/mihomo-toolpass` | 配置工具访问密码 |
 | `/www/cgi-bin/mihomo-apply` | 配置载入与写盘入口 |
 | `/www/cgi-bin/mihomo-sub` | 机场订阅一次性拉取入口（软链到 `/etc/mihomo/ui/config/mihomo-sub`） |
-| `/etc/mihomo/ui/config/subscription.js` | 订阅两跳编排、路径提示与导入 |
+| `/etc/mihomo/ui/config/subscription.js` | 订阅直连拉取、错误提示与导入 |
 | `common.js` | 三个 LuCI 页面的共用组件 |
 
 ## 80 端口与同源访问

@@ -105,7 +105,7 @@
     if (reason === 'no-auth') return '还没从面板登录';
     if (reason === 'ssrf') return '不支持内网或本机地址';
     if (reason === 'no-space') return '路由器临时空间不足';
-    if (reason === 'proxy-disabled') return '服务端已停用代理通道，订阅只走直连';
+    if (reason === 'proxy-disabled') return '旧的 tun 参数已停用，请改用「经 TUN 拉取」';
     if (reason === 'proxy-unavailable') return '未找到可用的 TUN 分流';
     if (reason === 'dns-fail') return '无法解析订阅域名，或解析结果不可信';
     if (reason === 'direct-unavailable') return '直连不可用（WAN 接口缺失或无法绑定），请检查路由器默认路由';

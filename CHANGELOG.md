@@ -1,5 +1,24 @@
 # 变更记录
 
+## 2027.01.03
+
+### 新增
+
+- 订阅拉取新增「经 TUN 拉取」（`route=proxy`）：勾选后交给本机现有 TUN / 分流发出，不下发 `--interface`、也不下发 `--resolve`；本机无 tun / utun / Meta / mihomo 网卡时在 URL 解析前返回 `409 proxy-unavailable`，不回落直连；勾选状态存 `localStorage`，输入框已有地址时勾选即拉取一次
+
+### 修复
+
+- 直连订阅在 TUN / fake-ip 环境必然 `502 dns-fail`：DoH 默认端点原为域名（`dns.alidns.com` / `doh.pub`），被 fake-ip 解析成假地址后连接失败；现改为字面 IP，主 `https://223.5.5.5/resolve`（AliDNS）、备 `https://120.53.53.53/dns-query`（DNSPod），跨厂商兜底
+- 上一轮把 DNSPod 的 IP 版 DoH 判为「已停止服务」并换成同厂商第二个 IP：官方公告只写自 2024-09-29 起不再公开提供、并未下线，实测仍正常响应，现恢复为备用端点，文档标注无 SLA
+- 代理通道交付口径不一：`409 proxy-unavailable` 正文原为「未找到本机 mihomo 代理端口」，改为如实描述 TUN 网卡缺失；订阅页勾选项与结果提示统一为「经 TUN 拉取」；`proxy-disabled` 正文改为「旧参数 route=tun 已停用，代理拉取请改用 route=proxy」，前端提示同步
+- 删除端口方案遗留的死代码 `pick_proxy()` / `PROXY_OPT` / `PROXY_ARG`，以及「代理通道已移除」「直连是唯一通道」等与实现相反的注释
+
+### 变更
+
+- `docs/ARCHITECTURE.md` 由「直连唯一通道」改为双通道模型，补 `route=proxy` 的可用条件、通道内不锁定最终连接目标（A3-3 缺口留在此 opt-in 通道）与 `route=tun` 的停用语义
+- 文档站同步：首页特性「单通道订阅拉取」改为「订阅通道可控」，`guide/import.md` 结果示例与失败码表、`config/dns.md` 的端点说明、`reference/glossary.md` 新增「经 TUN 拉取」条目
+- 测试：单测新增 T1b（`route=proxy` 单次请求）与 `route=tun` 静态约束，`generator/tests/cgi/subscription.test.sh` 补 `409 proxy-unavailable` 用例，单测总数 507
+
 ## 2027.01.02
 
 ### 修复

@@ -147,13 +147,13 @@ describe('订阅拉取单通道', () => {
     expect(app.els['sub-note'].textContent).toContain('无法解析订阅域名');
   });
 
-  test('T4 直连 409 proxy-disabled：一次请求，提示代理通道已停用', async () => {
+  test('T4 直连 409 proxy-disabled：一次请求，提示旧参数已停用', async () => {
     const app = await run({
-      res: [{ status: 409, text: '订阅拉取不走代理通道（T1 已停用 tun）', headers: { 'X-Sub-Reason': 'proxy-disabled' } }]
+      res: [{ status: 409, text: '旧参数 route=tun 已停用，代理拉取请改用 route=proxy', headers: { 'X-Sub-Reason': 'proxy-disabled' } }]
     });
 
     expect(posts(app.calls).length).toBe(1);
-    expect(app.els['sub-note'].textContent).toContain('已停用代理通道');
+    expect(app.els['sub-note'].textContent).toContain('tun 参数已停用');
     expect(app.els['sub-note'].textContent).toContain('409');
   });
 

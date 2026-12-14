@@ -6,7 +6,7 @@
 #   proxy   → 用户显式开启，交给现有 TUN / 分流，不绑 WAN
 #   tun     → 按 T1 停用，鉴权通过后直接 409 proxy-disabled
 #
-# 代理通道与两跳编排都已移除，本脚本不自己重试，也不回落到代理。
+# 两跳编排已移除：一次请求只走一条通道，不自己重试，也不从直连回落到代理。
 #
 # 调用：POST /cgi-bin/mihomo-sub
 #       Authorization: Bearer <config.yaml 里的 secret>
@@ -124,10 +124,12 @@ if [ "$given" != "$want" ]; then
     fail '403 Forbidden' 'bad secret' 'bad-secret'
 fi
 
-# T1：代理通道停用。显式 tun 在鉴权之后才回 409——未鉴权的请求
-# 不应该知道服务端支持哪些路由。直连是唯一通道，URL 解析之前就定死。
+# 通道在鉴权之后才定，未鉴权的请求不该知道服务端支持哪些路由：
+#   tun    → 旧参数，已停用，直接 409 proxy-disabled
+#   proxy  → 显式开启，走现有 TUN / 分流
+#   其它   → direct（默认）
 case "$route" in
-    tun) fail '409 Conflict' '订阅拉取不走代理通道（T1 已停用 tun）' 'proxy-disabled' ;;
+    tun) fail '409 Conflict' '旧参数 route=tun 已停用，代理拉取请改用 route=proxy' 'proxy-disabled' ;;
     proxy) ROUTE='proxy' ;;
     *) ROUTE='direct' ;;
 esac

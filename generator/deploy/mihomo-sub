@@ -421,8 +421,7 @@ pick_wan() {
     WAN=${MIHOMO_SUB_WAN:-$WAN}
 }
 
-# 显式代理拉取：优先本机 mihomo 的 mixed/socks/http 端口；
-# 没有端口但已有 TUN / 分流网卡时，直接让现有分流接管，不额外要求开端口。
+# 显式代理拉取：只使用现有 TUN / 分流网卡，不再探测本机代理端口。
 tun_available() {
     command -v ip >/dev/null 2>&1 || return 1
     ip -o link show 2>/dev/null | grep -Eiq '(^|[^a-z0-9])(tun|utun|Meta|mihomo)'
@@ -430,21 +429,7 @@ tun_available() {
 
 pick_proxy() {
     PROXY_OPT=''; PROXY_ARG=''
-    for _pk in mixed-port socks-port port; do
-        _pv=$(sed -n "s/^${_pk}:[[:space:]]*//p" "$CFG" 2>/dev/null | head -1 | tr -d '" ')
-        case "$_pv" in ''|*[!0-9]*) continue ;; esac
-        [ "$_pv" -gt 0 ] && [ "$_pv" -lt 65536 ] || continue
-        if [ "$_pk" = socks-port ]; then
-            PROXY_OPT='--socks5-hostname'; PROXY_ARG="127.0.0.1:$_pv"
-        else
-            PROXY_OPT='--proxy'; PROXY_ARG="http://127.0.0.1:$_pv"
-        fi
-        return 0
-    done
-    if tun_available; then
-        return 0
-    fi
-    return 1
+    tun_available
 }
 
 # 解析通道：只允许「证书校验通过的 HTTPS DoH」。
@@ -1139,9 +1124,7 @@ hop_fetch() {
     # IPv6 字面量不传 --resolve：curl 不接受 IPv6 写法的 CURLOPT_RESOLVE 条目
     # （rc=49），而 URL 里已经是 [地址]，连接目标本来就已固定。
     if [ "$ROUTE" = proxy ]; then
-        if [ -n "$PROXY_OPT" ]; then
-            set -- "$@" "$PROXY_OPT" "$PROXY_ARG"
-        fi
+        : # 走现有 TUN / 分流，不加 --interface / --resolve
     else
         case "$U_HOST" in
             *:*) ;;

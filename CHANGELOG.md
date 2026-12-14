@@ -9,15 +9,18 @@
 - 订阅拉取曾保留 `?route=tun` 代理通道，直连失败后自动降级到本机 mihomo 或 TUN（`tun-port` / `tun-plain`）：现收敛为单通道，`route=tun` 在鉴权后、URL 解析前返回 `409 proxy-disabled`；WAN 接口缺失或绑定失败返回 `409 direct-unavailable`
 - 回环地址在无默认路由的环境被 `409 direct-unavailable` 误杀：现回环目标不再要求 WAN 接口存在，非回环目标仍 fail-closed，缺 WAN 时返回 `409 direct-unavailable`
 - 回环订阅目标在 IPv6 下仍不可用：`hop_fetch` 对 `[::1]` 也传 `--resolve`，curl 以 `(49) Couldn't parse CURLOPT_RESOLVE entry` 拒收，`MIHOMO_SUB_ALLOW_LOOPBACK=1` 放行的 `::1` 实际连不通：现 IPv6 字面量不再传 `--resolve`（URL 内已是 `[地址]`，连接目标本就固定），`127.0.0.1` 与域名路径不变
+- 订阅目标只查 A 记录这一限制此前未声明，文档写「追到最终 A / AAAA」与实际行为不符：单栈 IPv6 订阅源（只有 AAAA、没有 A）会拿到合法 NODATA 并按 `502 dns-fail` 拒绝，属于既有设计，本轮只改文档如实说明；经 IPv6 出口拉订阅另开 P1-3.1
 
 ### 变更
 
 - 订阅前端单通道化：删除「经 mihomo 重试」按钮、`lastUrl` 与 `forceTun` 分支，拉取固定 `route=direct`，失败只报错不再改道；新增 `proxy-disabled` / `dns-fail` 文案，重写 `direct-unavailable` 提示
-- `docs/ARCHITECTURE.md` 同步单通道模型：移除 `tun-port` / `tun-plain` 与两跳 hop2 描述，补 `proxy-disabled` / `dns-fail` / `direct-unavailable` 的触发条件
+- `docs/ARCHITECTURE.md` 同步单通道模型：移除 `tun-port` / `tun-plain` 与两跳 hop2 描述，补 `proxy-disabled` / `dns-fail` / `direct-unavailable` 的触发条件；补「订阅目标只解析 A」的限制说明，并按套件列出可跑环境（Windows 上的订阅 CGI 套件不构成证据）
+- 删除已失效的 `tests/test_a3_tun_dns.sh`：其依赖的 `tun_target_bad` 已随 P1-B 移除，文件必然报「未定义」，且从未进入 CI 与 `tools/check-shell.sh` 清单；`route=tun` 现由 `generator/tests/cgi/subscription.test.sh` 的 `409 proxy-disabled` 断言覆盖
 
 ### 新增
 
 - 生成器单测 `generator/tests/unit/subscription-client.test.mjs`：覆盖单次拉取、四类失败分支与导入前缀（T1–T9），单测总数 496 → 506
+- 回滚回归 `tests/test_core_rollback.sh` 由 3 条补到 6 条：新增「备份写回失败不谎称已回滚」「升级前无旧核心时如实报无版本可回滚」「下载返回成功但文件为空仍回滚且不报已装」，并用 `sleep` 桩把整轮 15 次轮询压成瞬时，套件耗时 90 秒降到 1 秒内
 - 服务端用例补空主机名字面量（C197–C200）：`url_parse` 对 `http://`、`http:///path`、`http://user@/x` 一律判失败，正常带端口 URL 仍解析出 `host` / `port`
 - 证据套件 `tests/test_p1e_c4_tls.sh`（18 条）：C-4 回环开关两态（C209–C215）、P1-7 四类证书实连（C201–C204）、P1-6 抓包断言 TLS 目标与 DNS 查询名（C216–C218），另有 4 条静态校验 `doh_fetch` 无 `-k` / `--cacert` 且只信系统 CA。CI 挂到 `test_b1_fixes` 之后，只跑静态 / 证书 / C-4 离线段；P1-6 需 `P1E_NET=1` 在受控主机执行（共享 runner 的背景 DNS 与 443 流量会污染抓包断言），未开启或缺少 root / tcpdump 时段落记 SKIP，不计 PASS
 

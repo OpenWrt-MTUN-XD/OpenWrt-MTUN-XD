@@ -1905,22 +1905,17 @@ uhttpd_restart() {
 
 # 摘掉 80 端口的挂载。
 # 返回 0 = 已还原；1 = 一步都没动、配置原样（调用方可以放心回滚）；
+#      2 = HAProxy 已停、但退出没走完（helper 返回 2）—— uhttpd 的 listen 已被
+#          helper 改写，调用方绝不能把「listen 80 + 反向代理」的旧配置写回去；
 #      3 = 条目已摘，但 uhttpd 没重启成功 —— 此时不回滚：把条目写回去只会让
 #          「HAProxy 已停、nginx 已改」的环境更乱，由调用方如实报「未生效」。
 expose_off() {
     local changed=0
-    # HAProxy 路径分流：停服务、恢复 uhttpd 原来的 80 监听。
-    if [ -f "$HAPROXY_STATE" ]; then
-        if [ -x "$HAPROXY_HELPER" ] && sh "$HAPROXY_HELPER" off >/dev/null 2>&1; then
-            changed=1
-        else
-            # ⚠️ 绝不能在这里 stop/disable 系统的 haproxy：那可能是外部实例。
-            # ⚠️ 也绝不能接着去摘 uhttpd 的条目：HAProxy 还占着 80，把「另一条路」也拆了，
-            #    面板会两头都进不去。就地停手，交给调用方重试（卸载侧还有备份回滚兜底）。
-            say "✘ 80 端口：HAProxy 未退出 —— uhttpd 配置未改动，重试即可"
-            return 1
-        fi
-    fi
+    # ⚠️ 顺序是硬约束：nginx → strip → HAProxy → restart。
+    #    HAProxy 的 off 是不可逆的一步（停自有实例、restore uhttpd、删 state/CFG/
+    #    INIT/BAK、disable 自启），成功之后回不到「HAProxy 占 80」的形态。所以它必须
+    #    排在最后一个可能产生不可逆副作用的阶段：前面 nginx / strip 任何一步失败时
+    #    它还没动过，调用方按备份回滚就能拿回一致且可用的状态。
     # nginx 那套（Kwrt / QWRT）先摘：它会删掉 nginx 的 locations、把 uhttpd.main 的
     # enabled 还原回去，并留一个 expose-off 标记（跟我们这里的语义一致）。
     # ⚠️ 它改的是 uhttpd.main.enabled，所以也要算「动过配置」，下面必须重启 uhttpd。
@@ -1949,6 +1944,27 @@ expose_off() {
     # ⚠️ 不删 $EXPOSE_STATE：它记的是"我们写过哪几条"。删了它，下一次 `expose on` 的
     #    strip 就只能退回按名字判 —— 用户自己挂的 /ui、/dns 会被一起当我们的删掉。
     #    条目已经摘干净了，留着这份记录没有副作用。
+    # ⚠️ HAProxy 放最后。绝不能在这里 stop/disable 系统的 haproxy：那可能是外部实例。
+    if [ -f "$HAPROXY_STATE" ]; then
+        # helper 的返回码是有语义的，不能一律当「还在」：
+        #   0 = 已完整退出；1 = 没停掉、什么都没动；2 = 停了但没走完。
+        _hrc=1
+        if [ -x "$HAPROXY_HELPER" ]; then
+            sh "$HAPROXY_HELPER" off >/dev/null 2>&1
+            _hrc=$?
+        fi
+        case "$_hrc" in
+        0) changed=1 ;;
+        2)
+            # 实例已经停了，uhttpd 的 listen 也被它改写（退回 80），但服务没起来。
+            # 这时候把「listen 80 + 反向代理」的旧配置写回去，80 就彻底没人听了。
+            say "✘ 80 端口：HAProxy 已停止、退出未走完 —— uhttpd 配置可能已被改动，不再回滚"
+            return 2 ;;
+        *)
+            say "✘ 80 端口：HAProxy 未退出 —— 重试即可"
+            return 1 ;;
+        esac
+    fi
     rm -f "$EXPOSE_ADDR_CACHE" "$EXPOSE_BAK"
     : > "$EXPOSE_OFF_MARK"            # 记下"是人主动关的" ⇒ setup / install.sh 不再自动开回来
     if [ "$changed" = 1 ]; then
@@ -2033,6 +2049,11 @@ expose_strip() {
 # ⚠️ 这一步会改 uhttpd 配置，是整轮卸载里唯一可能失败的步骤，所以先把 uhttpd 配置
 #    备份到 /tmp：HAProxy / nginx 的 helper 做到一半失败时写回去，不留「配置已改、
 #    服务没起来」的半截状态。备份都做不出来就不动手 —— 宁可中止卸载，也不冒这个险。
+# ⚠️ 但 HAProxy 那一半是**不可逆**的：它的 off 成功 = 停进程、删 state/CFG/INIT/BAK、
+#    disable 自启，并且 helper 自己已经把 uhttpd 恢复成 install 前的 80 监听。
+#    此后再失败，若还拿 _upbak（卸载前、等 HAProxy 转发的那份配置）写回去，就会
+#    得到一个「等一个已经不存在的前端」的配置 —— 80 端口当场没人监听。
+#    所以：进函数先记 HAProxy 在不在；回滚时它已经不在了，就只回滚可回滚的那半。
 expose_purge() {
     # 回滚失败时留给管理员手工恢复的备份路径（多个用空格分隔）
     EXPOSE_ROLLBACK_BAK=''
@@ -2071,6 +2092,16 @@ expose_purge() {
         rm -f "$_upbak" "$_ngbak"
         return 5
     fi
+    if [ "$_orc" = 2 ]; then
+        # HAProxy 已经停了、只是没走完退出流程：uhttpd 的 listen 已被 helper 改写。
+        # 写回旧备份会让 80 没人听，所以不回滚 —— 备份留着让人看现场。
+        EXPOSE_ROLLBACK_BAK=''
+        [ -n "$_upbak" ] && EXPOSE_ROLLBACK_BAK="$_upbak"
+        [ -n "$_ngbak" ] && EXPOSE_ROLLBACK_BAK="${EXPOSE_ROLLBACK_BAK:+$EXPOSE_ROLLBACK_BAK }$_ngbak"
+        say "✘ 80 端口：HAProxy 退出中断 —— uhttpd 配置可能已部分改动，未做回滚"
+        say "  备份保留在 ${EXPOSE_ROLLBACK_BAK:-（无备份）}"
+        return 6
+    fi
     if [ "$_orc" != 0 ]; then
         # 一个备份都没有 ⇒ 没有配置文件被我们改过，谈不上回滚，直接中止即可
         if [ -z "$_upbak" ] && [ -z "$_ngbak" ]; then
@@ -2079,6 +2110,14 @@ expose_purge() {
         fi
         # ⚠️ 一律 cp -p：备份是 mktemp 出来的 600，普通 cp 到已存在的目标
         #    不会改权限，回滚后原配置就从 644 变成 600 了。
+        # ⚠️ 这里不再判断 HAProxy 是否「已经退出」，一律写回。理由：
+        #    · helper off 成功 ⇒ uhttpd 已被它恢复成 install 前的样子；此时若
+        #      restart 再失败，expose_off 返回的是 3，上面那个分支直接 return 5，
+        #      根本走不到这儿回滚（写回旧备份反而会把 80 弄成没人监听）。
+        #    · 能走到这儿的场合，off 一定没成功 ⇒ HAProxy 还在，写回旧备份是对的。
+        #    · helper 缺失、status 查询失败这些「查不到」的情况：helper 的 status
+        #      只有 0/1 两态，1 既可能是「没在跑」也可能是「查不出来」，分不开。
+        #      分不开就不猜 —— 按「还在」处理。
         _rb=0
         if [ -n "$_upbak" ]; then
             cp -p "$_upbak" "$_upcfg" 2>/dev/null || _rb=1
@@ -2559,9 +2598,15 @@ uninstall_all() {
         ;;
     *)
         say "✘ 80 端口还原失败，已中止卸载（核心与面板都完整，什么都没删）"
-        if [ "$_eprc" = 4 ]; then
+        case "$_eprc" in
+        4)
             say "⚠️ 配置也未能自动回滚 —— 请手工恢复备份：${EXPOSE_ROLLBACK_BAK:-（无备份）}"
-        fi
+            ;;
+        6)
+            say "⚠️ HAProxy 已停止但退出未走完，uhttpd 配置可能已被改动、未做回滚"
+            say "   请检查 80 端口与 ${UHTTPD_CFG:-/etc/config/uhttpd}；备份：${EXPOSE_ROLLBACK_BAK:-（无备份）}"
+            ;;
+        esac
         uninstall_state_restore
         if [ "${_u_mh_run:-0}" = 1 ]; then
             _uw=0

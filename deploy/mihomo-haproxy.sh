@@ -48,6 +48,138 @@ current_has_http80() {
     return 1
 }
 
+# 80 上处于 LISTEN 的 socket inode（IPv4、IPv6 都看）。
+# /proc/net/tcp 的 local_address 形如 00000000:0050，端口是十六进制 0050；
+# 第 4 列 st 为 0A 表示 LISTEN，第 10 列是 inode。
+# 列出 80 端口上的 LISTEN socket inode。
+# 返回 0 两张表都读到 / 1 连 IPv4 表都读不到 / 2 只有 IPv4（IPv6 侧不可读）。
+# 只读到一张表不能算完整的 IPv4+IPv6 检查。
+listen_inodes() {
+    local o4 o6 n4=0 n6=0
+    # -r 只说明能打开，不代表读得完。以 awk 的退出码为准，
+    # 并且先攒在变量里 —— 读到一半失败时不能把半截 inode 列表交出去。
+    if [ -r /proc/net/tcp ]; then
+        if o4=$(awk 'NR > 1 && $4 == "0A" && $2 ~ /:0050$/ { print $10 }' /proc/net/tcp 2>/dev/null); then
+            n4=1
+        fi
+    fi
+    if [ -r /proc/net/tcp6 ]; then
+        if o6=$(awk 'NR > 1 && $4 == "0A" && $2 ~ /:0050$/ { print $10 }' /proc/net/tcp6 2>/dev/null); then
+            n6=1
+        fi
+    fi
+    [ "$n4" = 1 ] || return 1
+    [ "$n6" = 1 ] || return 2
+    [ -n "$o4" ] && printf '%s\n' "$o4"
+    [ -n "$o6" ] && printf '%s\n' "$o6"
+    return 0
+}
+
+# inode 是否在这个列表里。列表是 listen_inodes 的原始输出（换行分隔），
+# 先换成空格再比 —— 直接在两边加空格会让第二个及以后的 inode 永远匹配不上。
+inode_hit() {
+    local list
+    list=$(printf '%s' "$2" | tr '\n' ' ')
+    case " $list " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}
+
+# 进程启动时刻（/proc/PID/stat 的 starttime），用来判断两次读之间 PID 有没有被复用。
+pid_start() {
+    local line
+    line=$(sed -n '1p' "/proc/$1/stat" 2>/dev/null) || return 1
+    [ -n "$line" ] || return 1
+    line=${line##*\) }
+    set -- $line
+    [ $# -ge 20 ] || return 1
+    shift 19
+    printf '%s' "$1"
+}
+
+# exe 路径是不是 uhttpd 本体。可执行文件被删掉后内核会追加 " (deleted)"，
+# 那仍然是同一个二进制，必须认。
+exe_is_uhttpd() {
+    case "${1% (deleted)}" in
+        */uhttpd) return 0 ;;
+    esac
+    return 1
+}
+
+# 这个 pid 是不是 uhttpd 本体。
+# exe 读得到就以它为准，命令行说什么都不采信；
+# exe 读不到才退回 argv[0]，而且必须确认 cmdline 前后是同一个活进程。
+pid_is_uhttpd() {
+    local exe a0 s0 s1
+    exe=$(readlink "/proc/$1/exe" 2>/dev/null)
+    if [ -n "$exe" ]; then
+        exe_is_uhttpd "$exe"
+        return $?
+    fi
+    s0=$(pid_start "$1")
+    [ -n "$s0" ] || return 1
+    a0=$(tr '\0' '\n' < "/proc/$1/cmdline" 2>/dev/null | head -1)
+    s1=$(pid_start "$1")
+    [ "$s0" = "$s1" ] || return 1
+    case "$a0" in
+        uhttpd|*/uhttpd) return 0 ;;
+    esac
+    return 1
+}
+
+# 80 的监听者是不是 uhttpd 进程。
+# 「端口有人在听」和「uhttpd 的配置里有 80」都只是必要条件：用户自装的 nginx
+# 占着 80 时两条同时成立而 uhttpd 根本没起来。只有持有那个监听 socket 的进程
+# 才能说明接管，所以按 /proc/net/tcp 的 inode 反查 /proc/*/fd。
+uhttpd_owns_80() {
+    local inos rc ino d e lnk s0 s1 hit
+    inos=$(listen_inodes)
+    rc=$?
+    if [ "$rc" = 1 ]; then
+        printf '（读不到 /proc/net/tcp，无法确认 80 的持有者）\n' >&2
+        return 1
+    fi
+    if [ "$rc" = 2 ]; then
+        printf '（/proc/net/tcp6 不可读，IPv6 侧无法确认）\n' >&2
+        return 1
+    fi
+    if [ -z "$inos" ]; then
+        printf '（80 上没有任何监听）\n' >&2
+        return 1
+    fi
+    for d in /proc/[0-9]*; do
+        [ -d "$d/fd" ] || continue
+        # 整个 PID 的扫描用启动时刻夹起来：读 fd 之前记一次，确认身份之后再记一次。
+        # 两次不一致说明这个 PID 在扫描期间退出并被复用了，
+        # 否则就可能把「旧进程持有的 inode」和「新进程的 uhttpd 身份」拼在一起。
+        s0=$(pid_start "${d##*/}")
+        [ -n "$s0" ] || continue
+        hit=0
+        for e in "$d"/fd/*; do
+            lnk=$(readlink "$e" 2>/dev/null) || continue
+            case "$lnk" in
+                socket:\[*\])
+                    ino=${lnk#socket:[}
+                    ino=${ino%]}
+                    ;;
+                *) continue ;;
+            esac
+            if inode_hit "$ino" "$inos"; then
+                hit=1
+                break
+            fi
+        done
+        [ "$hit" = 1 ] || continue
+        pid_is_uhttpd "${d##*/}" || continue
+        s1=$(pid_start "${d##*/}")
+        [ "$s0" = "$s1" ] || continue
+        return 0
+    done
+    printf '（持有 80 的进程不是 uhttpd）\n' >&2
+    return 1
+}
+
 # 按原始 listen_http 生成 bind，不因为走了 HAProxy 就擅自监听所有网卡。
 listen_binds() {
     local v addr seen='' out=''
@@ -113,6 +245,20 @@ pid_alive() {
     return 0
 }
 
+# 活着、不是僵尸、而且命令行里仍然带着本套件的配置路径。
+# ⚠️ 只看 pid_alive 不够：PID 会被复用，原来的 HAProxy 死了、这个号被别的进程
+#    占了，kill -0 照样成功。那样 `kill -9` 会打到无关进程上，最后的存活检查
+#    也会把复用者当成「我们的实例还在」，把 off 误判成失败。
+pid_is_ours() {
+    local st cmd
+    pid_alive "$1" || return 1
+    cmd=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)
+    case "$cmd" in
+        *"$CFG"*) return 0 ;;
+    esac
+    return 1
+}
+
 stop_haproxy() {
     local d p pids='' seen='' cmd='' i=0 alive=''
     # 只收 cmdline 含本配置的进程（防重复 install 留下两个实例）。
@@ -139,13 +285,14 @@ stop_haproxy() {
         i=$((i + 1))
         alive=''
         for p in $seen; do
-            pid_alive "$p" && alive="$alive $p"
+            pid_is_ours "$p" && alive="$alive $p"
         done
         [ -z "$alive" ] && break
         sleep 1
     done
     for p in $seen; do
-        pid_alive "$p" || continue
+        # 只对「确认还是我们那个进程」的 PID 上 -9：PID 被复用时它已经是别人的了。
+        pid_is_ours "$p" || continue
         kill -9 "$p" 2>/dev/null || true
     done
     i=0
@@ -153,13 +300,13 @@ stop_haproxy() {
         i=$((i + 1))
         alive=''
         for p in $seen; do
-            pid_alive "$p" && alive="$alive $p"
+            pid_is_ours "$p" && alive="$alive $p"
         done
         [ -z "$alive" ] && break
         sleep 1
     done
     for p in $seen; do
-        pid_alive "$p" && return 1
+        pid_is_ours "$p" && return 1
     done
     rm -f "$PID"
     return 0
@@ -374,6 +521,17 @@ uhttpd_has_8080() {
 
 off() {
     local i=0 failed=0
+    # 返回码契约 —— 调用方必须区分，不能把非 0 一律当成「HAProxy 还在」：
+    #   0  已完整退出：80 上确实是 uhttpd（它自己的配置里含 80），自有
+    #      cfg/init/PID/快照都已删除
+    #   1  uhttpd 配置与快照没被碰过，回滚是安全的。但这**不等于**什么都没发生：
+    #      多实例时可能停掉了其中一个、另一个没停掉，所以也不能据此断定
+    #      「HAProxy 一定还在」。调用方要恢复旧配置，得自己确认还有可用实例。
+    #   2  已进入不可逆阶段：restore_uhttpd 已经跑过 —— 它可能什么都没改
+    #      （uhttpd 本来就不在 8080 时第一行就 return 0）、可能改了一半、
+    #      也可能只改了 /tmp/.uci 暂存区；实例也已经停了。
+    #      现场可能发生部分改变。调用方绝不能把「listen 80 + 反向代理」的旧配置
+    #      写回去，那会造出一个等不到 HAProxy 的 80。快照仍在，留给管理员看现场。
     # 没有安装痕迹就不要动 uhttpd：这可能是原生/nginx 路径，只是有人误跑了 off。
     if [ ! -f "$STATE" ] && [ ! -f "$UHTTPD_BAK" ] && [ ! -f "$CFG" ] && [ ! -f "$INIT" ]; then
         printf 'off\n'
@@ -381,6 +539,8 @@ off() {
     fi
     stop_haproxy || { printf '✘ 自有 HAProxy 无法停止，保持原样\n' >&2; return 1; }
     restore_uhttpd || failed=1
+    # restart 自己的返回码要单独看：80 上有人监听**不等于** uhttpd 接管了 80，
+    # 用户自装的 nginx 占着 80 时 netstat 照样通过。
     /etc/init.d/uhttpd restart >/dev/null 2>&1 || failed=1
 
     # 还原完确认 80 真的恢复；失败则把我们的实例拉回原样，不能停在半关状态。
@@ -397,21 +557,43 @@ off() {
             [ -x "$INIT" ] && "$INIT" enable >/dev/null 2>&1 || true
             [ -x "$INIT" ] && "$INIT" start >/dev/null 2>&1 || true
             printf '✘ 80 端口未恢复 —— 已把 MTUN-XD HAProxy 拉回；快照保留在 %s，修复后请重新执行 off\n' "$UHTTPD_BAK" >&2
-            return 1
+            # 实例虽然被拉回来了，但 uhttpd 的 listen 已经被 restore_uhttpd 改过，
+            # 现场不再是原样 —— 按契约返回 2，别让调用方以为可以照旧回滚。
+            return 2
         fi
-        restore_uhttpd >/dev/null 2>&1 || true
-        /etc/init.d/uhttpd restart >/dev/null 2>&1 || true
+        # 重试要重新评估 failed，而且 restore 与 restart 两步都要算：
+        # 只盯 restart 的返回码，会把「配置文件没恢复、进程恰好起来了」当成成功。
+        failed=0
+        restore_uhttpd >/dev/null 2>&1 || failed=1
+        /etc/init.d/uhttpd restart >/dev/null 2>&1 || failed=1
         i=0
         while [ "$i" -lt 10 ]; do
             netstat -lnt 2>/dev/null | grep -q ':80 ' && break
             i=$((i + 1)); sleep 1
         done
-        if ! netstat -lnt 2>/dev/null | grep -q ':80 '; then
+        # restart 自己报了失败就直接收手：这时 80 上有监听，多半是别人的。
+        if [ "$failed" = 1 ] || ! netstat -lnt 2>/dev/null | grep -q ':80 '; then
             printf '✘ 80 端口未恢复，uhttpd 也回不到安装前；快照保留在 %s，请先修复 uhttpd 后执行 off\n' "$UHTTPD_BAK" >&2
-            return 1
+            # 走到这里：实例已停、uhttpd 退不回安装前 ⇒ 现场已不可逆，返回 2。
+            return 2
         fi
     fi
     # 只有确认 80 已由 uhttpd 接管，才允许关闭自启和删文件。
+    # ⚠️ 上面两处判断看的是「80 上有人在听」，那不一定是 uhttpd：用户自装的
+    #    nginx 之类占着 80 时，uhttpd 其实没起来却照样被判成功，快照一删就再也
+    #    回不去了。所以这里再独立查一次 uhttpd 自己的监听配置。
+    #    走到这一步说明 restore_uhttpd 的 commit 已经成功（commit 失败会把
+    #    failed 置 1，走不到这儿），所以读到的是落盘后的值。
+    if ! current_has_http80; then
+        printf '✘ 80 端口有监听但不是 uhttpd（它自己的配置里没有 80）—— 保留快照 %s，请检查后重试\n' "$UHTTPD_BAK" >&2
+        return 2
+    fi
+    # 配置里有 80、restart 也报了成功，仍然只说明「应该由 uhttpd 听」。
+    # 只有持有 80 那个监听 socket 的进程才说明它真的接管了。
+    if ! uhttpd_owns_80; then
+        printf '✘ 无法确认 80 已由 uhttpd 接管 —— 保留快照 %s，请检查后重试\n' "$UHTTPD_BAK" >&2
+        return 2
+    fi
     [ -x "$INIT" ] && "$INIT" disable >/dev/null 2>&1 || true
     rm -f "$STATE" "$CFG" "$INIT" "$PID" "$UHTTPD_BAK"
     [ -L /etc/rc.d/S99mtun-xd-haproxy ] && rm -f /etc/rc.d/S99mtun-xd-haproxy

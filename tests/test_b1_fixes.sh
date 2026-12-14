@@ -4,7 +4,30 @@
 #   原 10 条（1-10）语义不变，B1R 增 16 条（11-26），B1R2 增 7 条（27-33），
 #   B1R3 再增 5 条（34-38：回滚失败可判、strip 失败中止、nginx-only 入口），
 #   B1R4 再增 4 条（39-42：uci 读取异常、add_list 失败、权限保留、helper 改后失败），
-#   B1R5 再增 2 条（43-44：UCI 暂存事务边界、两处配置同时被改的回滚）：
+#   B1R5 再增 2 条（43-44：UCI 暂存事务边界、两处配置同时被改的回滚），
+#   B1R6 再增 4 条（45-48：HAProxy 已不可逆退出时，回滚不能把 uhttpd 写回
+#     「等一个已经不存在的前端」的形态），
+#   B1R7 改写 32/45/47/48 并增 49-51（expose_off 顺序改为 nginx → strip →
+#     HAProxy → restart；HAProxy 退出改用三重判据，不看 state 单点），
+#   B1R8 改写 46/49/51 并增 52-53（三重判据仍会把「查不到」当「已退出」；
+#     改为只认「我们自己调 off 且返回 0」这一个可靠信号），
+#   B1R9 增 54-58（helper off() 的失败阶段契约：1 = 没进入不可逆阶段，
+#     2 = 实例已停但没走完；54-56 抽真实 off() 函数体跑，57 测外层分流），
+#   B1R10 改 55/58 并增 59-60（契约改成阶段语义：55 证明「配置没被改也算 2」；
+#     58 证明「80 有监听但不是 uhttpd」不许判成功；60 用假 /proc + 两个真实
+#     进程跑真实 pid_is_ours 判定，验证多实例部分停止仍报 1），
+#   B1R11 增 62-64（restart 的返回码与「80 有人听」分开判：62 证明 restart 失败时
+#     nginx 占着 80 也不许判成功；63 证明首次失败、重试成功仍要放行；64 证明
+#     restart 失败且 80 空时同样保留现场），
+#   B1R12 增 65-70（80 的监听者身份：65 证明 restart 成功但进程不是 uhttpd 仍要 2；
+#     66 证明真接管才放行；67 证明重试时 restore 失败也算失败；68 是 mock 生效护栏；
+#     69 验 listen_inodes 的端口/状态解析；70 用真实符号链接验 uhttpd_owns_80），
+#   B1R13 增 71-73（71 验 inode 列表换行匹配，中间/末尾的 inode 也要命中；
+#     72 验进程身份看 exe、退回 argv[0] 而不是全串包含；73 验读不到 /proc 与
+#     确实没监听两种情况都判「无法确认」），
+#   B1R14 增 74-77（exe 优先、删掉的可执行文件仍认、两张表分别判读取完整性、
+#     多 inode 里第二个属 uhttpd 也要认出来），
+#   B1R15 增 78（FD 扫描期间 PID 复用 → 不认定接管）：
 #     · strip_cron_entry —— 两次 grep 的 0/1/2 分开看（读失败必须报错）；
 #       同目录 mktemp 临时文件；写回后权限继承原文件；失败不留残留。
 #     · strip_legacy_config_dir —— 目录里**每一项**都必须是旧 kit；出现任何未知
@@ -95,6 +118,7 @@ xfile() {  # xfile <dir> <base>
     _xd=$1; _xb=$2
     for _xc in "$_xd/$_xb" "$_xd/$_xb.exe"; do
         : > "$_xc" 2>/dev/null || continue
+        chmod +x "$_xc" 2>/dev/null
         if [ -x "$_xc" ]; then printf '%s\n' "$_xc"; return 0; fi
         rm -f "$_xc" 2>/dev/null
     done
@@ -295,7 +319,7 @@ s=$(grep -n 'uninstall_state_snapshot$' "$MTUN" | head -1 | cut -d: -f1)
 ok "18（snapshot@$s < purge@$p）"
 
 echo "[19] 卸载中止：失败分支必须恢复服务"
-seg=$(sed -n "${p},$((p + 16))p" "$MTUN")
+seg=$(sed -n "${p},$((p + 28))p" "$MTUN")
 printf '%s\n' "$seg" | grep -Fq 'uninstall_state_restore' \
     || fail '19: expose_purge 失败分支里没有 uninstall_state_restore'
 ok '19'
@@ -464,7 +488,7 @@ EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/em"; EXPOSE_ADDR_CACHE="$PD/ec"; EXPOS
 [ -f "$EXPOSE_STATE" ] || fail '31: 失败时不该清状态文件（重试还要用）'
 ok '31'
 
-echo "[32] expose_off：HAProxy 没退出就停手，不再摘 uhttpd 条目"
+echo "[32] expose_off：HAProxy 没退出 → 返回 1，不误报成功"
 HAPROXY_STATE="$TMP/p32.state"; : > "$HAPROXY_STATE"
 HAPROXY_HELPER="$TMP/no-such-helper"
 NGINX_HELPER="$TMP/no-such-nginx"; NGINX_STATE="$TMP/no-such-nginx.state"
@@ -475,9 +499,9 @@ EXPOSE_ADDR_CACHE="$TMP/p32.ec"; EXPOSE_BAK="$TMP/p32.eb"; EXPOSE_OFF_MARK="$TMP
     expose_off >/dev/null 2>&1
 ); rc=$?
 [ "$rc" = 1 ] || fail "32: rc=$rc，期望 1"
-[ ! -s "$TMP/p32.strip" ] || fail '32: HAProxy 占着 80 还去摘 uhttpd（两头空，面板进不去）'
+[ -s "$TMP/p32.strip" ] || fail '32: 新顺序下 strip 应在 HAProxy 之前执行'
+[ -f "$HAPROXY_STATE" ] || fail '32: HAProxy 失败时状态被动了'
 ok '32'
-
 echo "[33] expose_purge：正常路径 → 返回 0，状态文件清掉"
 PD="$TMP/p33"; mkdir -p "$PD"
 UHTTPD_CFG="$PD/uhttpd"; printf 'orig\n' > "$UHTTPD_CFG"
@@ -724,4 +748,997 @@ expose_purge >/dev/null 2>&1; rc=$?
 rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
 ok '44'
 
-echo "✔ B1R5 tests passed (44 cases)"
+echo "[45] HAProxy off 成功 + uhttpd 重启失败 → 返回 5，不把 helper 恢复的配置改回旧备份"
+PD="$TMP/p45"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl"                 # 不存在：只有 HAProxy 这一条路
+NGINX_STATE="$PD/ngs"               # 不存在
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+HAPROXY_HELPER=$(xfile "$PD" "hph45") || fail '45: 造不出 haproxy helper'
+# 真实的 off 成功就是这样：恢复 uhttpd 到 install 前的 80 监听，然后删掉自己的 state
+printf '#!/bin/sh\nprintf "restored-uhttpd\\n" > "%s"\nrm -f "%s"\nexit 0\n' \
+    "$UHTTPD_CFG" "$HAPROXY_STATE" > "$HAPROXY_HELPER"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+HAPROXY_UHTTPD_BAK="$PD/hub"; HAPROXY_CFG="$PD/hc"; HAPROXY_PID="$PD/hp"; HAPROXY_INIT="$PD/hi"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+( uhttpd_restart() { return 1; }
+  uci() { case "$2" in get) return 0 ;; esac; return 1; }
+  expose_purge >/dev/null 2>&1 ); rc=$?
+[ "$rc" = 5 ] || fail "45: rc=$rc，期望 5（已摘条目但服务未重启，卸载继续）"
+[ "$(cat "$UHTTPD_CFG")" = restored-uhttpd ] \
+    || fail "45: uhttpd 被写回了旧备份（现在是 $(cat "$UHTTPD_CFG")）—— HAProxy 已不存在，80 会没人监听"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+ok '45'
+echo "[46] nginx 失败 → purge 回滚 uhttpd 与 locations，HAProxy 未被触碰"
+PD="$TMP/p46"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl";    printf 'orig-loc\n'     > "$NGINX_LOC"
+NGINX_STATE="$PD/ngs";  : > "$NGINX_STATE"
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+: > "$PD/calls"
+NGINX_HELPER=$(xfile "$PD" "ngx46") || fail '46: 造不出 nginx helper'
+printf '#!/bin/sh\necho nginx >> "%s"\nprintf "clobbered-loc\\n" > "%s"\nexit 1\n' \
+    "$PD/calls" "$NGINX_LOC" > "$NGINX_HELPER"
+HAPROXY_HELPER=$(xfile "$PD" "hph46") || fail '46: 造不出 haproxy helper'
+printf '#!/bin/sh\necho haproxy >> "%s"\nexit 0\n' "$PD/calls" > "$HAPROXY_HELPER"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+HAPROXY_UHTTPD_BAK="$PD/hub"; HAPROXY_CFG="$PD/hc"; HAPROXY_PID="$PD/hp"; HAPROXY_INIT="$PD/hi"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+expose_purge >/dev/null 2>&1; rc=$?
+[ "$rc" = 1 ] || fail "46: rc=$rc，期望 1"
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] \
+    || fail "46: uhttpd 没按备份回滚（$(cat "$UHTTPD_CFG")）"
+[ "$(cat "$NGINX_LOC")" = orig-loc ] || fail "46: locations 没恢复（$(cat "$NGINX_LOC")）"
+[ -f "$HAPROXY_STATE" ] || fail '46: HAProxy 失败时状态文件被删了'
+grep -q '^haproxy' "$PD/calls" && fail '46: nginx 失败时 HAProxy helper 不该被调用'
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+ok '46'
+echo "[47] strip 失败（uci 坏）→ HAProxy 未执行，uhttpd 按备份回滚"
+PD="$TMP/p47"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl"                 # 不存在
+NGINX_STATE="$PD/ngs"               # 不存在
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+HAPROXY_HELPER=$(xfile "$PD" "hph47") || fail '47: 造不出 haproxy helper'
+printf '#!/bin/sh\necho haproxy >> "%s"\nexit 0\n' "$PD/calls" > "$HAPROXY_HELPER"
+: > "$PD/calls"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+HAPROXY_UHTTPD_BAK="$PD/hub"; HAPROXY_CFG="$PD/hc"; HAPROXY_PID="$PD/hp"; HAPROXY_INIT="$PD/hi"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+uci() { return 1; }
+expose_purge >/dev/null 2>&1; rc=$?
+unset -f uci
+[ "$rc" = 1 ] || fail "47: rc=$rc，期望 1（已回滚）"
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] \
+    || fail "47: strip 失败时 uhttpd 应回到卸载前（现在是 $(cat "$UHTTPD_CFG")）"
+[ -f "$HAPROXY_STATE" ] || fail '47: HAProxy 状态被动了'
+grep -q '^haproxy' "$PD/calls" && fail '47: strip 失败后仍然执行了 HAProxy helper'
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+ok '47'
+echo "[48] expose_off：strip 失败 → HAProxy helper 一步都不许执行"
+PD="$TMP/p48"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'orig-uhttpd\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl";    printf 'orig-loc\n'    > "$NGINX_LOC"
+NGINX_STATE="$PD/ngs";  : > "$NGINX_STATE"
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+: > "$PD/calls"
+HAPROXY_HELPER=$(xfile "$PD" "hph48") || fail '48: 造不出 haproxy helper'
+printf '#!/bin/sh\necho haproxy >> "%s"\nexit 0\n' "$PD/calls" > "$HAPROXY_HELPER"
+NGINX_HELPER=$(xfile "$PD" "ngx48") || fail '48: 造不出 nginx helper'
+printf '#!/bin/sh\necho nginx >> "%s"\nexit 0\n' "$PD/calls" > "$NGINX_HELPER"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+uci() { return 1; }          # strip 读失败 → 返回 2
+expose_off >/dev/null 2>&1; rc=$?
+unset -f uci
+[ "$rc" = 1 ] || fail "48: rc=$rc，期望 1"
+grep -q '^nginx' "$PD/calls" || fail '48: nginx helper 应在 strip 之前执行'
+grep -q '^haproxy' "$PD/calls" && fail '48: strip 失败后仍然执行了 HAProxy helper'
+[ -f "$HAPROXY_STATE" ] || fail '48: HAProxy 状态被动了'
+ok '48'
+echo "[49] 三阶段顺序：nginx → strip → haproxy，共用同一份调用日志"
+PD="$TMP/p49"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'orig-uhttpd\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl";    printf 'orig-loc\n'    > "$NGINX_LOC"
+NGINX_STATE="$PD/ngs";  : > "$NGINX_STATE"
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+LOG="$PD/calls"; : > "$LOG"
+NGINX_HELPER=$(xfile "$PD" "ngx49") || fail '49: 造不出 nginx helper'
+printf '#!/bin/sh\necho nginx >> "%s"\nexit 0\n' "$LOG" > "$NGINX_HELPER"
+HAPROXY_HELPER=$(xfile "$PD" "hph49") || fail '49: 造不出 haproxy helper'
+printf '#!/bin/sh\necho haproxy >> "%s"\nexit 0\n' "$LOG" > "$HAPROXY_HELPER"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+( expose_strip() { echo strip >> "$LOG"; return 0; }
+  expose_off >/dev/null 2>&1 ); rc=$?
+[ "$rc" = 0 ] || fail "49: rc=$rc，期望 0"
+_seq=$(tr '\n' ' ' < "$LOG")
+[ "$_seq" = "nginx strip haproxy " ] \
+    || fail "49: 三阶段顺序不对：[$_seq]，期望 [nginx strip haproxy ]"
+ok '49'
+echo "[50] nginx 失败 → HAProxy helper 不得执行（不可逆的一步不能被提前触发）"
+PD="$TMP/p50"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'orig-uhttpd\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl";    printf 'orig-loc\n'    > "$NGINX_LOC"
+NGINX_STATE="$PD/ngs";  : > "$NGINX_STATE"
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+: > "$PD/calls"
+NGINX_HELPER=$(xfile "$PD" "ngx50") || fail '50: 造不出 nginx helper'
+printf '#!/bin/sh\necho nginx >> "%s"\nprintf "clobbered\\n" > "%s"\nexit 1\n' \
+    "$PD/calls" "$NGINX_LOC" > "$NGINX_HELPER"
+HAPROXY_HELPER=$(xfile "$PD" "hph50") || fail '50: 造不出 haproxy helper'
+printf '#!/bin/sh\necho haproxy >> "%s"\nexit 0\n' "$PD/calls" > "$HAPROXY_HELPER"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+expose_off >/dev/null 2>&1; rc=$?
+[ "$rc" = 1 ] || fail "50: rc=$rc，期望 1"
+grep -q '^haproxy' "$PD/calls" && fail '50: nginx 失败后仍然执行了 HAProxy helper'
+[ -f "$HAPROXY_STATE" ] || fail '50: HAProxy 状态被动了'
+ok '50'
+
+echo "[51] 查不到 HAProxy 状态 → 不许判定已退出，uhttpd 仍按备份回写"
+PD="$TMP/p51"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl"                 # 不存在
+NGINX_STATE="$PD/ngs"               # 不存在
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+HAPROXY_HELPER="$PD/no-such-helper" # 连查询手段都没有
+HAPROXY_PID="$PD/hp"                # PID 文件不存在
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+HAPROXY_UHTTPD_BAK="$PD/hub"; HAPROXY_CFG="$PD/hc"; HAPROXY_INIT="$PD/hi"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+# strip 失败的同时 state 凭空消失 —— 「查不到」不等于「已退出」
+( expose_strip() { rm -f "$HAPROXY_STATE"; return 2; }
+  expose_purge >/dev/null 2>&1 ); rc=$?
+[ "$rc" = 1 ] || fail "51: rc=$rc，期望 1"
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] \
+    || fail "51: state 查不到就把 uhttpd 留在半截状态（$(cat "$UHTTPD_CFG")）"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+ok '51'
+
+echo "[52] nginx、strip 都成功 → HAProxy 被实际调用且失败 → 回滚 uhttpd、状态保留"
+PD="$TMP/p52"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl";    printf 'orig-loc\n'     > "$NGINX_LOC"
+NGINX_STATE="$PD/ngs";  : > "$NGINX_STATE"
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+: > "$PD/calls"
+NGINX_HELPER=$(xfile "$PD" "ngx52") || fail '52: 造不出 nginx helper'
+printf '#!/bin/sh\necho nginx >> "%s"\nexit 0\n' "$PD/calls" > "$NGINX_HELPER"
+HAPROXY_HELPER=$(xfile "$PD" "hph52") || fail '52: 造不出 haproxy helper'
+printf '#!/bin/sh\necho haproxy >> "%s"\nexit 1\n' "$PD/calls" > "$HAPROXY_HELPER"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+HAPROXY_UHTTPD_BAK="$PD/hub"; HAPROXY_CFG="$PD/hc"; HAPROXY_PID="$PD/hp"; HAPROXY_INIT="$PD/hi"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+uci() { case "$2" in get) return 0 ;; esac; return 1; }
+expose_purge >/dev/null 2>&1; rc=$?
+unset -f uci
+[ "$rc" = 1 ] || fail "52: rc=$rc，期望 1"
+grep -q '^haproxy' "$PD/calls" || fail '52: HAProxy helper 没被实际调用'
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] \
+    || fail "52: HAProxy 失败后 uhttpd 没回滚（$(cat "$UHTTPD_CFG")）"
+[ "$(cat "$NGINX_LOC")" = orig-loc ] || fail "52: locations 没恢复"
+[ -f "$HAPROXY_STATE" ] || fail '52: HAProxy 失败时状态文件被删了'
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+ok '52'
+
+echo "[53] HAProxy helper 改了配置、删了 state 再返回失败 → 仍按「未确认退出」回滚"
+PD="$TMP/p53"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+NGINX_LOC="$PD/ngl"                 # 不存在
+NGINX_STATE="$PD/ngs"               # 不存在
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+HAPROXY_HELPER=$(xfile "$PD" "hph53") || fail '53: 造不出 haproxy helper'
+# 半执行后失败：改了 uhttpd、删了 state，然后 return 1
+printf '#!/bin/sh\nprintf "half-broken\\n" > "%s"\nrm -f "%s"\nexit 1\n' \
+    "$UHTTPD_CFG" "$HAPROXY_STATE" > "$HAPROXY_HELPER"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+HAPROXY_UHTTPD_BAK="$PD/hub"; HAPROXY_CFG="$PD/hc"; HAPROXY_PID="$PD/hp"; HAPROXY_INIT="$PD/hi"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+uci() { case "$2" in get) return 0 ;; esac; return 1; }
+expose_purge >/dev/null 2>&1; rc=$?
+unset -f uci
+[ "$rc" = 1 ] || fail "53: rc=$rc，期望 1"
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] \
+    || fail "53: state 被删就当成已退出、把 half-broken 留下了（$(cat "$UHTTPD_CFG")）"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+ok '53'
+
+# ── B1R9：helper 的 off() 失败阶段契约 ─────────────────────────────────
+# 抽的是真实函数体（deploy/mihomo-haproxy.sh 的 off()），不是 mock 返回值。
+# 只把写死的 /etc/init.d/uhttpd 换成桩、sleep 换成空操作，其余一行没改。
+HP_SRC="$ROOT/deploy/mihomo-haproxy.sh"
+OFF_FN="$TMP/hp_off.fn"
+awk '/^(off|current_listens|current_has_http80|listen_inodes|inode_hit|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+    | sed 's#/etc/init.d/uhttpd restart#initd_uhttpd_restart#g' > "$OFF_FN"
+[ -s "$OFF_FN" ] || fail 'B1R9: 抽不出 helper 的 off()'
+grep -q '^            return 2' "$OFF_FN" || fail 'B1R9: off() 里没有阶段 2 的返回'
+
+echo "[54] helper 准备阶段失败（实例没停掉）→ 返回 1，state 与 uhttpd 都是原样"
+PD="$TMP/p54"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { return 1; }
+  restore_uhttpd() { printf 'TOUCHED\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 0; }
+  netstat() { return 1; }
+  sleep() { :; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 1 ] || fail "54: rc=$rc，期望 1（未进入不可逆阶段）"
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] || fail '54: 准备阶段失败却改了 uhttpd'
+[ -f "$STATE" ] || fail '54: 准备阶段失败却删了 state'
+[ -f "$UHTTPD_BAK" ] || fail '54: 准备阶段失败却删了快照'
+[ ! -s "$PD/init.log" ] || fail '54: 准备阶段失败却动了自启动'
+ok '54'
+
+echo "[55] helper 停了实例、restore_uhttpd 什么都没改就返回 0 → 仍然返回 2"
+PD="$TMP/p55"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  # uhttpd 本来就不在 8080 时 restore_uhttpd 第一行就 return 0，什么都没改。
+  # 契约必须能容纳这种情况：进了不可逆阶段就是 2，不能因为「配置恰好没变」降级成 1。
+  restore_uhttpd() { return 0; }
+  uhttpd_has_8080() { return 0; }
+  initd_uhttpd_restart() { return 1; }
+  netstat() { return 1; }
+  sleep() { :; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "55: rc=$rc，期望 2（已进入不可逆阶段）"
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] \
+    || fail '55: 这个用例前提就是「配置没被改」，现在被改了，结论不成立'
+grep -qx enable "$PD/init.log" || fail '55: 没尝试把实例拉回（enable）'
+grep -qx start  "$PD/init.log" || fail '55: 没尝试把实例拉回（start）'
+[ -f "$UHTTPD_BAK" ] || fail '55: 失败路径把快照删了'
+ok '55'
+echo "[56] helper 停了实例、uhttpd 也退不回安装前 → 返回 2"
+PD="$TMP/p56"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-80-no-proxy\n' > "$UHTTPD_CFG"; return 1; }
+  uhttpd_has_8080() { return 1; }              # 已经不在 8080
+  initd_uhttpd_restart() { return 1; }
+  netstat() { return 1; }                      # 80 始终没人听
+  sleep() { :; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "56: rc=$rc，期望 2"
+[ -f "$UHTTPD_BAK" ] || fail '56: 失败路径把快照删了'
+ok '56'
+
+echo "[57] 外层收到 helper 的 2 → 不回写旧配置、返回 6、备份保留"
+PD="$TMP/p57"; mkdir -p "$PD"
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+HAPROXY_STATE="$PD/hs"; : > "$HAPROXY_STATE"
+HAPROXY_HELPER=$(xfile "$PD" "hph57") || fail '57: 造不出 helper'
+# 真实 helper 走到不可逆失败时就是这样：实例停了、listen 已被改成 80、返回 2
+printf '#!/bin/sh\nprintf "listen-80-only\\n" > "%s"\nrm -f "%s"\nexit 2\n' \
+    "$UHTTPD_CFG" "$HAPROXY_STATE" > "$HAPROXY_HELPER"
+NGINX_LOC="$PD/ngl"; NGINX_STATE="$PD/ngs"
+EXPOSE_STATE="$PD/es"; : > "$EXPOSE_STATE"
+EXPOSE_ADDR_CACHE="$PD/eac"; EXPOSE_BAK="$PD/eb"; EXPOSE_OFF_MARK="$PD/eom"
+HAPROXY_UHTTPD_BAK="$PD/hub"; HAPROXY_CFG="$PD/hc"; HAPROXY_PID="$PD/hp"; HAPROXY_INIT="$PD/hi"
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+uci() { case "$2" in get) return 0 ;; esac; return 1; }
+expose_purge >/dev/null 2>&1; rc=$?
+unset -f uci
+[ "$rc" = 6 ] || fail "57: rc=$rc，期望 6（未敢回滚，不是回滚失败）"
+[ "$(cat "$UHTTPD_CFG")" = listen-80-only ] \
+    || fail "57: 把旧配置写回去了（$(cat "$UHTTPD_CFG")）—— 80 会没人听"
+[ -n "$EXPOSE_ROLLBACK_BAK" ] || fail '57: 没留下备份路径'
+rm -f /tmp/mtun-uhttpd.* /tmp/mtun-ngloc.* 2>/dev/null
+ok '57'
+
+echo "[58] 80 有监听但 uhttpd 配置里没有 80 → 不能判定成功，必须保留快照"
+PD="$TMP/p58"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-8080\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 0; }
+  # 80 上确实有人在听，但不是 uhttpd（比如用户自己装的 nginx）
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:8080\n'; return 0 ;; esac; return 1; }
+  # 身份检查放行，逼着 current_has_http80 自己做判断
+  uhttpd_owns_80() { return 0; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "58: rc=$rc，期望 2（80 上的监听不是 uhttpd）"
+[ -f "$UHTTPD_BAK" ] || fail '58: 把快照删了'
+[ -f "$STATE" ] || fail '58: 把状态文件删了'
+[ -f "$INIT" ] || fail '58: 把自启脚本删了'
+[ -f "$CFG" ] || fail '58: 把配置删了'
+grep -qx disable "$PD/init.log" 2>/dev/null && fail '58: 不该关自启动'
+ok '58'
+
+echo "[59] 完整成功对照组：配置含 80 + 80 有监听 → 返回 0，现场全清"
+PD="$TMP/p59"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-80\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 0; }
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  uhttpd_owns_80() { return 0; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 0 ] || fail "59: rc=$rc，期望 0"
+[ ! -f "$STATE" ] || fail '59: 成功路径没删 state'
+[ ! -f "$UHTTPD_BAK" ] || fail '59: 成功路径没删快照'
+[ ! -f "$CFG" ] || fail '59: 成功路径没删 cfg'
+[ ! -f "$INIT" ] || fail '59: 成功路径没删 init'
+grep -qx disable "$PD/init.log" || fail '59: 成功路径没关自启动'
+ok '59'
+
+echo "[60] 多实例：一个已经停了、另一个还活着 → 返回 1，uhttpd/快照/自启都不动"
+PD="$TMP/p60"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+
+# 两个真实进程 + 假 PROCROOT。识别逻辑（扫 /proc、读 cmdline 比对 $CFG、
+# 僵尸判断）全部跑真实代码，只把 kill 换成本用例的受控桩。
+PROCROOT="$PD/proc"; mkdir -p "$PROCROOT"
+# 两个真实进程由子 shell 派生（父进程不是本脚本），杀掉时不会有作业通知
+( sleep 60 >/dev/null 2>&1 & echo $! > "$PD/pa.pid" )
+( sleep 60 >/dev/null 2>&1 & echo $! > "$PD/pb.pid" )
+PA=$(cat "$PD/pa.pid"); PB=$(cat "$PD/pb.pid")
+[ -n "$PA" ] && [ -n "$PB" ] || fail '60: 造不出两个真实进程'
+mkdir -p "$PROCROOT/$PA" "$PROCROOT/$PB"
+printf 'haproxy\0-f\0%s\0' "$CFG" > "$PROCROOT/$PA/cmdline"
+printf 'haproxy\0-f\0%s\0' "$CFG" > "$PROCROOT/$PB/cmdline"
+printf '%s (haproxy) S 1 1 1 0 -1 0 0 0 0 0\n' "$PA" > "$PROCROOT/$PA/stat"
+printf '%s (haproxy) S 1 1 1 0 -1 0 0 0 0 0\n' "$PB" > "$PROCROOT/$PB/stat"
+
+STOP_FN="$TMP/hp_stop.fn"
+awk '/^(pid_alive|pid_is_ours|stop_haproxy)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+    | sed -e 's#"/proc/#"$PROCROOT/#g' \
+          -e 's# /proc/# $PROCROOT/#g' \
+          -e 's#sleep 1#:#g' \
+          -e 's#kill -9 "\$p"#fake_kill -9 "$p"#g' \
+          -e 's#kill "\$p"#fake_kill "$p"#g' > "$STOP_FN"
+[ -s "$STOP_FN" ] || fail '60: 抽不出 stop_haproxy'
+grep -q 'pid_is_ours' "$STOP_FN" || fail '60: 存活判定没走 pid_is_ours（PID 复用会误判）'
+
+# 只让 PA 被真的杀掉；PB 收到信号但活着（模拟「怎么都停不掉」的那个）
+fake_kill() {
+    if [ "$1" = "-9" ]; then _kp="$2"; else _kp="$1"; fi
+    [ "$_kp" = "$PA" ] && kill -9 "$PA" 2>/dev/null
+    return 0
+}
+
+( . "$STOP_FN"; stop_haproxy ) >/dev/null 2>&1
+rc=$?
+kill -0 "$PB" 2>/dev/null || fail '60: 本该活着的实例被杀了'
+kill -0 "$PA" 2>/dev/null && fail '60: 本该停掉的实例还活着'
+[ "$rc" = 1 ] || fail "60: rc=$rc，期望 1（还有一个实例没停掉）"
+[ "$(cat "$UHTTPD_CFG")" = haproxy-mode ] || fail '60: 改动了 uhttpd 配置'
+[ -f "$UHTTPD_BAK" ] || fail '60: 删了快照'
+[ -f "$STATE" ] || fail '60: 删了状态文件'
+[ -f "$PID" ] || fail '60: 失败路径删了 PID 文件'
+[ ! -s "$PD/init.log" ] || fail '60: 动了自启动'
+kill -9 "$PA" "$PB" 2>/dev/null || true
+ok '60'
+
+echo "[61] PID 复用：进程活着但 cmdline 已不是我们的 → 不算自己的，不 -9、判成功"
+PD="$TMP/p61"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init";       : > "$INIT"
+
+# 真实进程 + 假 cmdline 文件：一开始写着「是我们那个实例」，
+# 收到 TERM 之后改写成别的程序的命令行（模拟 PID 被复用 / 已 exec 成别人）。
+# 判定必须读 cmdline 才能发现它已经不是我们的了 —— 只 kill -0 会把它当自己人。
+PROCROOT="$PD/proc"; mkdir -p "$PROCROOT"
+( sleep 60 >/dev/null 2>&1 & echo $! > "$PD/px.pid" )
+PX=$(cat "$PD/px.pid")
+[ -n "$PX" ] || fail '61: 造不出真实进程'
+mkdir -p "$PROCROOT/$PX"
+printf 'haproxy\0-f\0%s\0' "$CFG" > "$PROCROOT/$PX/cmdline"
+printf '%s (haproxy) S 1 1 1 0 -1 0 0 0 0 0\n' "$PX" > "$PROCROOT/$PX/stat"
+
+KL="$PD/kill.log"; : > "$KL"
+fake_kill() {
+    if [ "$1" = "-9" ]; then _kp="$2"; _sig=9; else _kp="$1"; _sig=15; fi
+    echo "$_sig $_kp" >> "$KL"
+    [ "$_kp" = "$PX" ] || return 0
+    if [ "$_sig" = 15 ]; then
+        printf 'nginx\0-g\0daemon off;\0' > "$PROCROOT/$PX/cmdline"
+        return 0
+    fi
+    kill -9 "$PX" 2>/dev/null
+    return 0
+}
+
+( . "$STOP_FN"; stop_haproxy ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 0 ] || fail "61: rc=$rc，期望 0（剩下那个 PID 已经不是 HAProxy）"
+! grep -q "^9 $PX\$" "$KL" || fail '61: 对已经换了主人的 PID 上了 -9'
+kill -0 "$PX" 2>/dev/null || fail '61: 无关进程被杀了'
+[ ! -f "$PID" ] || fail '61: 判定成功后没删 PID 文件'
+kill -9 "$PX" 2>/dev/null || true
+ok '61'
+
+echo "[62] uhttpd restart 失败但 nginx 占着 80 → 不许判成功，快照保留"
+PD="$TMP/p62"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  # restore 成功、配置里确实有 80 —— 所以 current_has_http80 会通过
+  restore_uhttpd() { printf 'listen-80\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 1; }   # 一次都没起来
+  # 身份检查就算放行，restart 失败也不许判成功 —— 两条判据各管各的
+  uhttpd_owns_80() { return 0; }
+  # 80 上有人听，但那是用户自装的 nginx
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "62: rc=$rc，期望 2（restart 失败，80 上的监听不是 uhttpd）"
+[ -f "$UHTTPD_BAK" ] || fail '62: 把快照删了'
+[ -f "$STATE" ] || fail '62: 把状态文件删了'
+[ -f "$INIT" ] || fail '62: 把自启脚本删了'
+[ -f "$CFG" ] || fail '62: 把配置删了'
+grep -qx disable "$PD/init.log" 2>/dev/null && fail '62: 不该关自启动'
+ok '62'
+
+echo "[63] 首次 restart 失败、重试成功 → 返回 0，现场正常清理"
+PD="$TMP/p63"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-80\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  # 第一次失败，重试成功：failed 必须被重新评估成 0，否则会白白返回 2
+  initd_uhttpd_restart() {
+      _n=$(($(cat "$PD/rc.n" 2>/dev/null || echo 0) + 1))
+      echo "$_n" > "$PD/rc.n"
+      [ "$_n" -ge 2 ]
+  }
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  uhttpd_owns_80() { return 0; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 0 ] || fail "63: rc=$rc，期望 0（重试成功就该放行）"
+[ ! -f "$STATE" ] || fail '63: 成功路径没删 state'
+[ ! -f "$UHTTPD_BAK" ] || fail '63: 成功路径没删快照'
+[ ! -f "$CFG" ] || fail '63: 成功路径没删 cfg'
+[ ! -f "$INIT" ] || fail '63: 成功路径没删 init'
+grep -qx disable "$PD/init.log" || fail '63: 成功路径没关自启动'
+ok '63'
+
+echo "[64] uhttpd restart 失败、80 无人监听 → 返回 2，快照保留"
+PD="$TMP/p64"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-80\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 1; }
+  netstat() { return 1; }                # 80 上没人听
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "64: rc=$rc，期望 2（80 没人听）"
+[ -f "$UHTTPD_BAK" ] || fail '64: 把快照删了'
+[ -f "$STATE" ] || fail '64: 把状态文件删了'
+grep -qx disable "$PD/init.log" 2>/dev/null && fail '64: 不该关自启动'
+ok '64'
+
+echo "[65] restart 成功、配置含 80、80 有人听，但监听者不是 uhttpd → 返回 2"
+PD="$TMP/p65"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-80\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 0; }          # 报文成功
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  uhttpd_owns_80() { return 1; }                # 拿着 80 的是 nginx
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "65: rc=$rc，期望 2（80 不是 uhttpd 在听）"
+[ -f "$UHTTPD_BAK" ] || fail '65: 把快照删了'
+[ -f "$STATE" ] || fail '65: 把状态文件删了'
+[ -f "$CFG" ] || fail '65: 把配置删了'
+[ -f "$INIT" ] || fail '65: 把自启脚本删了'
+grep -qx disable "$PD/init.log" 2>/dev/null && fail '65: 不该关自启动'
+ok '65'
+
+echo "[66] uhttpd 确实接管 80 → 返回 0，正常清理"
+PD="$TMP/p66"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-80\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 0; }
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  uhttpd_owns_80() { return 0; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 0 ] || fail "66: rc=$rc，期望 0（uhttpd 已接管）"
+[ ! -f "$STATE" ] || fail '66: 成功路径没删 state'
+[ ! -f "$UHTTPD_BAK" ] || fail '66: 成功路径没删快照'
+[ ! -f "$CFG" ] || fail '66: 成功路径没删 cfg'
+grep -qx disable "$PD/init.log" || fail '66: 成功路径没关自启动'
+ok '66'
+
+echo "[67] 重试时 restore_uhttpd 失败、restart 却返回 0 → 返回 2，快照保留"
+PD="$TMP/p67"; mkdir -p "$PD"
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  # 第一次就不成功，重试那次也失败
+  restore_uhttpd() { return 1; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { return 0; }   # 进程倒是起来了
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  uhttpd_owns_80() { return 0; }
+  off ) >/dev/null 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "67: rc=$rc，期望 2（配置没恢复成功）"
+[ -f "$UHTTPD_BAK" ] || fail '67: 把快照删了'
+[ -f "$STATE" ] || fail '67: 把状态文件删了'
+grep -qx disable "$PD/init.log" 2>/dev/null && fail '67: 不该关自启动'
+ok '67'
+
+echo "[68] mock 护栏：off() 里不能残留 /etc/init.d/uhttpd restart，mock 必须真的接管"
+PD="$TMP/p68"; mkdir -p "$PD"
+! grep -q '/etc/init.d/uhttpd restart' "$OFF_FN" \
+    || fail '68: OFF_FN 里还有真实 init 调用，initd_uhttpd_restart 的 mock 形同虚设'
+grep -q 'initd_uhttpd_restart' "$OFF_FN" || fail '68: OFF_FN 里没有 initd_uhttpd_restart'
+# 计数器：off() 真的走到 mock 上，计数就必须涨
+STATE="$PD/state";     : > "$STATE"
+UHTTPD_BAK="$PD/ubak"; : > "$UHTTPD_BAK"
+CFG="$PD/cfg";         : > "$CFG"
+PID="$PD/pid";         : > "$PID"
+INIT="$PD/init"; printf '#!/bin/sh\necho "$1" >> "%s"\n' "$PD/init.log" > "$INIT"; chmod +x "$INIT" 2>/dev/null
+UHTTPD_CFG="$PD/uhttpd"; printf 'haproxy-mode\n' > "$UHTTPD_CFG"
+( . "$OFF_FN"
+  stop_haproxy() { rm -f "$PID"; return 0; }
+  restore_uhttpd() { printf 'listen-80\n' > "$UHTTPD_CFG"; return 0; }
+  uhttpd_has_8080() { return 1; }
+  initd_uhttpd_restart() { echo x >> "$PD/restart.log"; return 0; }
+  netstat() { printf 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN\n'; }
+  sleep() { :; }
+  uci() { case "$1 $2" in "-q get") printf '0.0.0.0:80\n'; return 0 ;; esac; return 1; }
+  uhttpd_owns_80() { return 0; }
+  off ) >/dev/null 2>&1
+[ -s "$PD/restart.log" ] || fail '68: off() 一次都没调用到 initd_uhttpd_restart'
+ok '68'
+
+echo "[69] listen_inodes：只认 LISTEN 的 80，跳过已连接与 8080"
+PD="$TMP/p69"; mkdir -p "$PD/net"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 11111 1' \
+    '   1: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 22222 1' \
+    '   2: 00000000:0050 0A000001:9C40 01 00000000:00000000 00:00000000 00000000     0        0 33333 1' \
+    '   3: 0B00007F:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 44444 1' \
+    > "$PD/net/tcp"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000000000000000000000000000:0050 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 55555 1' \
+    > "$PD/net/tcp6"
+LIFN="$TMP/lifn.fn"
+awk '/^listen_inodes\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+    | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+          -e 's# /proc/net/tcp# "$PD/net/tcp"#g' > "$LIFN"
+[ -s "$LIFN" ] || fail '69: 抽不出 listen_inodes'
+got=$( ( . "$LIFN"; listen_inodes ) | sort | tr '\n' ' ')
+[ "$got" = "11111 44444 55555 " ] || fail "69: 解析结果不对：[$got]"
+ok '69'
+
+echo "[70] uhttpd_owns_80：靠 fd 指向的 socket inode 认进程，不看端口有没有人听"
+PD="$TMP/p70"; mkdir -p "$PD/net" "$PD/proc/1001/fd" "$PD/proc/1002/fd"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 77777 1' \
+    > "$PD/net/tcp"
+: > "$PD/net/tcp6"
+ln -s 'socket:[77777]' "$PD/proc/1001/fd/4" 2>/dev/null \
+    || skip '70：本平台建不出符号链接（Git Bash noacl），CI 上覆盖'
+if [ -L "$PD/proc/1001/fd/4" ]; then
+    printf 'nginx\0-g\0daemon off;\0' > "$PD/proc/1001/cmdline"
+    ln -s 'socket:[77777]' "$PD/proc/1002/fd/3"
+    printf 'uhttpd\0-p\0/var/run/uhttpd.pid\0' > "$PD/proc/1002/cmdline"
+    # 这里没有 exe 链接，身份判断会退回 argv[0]，前提是能确认进程还活着。
+    printf '1002 (uhttpd) S 1 1 1 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 5555 0 0' > "$PD/proc/1002/stat"
+    OWNFN="$TMP/own.fn"
+    awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+        | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+              -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+              -e 's#"/proc/#"$PD/proc/#g' \
+              -e 's# /proc/# $PD/proc/#g' > "$OWNFN"
+    [ -s "$OWNFN" ] || fail '70: 抽不出 uhttpd_owns_80'
+    ( . "$OWNFN"; uhttpd_owns_80 ) || fail '70: 没认出持有 80 的 uhttpd'
+    # 把 uhttpd 换成一个不相干的进程名，就应当认不出来
+    printf 'nginx\0-g\0daemon off;\0' > "$PD/proc/1002/cmdline"
+    ( . "$OWNFN"; uhttpd_owns_80 ) && fail '70: 别人拿着 80 也算接管了'
+    ok '70'
+fi
+
+echo "[71] inode_hit：换行分隔的 inode 列表，开头/中间/末尾都必须命中"
+PD="$TMP/p71"; mkdir -p "$PD"
+HITFN="$TMP/hit.fn"
+awk '/^inode_hit\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" > "$HITFN"
+[ -s "$HITFN" ] || fail '71: 抽不出 inode_hit'
+ILIST=$(printf '11111\n22222\n33333')
+( . "$HITFN"; inode_hit 11111 "$ILIST" ) || fail '71: 开头的 inode 没命中'
+( . "$HITFN"; inode_hit 22222 "$ILIST" ) \
+    || fail '71: 中间的 inode 没命中（换行没规范化，这正是 B1R12 的 bug）'
+( . "$HITFN"; inode_hit 33333 "$ILIST" ) || fail '71: 末尾的 inode 没命中'
+( . "$HITFN"; inode_hit 44444 "$ILIST" ) && fail '71: 不在列表里的 inode 被命中'
+( . "$HITFN"; inode_hit 1111  "$ILIST" ) && fail '71: 前缀相同的 inode 被误命中'
+ok '71'
+
+echo "[72] exe 判定规则（含 deleted）、argv[0] 回退、进程存活校验"
+PD="$TMP/p72"; mkdir -p "$PD"
+PROCROOT="$PD/proc"; mkdir -p "$PROCROOT"
+PIDFN="$TMP/pidu.fn"
+awk '/^(pid_start|exe_is_uhttpd|pid_is_uhttpd)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+    | sed -e 's#"/proc/#"$PROCROOT/#g' > "$PIDFN"
+[ -s "$PIDFN" ] || fail '72: 抽不出 pid_is_uhttpd 组'
+
+# 72a：exe 规则本身（纯字符串，不依赖符号链接）
+( . "$PIDFN"; exe_is_uhttpd /usr/sbin/uhttpd ) || fail '72a: 正常 exe 没认出来'
+( . "$PIDFN"; exe_is_uhttpd "/usr/sbin/uhttpd (deleted)" ) \
+    || fail '72a: exe 带 (deleted) 被误拒（这会卡住正常卸载）'
+( . "$PIDFN"; exe_is_uhttpd /usr/sbin/nginx ) && fail '72a: nginx 被认成 uhttpd'
+( . "$PIDFN"; exe_is_uhttpd /usr/sbin/uhttpd-helper ) && fail '72a: 名字带 uhttpd 前缀的被认成 uhttpd'
+
+# 72b：exe 不可读时回退 argv[0]
+( sleep 60 >/dev/null 2>&1 & echo $! > "$PD/p.pid" )
+P=$(cat "$PD/p.pid"); [ -n "$P" ] || fail '72: 造不出真实进程'
+mkdir -p "$PROCROOT/$P"          # 没有 exe 链接 ⇒ 走 cmdline 回退
+printf '123 (uhttpd) S 1 1 1 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0' > "$PROCROOT/$P/stat"
+printf 'uhttpd\0-f\0/etc/config/uhttpd\0' > "$PROCROOT/$P/cmdline"
+( . "$PIDFN"; pid_is_uhttpd "$P" ) || fail '72b: argv[0] 是 uhttpd 却没认出来'
+printf '/usr/sbin/uhttpd\0-f\0' > "$PROCROOT/$P/cmdline"
+( . "$PIDFN"; pid_is_uhttpd "$P" ) || fail '72b: argv[0] 是绝对路径却没认出来'
+printf 'nginx\0-g\0daemon off;\0--tag\0uhttpd\0' > "$PROCROOT/$P/cmdline"
+( . "$PIDFN"; pid_is_uhttpd "$P" ) \
+    && fail '72b: 只是参数里带 uhttpd，被误认成 uhttpd 本体'
+
+# 72c：exe 不可读且确认不了进程存活 → 必须判失败
+rm -f "$PROCROOT/$P/stat"
+printf 'uhttpd\0-f\0' > "$PROCROOT/$P/cmdline"
+( . "$PIDFN"; pid_is_uhttpd "$P" ) \
+    && fail '72c: 拿不到启动时刻（判断不了是否同一进程）却给了肯定结论'
+
+# 72d：两次读之间启动时刻变了（PID 被复用）→ 必须判失败。
+# 这个竞态用静态文件造不出来，改成让 pid_start 前后给出不同的值；
+# 计数走文件，因为 $( ) 是各自的子 shell，变量在里面加不起来。
+( . "$PIDFN"
+  pid_start() {
+      _c="$PD/cnt"
+      _v=$(cat "$_c" 2>/dev/null || echo 0)
+      _v=$((_v + 1))
+      printf '%s' "$_v" > "$_c"
+      if [ "$_v" = 1 ]; then echo 111; else echo 222; fi
+  }
+  pid_is_uhttpd "$P" ) \
+    && fail '72d: 两次读到的启动时刻不同（PID 被复用）仍判成功'
+kill -9 "$P" 2>/dev/null || true
+ok '72'
+
+echo "[73] 读不到 /proc/net/tcp 、以及读到了但没有 80 → 都算「无法确认」"
+PD="$TMP/p73"; mkdir -p "$PD"
+OWNFN2="$TMP/own2.fn"
+awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+    | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+          -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+          -e 's#"/proc/#"$PD/proc/#g' \
+          -e 's# /proc/# $PD/proc/#g' > "$OWNFN2"
+[ -s "$OWNFN2" ] || fail '73: 抽不出 uhttpd_owns_80'
+# 两个 tcp 文件都不存在 ⇒ 读取失败
+OUT1=$( ( . "$OWNFN2"; uhttpd_owns_80 ) 2>&1 ) && fail '73: 读不到 /proc/net/tcp 却当成已确认'
+case "$OUT1" in
+    *读不到*) ;;
+    *) fail "73: 读取失败没被区分出来（输出：$OUT1）" ;;
+esac
+# 文件存在但没有 80 的 LISTEN ⇒ 确实没监听，同样不能算确认，但原因不同
+mkdir -p "$PD/net"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 88888 1' \
+    > "$PD/net/tcp"
+: > "$PD/net/tcp6"
+mkdir -p "$PD/proc"
+OUT2=$( ( . "$OWNFN2"; uhttpd_owns_80 ) 2>&1 ) && fail '73: 80 上没有监听却当成已确认'
+case "$OUT2" in
+    *没有任何监听*) ;;
+    *) fail "73: 没监听没被区分出来（输出：$OUT2）" ;;
+esac
+ok '73'
+
+echo "[74] exe 是 nginx、argv[0] 是 uhttpd → 必须拒绝（exe 优先）"
+PD="$TMP/p74"; mkdir -p "$PD/net" "$PD/proc/2001"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 91001 1' \
+    > "$PD/net/tcp"
+: > "$PD/net/tcp6"
+ln -s "$PD/bin/nginx" "$PD/proc/2001/exe" 2>/dev/null \
+    || skip '74：本平台建不出符号链接（需要管理员权限），CI 上覆盖'
+if [ -L "$PD/proc/2001/exe" ]; then
+    mkdir -p "$PD/proc/2001/fd"
+    ln -s 'socket:[91001]' "$PD/proc/2001/fd/4"
+    printf 'uhttpd\0-f\0/etc/config/uhttpd\0' > "$PD/proc/2001/cmdline"
+    printf '2001 (uhttpd) S 1 1 1 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 4444 0 0' > "$PD/proc/2001/stat"
+    OWNFN74="$TMP/own74.fn"
+    awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+        | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+              -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+              -e 's#"/proc/#"$PD/proc/#g' \
+              -e 's# /proc/# $PD/proc/#g' > "$OWNFN74"
+    ( . "$OWNFN74"; uhttpd_owns_80 ) \
+        && fail '74: exe 是 nginx，只因命令行写着 uhttpd 就判定接管'
+    ok '74'
+fi
+
+echo "[75] exe 是 uhttpd（含 deleted）、argv[0] 是 nginx → 必须识别"
+PD="$TMP/p75"; mkdir -p "$PD/net" "$PD/proc/2002/fd"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 91002 1' \
+    > "$PD/net/tcp"
+: > "$PD/net/tcp6"
+ln -s "$PD/bin/uhttpd" "$PD/proc/2002/exe" 2>/dev/null \
+    || skip '75：本平台建不出符号链接（需要管理员权限），CI 上覆盖'
+if [ -L "$PD/proc/2002/exe" ]; then
+    ln -s 'socket:[91002]' "$PD/proc/2002/fd/4"
+    printf 'nginx\0-g\0daemon off;\0' > "$PD/proc/2002/cmdline"
+    printf '2002 (uhttpd) S 1 1 1 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 7777 0 0' > "$PD/proc/2002/stat"
+    OWNFN75="$TMP/own75.fn"
+    awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+        | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+              -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+              -e 's#"/proc/#"$PD/proc/#g' \
+              -e 's# /proc/# $PD/proc/#g' > "$OWNFN75"
+    ( . "$OWNFN75"; uhttpd_owns_80 ) \
+        || fail '75: exe 是 uhttpd 却因为命令行是 nginx 被拒'
+    rm -f "$PD/proc/2002/exe"
+    ln -s "$PD/bin/uhttpd (deleted)" "$PD/proc/2002/exe" 2>/dev/null
+    ( . "$OWNFN75"; uhttpd_owns_80 ) \
+        || fail '75: exe 带 (deleted) 被误拒（正常进程被当成陌生人）'
+    ok '75'
+fi
+
+echo "[76] IPv4 表可读、IPv6 表不可读 → 不能当成完整检查通过"
+PD="$TMP/p76"; mkdir -p "$PD/net" "$PD/proc/2003/fd"
+# IPv4 侧就是一个货真价实的 uhttpd 在听 80
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 91003 1' \
+    > "$PD/net/tcp"
+# tcp6 不存在 ⇒ 读不到
+OWNFN76="$TMP/own76.fn"
+awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+    | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+          -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+          -e 's#"/proc/#"$PD/proc/#g' \
+          -e 's# /proc/# $PD/proc/#g' > "$OWNFN76"
+OUT76=$( ( . "$OWNFN76"; uhttpd_owns_80 ) 2>&1 ) \
+    && fail '76: IPv6 表读不到，却当成完整的 IPv4+IPv6 检查通过了'
+case "$OUT76" in
+    *tcp6*|*IPv6*) ;;
+    *) fail "76: 没指出 IPv6 侧不完整（输出：$OUT76）" ;;
+esac
+# 补上 tcp6（空表）后：不能再报读取不完整，必须真正进到 inode 持有者检查。
+# 此时没有任何进程持有 91003，所以结论应当是「持有者不是 uhttpd」。
+: > "$PD/net/tcp6"
+OUT76B=$( ( . "$OWNFN76"; uhttpd_owns_80 ) 2>&1 ) \
+    && fail '76: 没有进程持有该 inode，却判成功了'
+case "$OUT76B" in
+    *tcp6*|*IPv6*) fail "76: 补齐 tcp6 后仍报读取不完整（输出：$OUT76B）" ;;
+esac
+case "$OUT76B" in
+    *"持有 80 的进程不是 uhttpd"*) ;;
+    *) fail "76: 没进到 inode 持有者检查（输出：$OUT76B）" ;;
+esac
+ok '76'
+
+echo "[77] 多个 80 监听 inode，uhttpd 持有第二个 → uhttpd_owns_80 必须成功"
+PD="$TMP/p77"; mkdir -p "$PD/net" "$PD/proc/3001/fd" "$PD/proc/3002/fd"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 92001 1' \
+    '   1: 0100007F:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 92002 1' \
+    > "$PD/net/tcp"
+: > "$PD/net/tcp6"
+# 3001 拿着第一个 inode（nginx），3002 拿着第二个（uhttpd）
+ln -s 'socket:[92001]' "$PD/proc/3001/fd/4" 2>/dev/null \
+    || skip '77：本平台建不出符号链接（需要管理员权限），CI 上覆盖'
+if [ -L "$PD/proc/3001/fd/4" ]; then
+    ln -s 'socket:[92002]' "$PD/proc/3002/fd/4"
+    printf 'nginx\0-g\0daemon off;\0' > "$PD/proc/3001/cmdline"
+    printf 'uhttpd\0-p\0/var/run/uhttpd.pid\0' > "$PD/proc/3002/cmdline"
+    printf '3002 (uhttpd) S 1 1 1 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 6666 0 0' > "$PD/proc/3002/stat"
+    OWNFN77="$TMP/own77.fn"
+    awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+        | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+              -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+              -e 's#"/proc/#"$PD/proc/#g' \
+              -e 's# /proc/# $PD/proc/#g' > "$OWNFN77"
+    ( . "$OWNFN77"; uhttpd_owns_80 ) \
+        || fail '77: uhttpd 持有第二个监听 inode，没认出来（多 inode 匹配又坏了）'
+    # 把 uhttpd 换成 nginx，就应当认不出来
+    printf 'nginx\0-g\0daemon off;\0' > "$PD/proc/3002/cmdline"
+    ( . "$OWNFN77"; uhttpd_owns_80 ) && fail '77: 第二个 inode 换成 nginx 也算接管了'
+    ok '77'
+fi
+
+echo "[78] FD 扫描期间 PID 被复用（启动时刻变了）→ 不认定接管"
+PD="$TMP/p78"; mkdir -p "$PD/net" "$PD/proc/4001/fd"
+printf '%s\n' \
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode' \
+    '   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 93001 1' \
+    > "$PD/net/tcp"
+: > "$PD/net/tcp6"
+ln -s "$PD/bin/uhttpd" "$PD/proc/4001/exe" 2>/dev/null \
+    || skip '78：本平台建不出符号链接（需要管理员权限），CI 上覆盖'
+if [ -L "$PD/proc/4001/exe" ]; then
+    ln -s 'socket:[93001]' "$PD/proc/4001/fd/4"
+    printf 'uhttpd\0-f\0/etc/config/uhttpd\0' > "$PD/proc/4001/cmdline"
+    printf '4001 (uhttpd) S 1 1 1 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 8888 0 0' > "$PD/proc/4001/stat"
+    OWNFN78="$TMP/own78.fn"
+    awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+        | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+              -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+              -e 's#"/proc/#"$PD/proc/#g' \
+              -e 's# /proc/# $PD/proc/#g' > "$OWNFN78"
+    [ -s "$OWNFN78" ] || fail '78: 抽不出 uhttpd_owns_80'
+
+    # 对照：启动时刻始终一致 → 必须认出（否则下面的失败可能只是校验写过头）
+    rm -f "$PD/cnt"
+    ( . "$OWNFN78"
+      pid_start() { echo 8888; }
+      uhttpd_owns_80 ) || fail '78: 启动时刻一致却没认出来（校验写过头了）'
+
+    # 扫描前后启动时刻不同 → PID 已被复用，不能把旧 inode 和新身份拼在一起
+    rm -f "$PD/cnt"
+    ( . "$OWNFN78"
+      pid_start() {
+          _c="$PD/cnt"
+          _v=$(cat "$_c" 2>/dev/null || echo 0)
+          _v=$((_v + 1))
+          printf '%s' "$_v" > "$_c"
+          if [ "$_v" = 1 ]; then echo 8888; else echo 9999; fi
+      }
+      uhttpd_owns_80 ) \
+        && fail '78: 扫描期间 PID 被复用，仍认定 uhttpd 接管了 80'
+    ok '78'
+fi
+
+echo "[79] 表通过了 -r 检查但 awk 读失败 → 不能当成完整结果"
+PD="$TMP/p79"; mkdir -p "$PD/net" "$PD/proc"
+: > "$PD/net/tcp"
+: > "$PD/net/tcp6"
+OWNFN79="$TMP/own79.fn"
+awk '/^(listen_inodes|inode_hit|pid_start|exe_is_uhttpd|pid_is_uhttpd|uhttpd_owns_80)\(\) \{/{f=1} f{print} f&&/^\}$/{f=0}' "$HP_SRC" \
+    | sed -e 's# /proc/net/tcp6# "$PD/net/tcp6"#g' \
+          -e 's# /proc/net/tcp# "$PD/net/tcp"#g' \
+          -e 's#"/proc/#"$PD/proc/#g' \
+          -e 's# /proc/# $PD/proc/#g' > "$OWNFN79"
+[ -s "$OWNFN79" ] || fail '79: 抽不出 uhttpd_owns_80'
+
+# 两个文件都存在且 -r 为真，只有 awk 失败 —— 用函数替换造这个状态，
+# 免得依赖「某个 awk 实现打开目录会不会报错」这种平台差异。
+# 79a：两张表都读失败 → 连 IPv4 基线都没有
+OUT79A=$( ( . "$OWNFN79"
+  awk() { return 2; }
+  uhttpd_owns_80 ) 2>&1 ) \
+    && fail '79a: awk 全失败，却判成了完整结果'
+case "$OUT79A" in
+    *读不到*) ;;
+    *) fail "79a: IPv4 读失败没被识别（输出：$OUT79A）" ;;
+esac
+
+# 79b：IPv4 读到（给出一个 inode），IPv6 读失败 → 不完整，也要拒
+rm -f "$PD/cnt"
+OUT79B=$( ( . "$OWNFN79"
+  awk() {
+      _c="$PD/cnt"
+      _v=$(cat "$_c" 2>/dev/null || echo 0)
+      _v=$((_v + 1))
+      printf '%s' "$_v" > "$_c"
+      if [ "$_v" = 1 ]; then printf '95001\n'; return 0; fi
+      return 2
+  }
+  uhttpd_owns_80 ) 2>&1 ) \
+    && fail '79b: IPv6 表读失败（IPv4 读到了），却判成了完整结果'
+case "$OUT79B" in
+    *tcp6*|*IPv6*) ;;
+    *) fail "79b: IPv6 读失败没被识别（输出：$OUT79B）" ;;
+esac
+ok '79'
+
+echo "✔ B1R15 tests passed (79 cases)"

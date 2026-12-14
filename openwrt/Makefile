@@ -103,6 +103,7 @@ define Package/$(PKG_NAME)/prerm
 if [ -f /usr/share/mtun-xd/mihomo-haproxy.sh ]; then
     if ! sh /usr/share/mtun-xd/mihomo-haproxy.sh off; then
         echo "✘ MTUN-XD 80 端口还原失败，已中止卸载。请先恢复 uhttpd/80，再重试；快照保留在 /etc/mtun-xd.haproxy-uhttpd.bak" >&2
+        echo "  （若上游日志显示「已停止、退出未走完」：HAProxy 实例已停，80 可能暂时没人听，需手工确认 uhttpd 的 listen）" >&2
         exit 1
     fi
 fi

@@ -17,7 +17,7 @@ dns:
 
 ## 直连订阅的 DNS
 
-订阅域名不使用系统解析器，也不允许明文 DNS 兜底：解析固定走可信 DoH，端点由 `MIHOMO_SUB_DOH` 指定，默认 `https://223.5.5.5/resolve` 与 `https://223.6.6.6/resolve`，按顺序尝试（均为 AliDNS 字面 IP，避免 TUN fake-ip 劫持端点域名解析）。
+订阅域名不使用系统解析器，也不允许明文 DNS 兜底：解析固定走可信 DoH，端点由 `MIHOMO_SUB_DOH` 指定，默认 `https://223.5.5.5/resolve`（AliDNS）与 `https://120.53.53.53/dns-query`（DNSPod），按顺序尝试。两者都是字面 IP，TUN fake-ip 劫持不到端点解析；DNSPod 这个 IP 入口官方已不再公开提供（实测仍可用，无承诺），只作为跨厂商备用。
 
 解析规则：
 

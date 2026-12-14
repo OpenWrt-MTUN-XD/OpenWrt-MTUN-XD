@@ -1015,7 +1015,7 @@ resolve_host_all() {
         AAAA) _want=28 ;;
         *)    _want=1 ;;
     esac
-    _eps=${MIHOMO_SUB_DOH:-https://223.5.5.5/resolve,https://223.6.6.6/resolve}
+    _eps=${MIHOMO_SUB_DOH:-https://223.5.5.5/resolve,https://120.53.53.53/dns-query}
     _ifs=$IFS
     IFS=','
     set -- $_eps

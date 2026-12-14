@@ -1118,8 +1118,8 @@ hop_fetch() {
     # 固定连接 IP + 绑 WAN。C4 放行的字面量回环例外：
     # 回环流量不能绑到 WAN（SO_BINDTODEVICE 到物理口连 127.0.0.1 必超时），
     # 这条分支只在 MIHOMO_SUB_ALLOW_LOOPBACK=1 且主机名就是 127.0.0.1 / ::1 时成立。
-    # IPv6 字面量不传 --resolve：curl 不接受 IPv6 写法的 CURLOPT_RESOLVE 条目
-    # （rc=49），而 URL 里已经是 [地址]，连接目标本来就已固定。
+    # IPv6 字面量不传 --resolve：URL 里已经是 [地址]，连接目标本来就已固定。
+    # 实测 curl 7.81 接受 [::1] 与 ::1 两种写法（均连通），此处只是不必再下发。
     if [ "$ROUTE" = proxy ]; then
         : # 走现有 TUN / 分流，不加 --interface / --resolve
     else

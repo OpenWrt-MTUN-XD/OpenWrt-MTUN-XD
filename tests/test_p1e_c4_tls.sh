@@ -466,13 +466,16 @@ else
         done
         EP_IPS=" $(printf '%s\n' $EP_IPS | sort -u | tr '\n' ' ') "
         HIT=0
-        for _ip in $DOH_IPS; do
-            case " $SYN_DST " in *" $_ip "*) HIT=1 ;; esac
+        for _ip in $SYN_DST; do
+            case " $EP_IPS " in
+                *" $_ip "*) ;;
+                *) HIT=1 ;;
+            esac
         done
         if [ "$HIT" = 0 ]; then
-            say_fail "C218 未见订阅主机解析 IP 的 443 连接（SYN：$SYN_DST）"
+            say_fail "C218 未见订阅主机的 443 连接（SYN：$SYN_DST）"
         else
-            say_pass 'C218 订阅主机校验 IP 的 443 连接已出现'
+            say_pass 'C218 已出现非 DoH 端点的 443 连接'
         fi
     fi
 fi

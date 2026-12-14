@@ -9,7 +9,10 @@
 #
 # 依赖：curl、openssl、python3。
 #   C201 与 C216–C218 需 root（前者临时 CA 装入系统信任并在结束时移除，后者抓包）。
-# 缺依赖的段落记 SKIP，不计 PASS。
+#   C216–C218 还需 P1E_NET=1：抓包断言的是「整条链只有我们自己的流量」，
+#   共享 / 有背景流量的主机（含 CI runner）会抓到无关的 DNS 与 443 连接，
+#   因此默认关闭，只在受控主机上显式开启。
+# 缺依赖或未开启 P1E_NET 的段落记 SKIP，不计 PASS。
 set -u
 
 SRC=${SRC:-${MIHOMO_SUB_SRC:-generator/deploy/mihomo-sub}}
@@ -378,7 +381,9 @@ kill $PIDS 2>/dev/null
 PIDS=''
 
 # ── 4. P1-6：真实网络抓包 ────────────────────────────────────
-if ! command -v tcpdump >/dev/null 2>&1; then
+if [ "${P1E_NET:-0}" != 1 ]; then
+    say_skip 'P1-6（C216–C218）需 P1E_NET=1 在受控主机执行，默认跳过'
+elif ! command -v tcpdump >/dev/null 2>&1; then
     say_skip 'P1-6 缺少 tcpdump，抓包未运行'
 elif [ -z "$SUDO" ] && [ "$IS_ROOT" = 0 ]; then
     say_skip 'P1-6 需要 root 抓包，未运行'
@@ -440,21 +445,30 @@ else
 
     if [ ! -s "$CAP" ]; then
         say_fail "C216 抓包为空（CGI Status=$CGI_ST）"
+    elif [ "$CGI_ST" != 200 ]; then
+        # 抓包非空但拉取失败，说明这条链没走完，C217 / C218 的断言对象不存在
+        say_fail "C216 CGI 未成功，链路不完整（Status=$CGI_ST${CGI_RS:+ reason=$CGI_RS}）"
     else
-        say_pass "C216 抓包落盘 $(stat -c %s "$CAP") B，CGI Status=$CGI_ST${CGI_RS:+ reason=$CGI_RS}"
+        say_pass "C216 抓包落盘 $(stat -c %s "$CAP") B，CGI Status=200"
 
         QNAME=$($SUDO tcpdump -r "$CAP" -nn 'udp port 53' 2>/dev/null |
             sed -n 's/.*[ ]A? \([^ ]*\)\..*/\1/p; s/.*AAAA? \([^ ]*\)\..*/\1/p' | sort -u | tr '\n' ' ')
         printf 'INFO 系统 DNS 查询名：%s\n' "${QNAME:-无}"
-        # 抓包在运行器宿主上会混入 GitHub 自身流量；核心断言是订阅域名不得走系统 DNS。
+        # 主机自身会做反向解析与内部域名查询（CI runner 尤甚）；这些与订阅链路无关，
+        # 不计入判定。订阅域名本身出现在任何一条查询里都直接失败。
+        BAD_DNS=$(printf '%s\n' $QNAME |
+            grep -v -E '^(dns\.alidns\.com|doh\.pub)$' |
+            grep -v -E '\.(compute\.internal|githubapp\.com)$' |
+            grep -v -E '\.(in-addr|ip6)\.arpa$' |
+            grep -v '^$')
         case "$QNAME" in
-            *api.github.com*)
-                say_fail "C217 订阅域名进了系统 DNS：$QNAME"
-                ;;
-            *)
-                say_pass 'C217 订阅域名未进系统解析器'
-                ;;
+            *api.github.com*) BAD_DNS="$BAD_DNS api.github.com" ;;
         esac
+        if [ -n "$BAD_DNS" ]; then
+            say_fail "C217 出现端点以外的系统 DNS 查询：$BAD_DNS"
+        else
+            say_pass 'C217 系统 DNS 只解析 DoH 端点，订阅域名未进系统解析器'
+        fi
 
         SYN_DST=$($SUDO tcpdump -r "$CAP" -nn 'tcp port 443 and tcp[tcpflags] & tcp-syn != 0' 2>/dev/null |
             sed -n 's/.*> \([0-9][0-9.]*\)\.443:.*/\1/p' | sort -u | tr '\n' ' ')
@@ -465,17 +479,23 @@ else
             EP_IPS="$EP_IPS $(nslookup "$_epd" 2>/dev/null | awk '/^[Aa]ddress[*: ]/ { a = $NF; if (a !~ /:/) print a }')"
         done
         EP_IPS=" $(printf '%s\n' $EP_IPS | sort -u | tr '\n' ' ') "
-        HIT=0
+        UNEXPECTED=''
         for _ip in $SYN_DST; do
-            case " $EP_IPS " in
+            case "$EP_IPS$DOH_IPS " in
                 *" $_ip "*) ;;
-                *) HIT=1 ;;
+                *) UNEXPECTED="$UNEXPECTED $_ip" ;;
             esac
         done
-        if [ "$HIT" = 0 ]; then
-            say_fail "C218 未见订阅主机的 443 连接（SYN：$SYN_DST）"
+        HIT=0
+        for _ip in $DOH_IPS; do
+            case " $SYN_DST " in *" $_ip "*) HIT=1 ;; esac
+        done
+        if [ -n "$UNEXPECTED" ]; then
+            say_fail "C218 出现集合外的 443 目标：$UNEXPECTED"
+        elif [ "$HIT" = 0 ]; then
+            say_fail "C218 未见订阅主机解析 IP 的 443 连接（SYN：$SYN_DST）"
         else
-            say_pass 'C218 已出现非 DoH 端点的 443 连接'
+            say_pass 'C218 443 目标只落在 DoH 端点与订阅主机校验 IP 上'
         fi
     fi
 fi

@@ -8,6 +8,7 @@
 - 解析失败时曾继续用系统解析发起请求（fail-open）：现一律 fail-closed，返回 `502 dns-fail`，不把网页或半解析结果当订阅导入
 - 订阅拉取曾保留 `?route=tun` 代理通道，直连失败后自动降级到本机 mihomo 或 TUN（`tun-port` / `tun-plain`）：现收敛为单通道，`route=tun` 在鉴权后、URL 解析前返回 `409 proxy-disabled`；WAN 接口缺失或绑定失败返回 `409 direct-unavailable`
 - 回环地址在无默认路由的环境被 `409 direct-unavailable` 误杀：现回环目标不再要求 WAN 接口存在，非回环目标仍 fail-closed，缺 WAN 时返回 `409 direct-unavailable`
+- 回环订阅目标在 IPv6 下仍不可用：`hop_fetch` 对 `[::1]` 也传 `--resolve`，curl 以 `(49) Couldn't parse CURLOPT_RESOLVE entry` 拒收，`MIHOMO_SUB_ALLOW_LOOPBACK=1` 放行的 `::1` 实际连不通：现 IPv6 字面量不再传 `--resolve`（URL 内已是 `[地址]`，连接目标本就固定），`127.0.0.1` 与域名路径不变
 
 ### 变更
 
@@ -18,6 +19,7 @@
 
 - 生成器单测 `generator/tests/unit/subscription-client.test.mjs`：覆盖单次拉取、四类失败分支与导入前缀（T1–T9），单测总数 496 → 506
 - 服务端用例补空主机名字面量（C197–C200）：`url_parse` 对 `http://`、`http:///path`、`http://user@/x` 一律判失败，正常带端口 URL 仍解析出 `host` / `port`
+- 证据套件 `tests/test_p1e_c4_tls.sh`（18 条）：C-4 回环开关两态（C209–C215）、P1-7 四类证书实连（C201–C204）、P1-6 抓包断言 TLS 目标与 DNS 查询名（C216–C218），另有 4 条静态校验 `doh_fetch` 无 `-k` / `--cacert` 且只信系统 CA。CI 挂到 `test_b1_fixes` 之后，只跑静态 / 证书 / C-4 离线段；P1-6 需 `P1E_NET=1` 在受控主机执行（共享 runner 的背景 DNS 与 443 流量会污染抓包断言），未开启或缺少 root / tcpdump 时段落记 SKIP，不计 PASS
 
 ### 说明
 
@@ -25,6 +27,7 @@
 - 订阅 CGI 夹具迁至回环并启用 `MIHOMO_SUB_ALLOW_LOOPBACK=1`，用例 9 断言 `409 proxy-disabled`，用例 18 拆为回环 `200` 与内网 `400` 两支
 - 规格 §6.3 原定归属的「CGI 夹具迁 direct + 回环跳过 `--interface`」两项前移到 P1-B，依据第九节冲突回报机制确认；`subscription.test.sh` 的 `proxy-disabled` 断言与本文档修订一并落在 P1-D
 - `843027e`（lima-droid，2026-12-15 01:56:53 +0800，`.github/workflows/ci.yml` 2+/2−）为独立 CI 修提交，只把交叉编译镜像的 rootfs 对齐到 `x86_64-24.10.8`，不是对已推送批次的 amend
+- `MIHOMO_SUB_DOH` 默认 `https://dns.alidns.com/resolve,https://doh.pub/dns-query`，按序整链重试：整条 CNAME 链在同一端点内完成，换端点只重跑整链，不跨端点拼接记录；地址安全拒绝与合法 NODATA 立即终止，只有传输或解析失败才换下一个端点
 
 ## 2027.01.01
 

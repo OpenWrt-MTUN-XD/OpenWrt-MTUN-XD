@@ -20,8 +20,8 @@ features:
     title: 一体化管理
     details: 核心、MetaCubeXD 面板、配置工具、80 端口接入，统一于 LuCI 管理。
   - icon: "02"
-    title: 两跳订阅拉取
-    details: 直连优先，失败再走本机 mihomo；不保存订阅地址，不自动更新。
+    title: 单通道订阅拉取
+    details: 固定直连拉取，失败只报错不改道；域名走可信 DoH 解析；不保存订阅地址，不自动更新。
   - icon: "03"
     title: 可控的边界
     details: 生成前校验、写盘前校验、失败回滚、卸载清理、doctor 自检，全部副作用均有说明。

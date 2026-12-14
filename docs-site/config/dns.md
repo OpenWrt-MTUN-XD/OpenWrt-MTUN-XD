@@ -17,15 +17,15 @@ dns:
 
 ## 直连订阅的 DNS
 
-直连链路不能直接使用系统 `nslookup`，否则可能被 DNS 劫持返回 fake-IP。
+订阅域名不使用系统解析器，也不允许明文 DNS 兜底：解析固定走可信 DoH，端点由 `MIHOMO_SUB_DOH` 指定，默认 `https://dns.alidns.com/resolve` 与 `https://doh.pub/dns-query`，按顺序尝试。
 
-解析按以下顺序进行：
+解析规则：
 
-1. WAN 上的 DoH
-2. WAN 上的 HTTP DNS
-3. `nslookup`，并过滤 fake-IP 结果
+1. 沿 CNAME 链逐跳追到最终 A 记录，最多 8 跳并做循环检测
+2. 每跳结果独立做地址校验，任一条指向内网或本机地址即整次拒绝（`400 ssrf`）
+3. 追不到可信结果一律失败，不回退系统解析、不写任何配置（`502 dns-fail`）
 
-订阅域名解析到内网或本机地址时，订阅失败标识为 `ssrf`。
+限制：订阅目标只查 A 记录，不查 AAAA。单栈 IPv6 订阅源会拿到合法的 NODATA 并按 `502 dns-fail` 拒绝。
 
 ## 常见问题
 

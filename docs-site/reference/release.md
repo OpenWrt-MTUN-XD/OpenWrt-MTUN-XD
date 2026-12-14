@@ -12,6 +12,8 @@
 6. 发布 GitHub Release
 7. 部署 Cloudflare 静态资产
 
+`dist/latest.txt` 与 GitHub Release 必须同时到位才算「发过」。若 `dist/` 已提交到 `v<版本>` 而 Release 还没建，push 触发的发布会判定为本地抢跑并直接失败（避免 Release 与包内容脱钩）；确需补发时，用 `workflow_dispatch` 传 `force=true` 重跑一次。
+
 ## 资产
 
 - `luci-app-mtun-xd-<版本>.apk`

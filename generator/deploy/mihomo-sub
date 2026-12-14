@@ -30,6 +30,7 @@ SUB_TMP=''
 ERR_TMP=''
 ROUTE='direct'
 UPSTREAM='000'
+HD_TMP=''
 
 # 清理上一次请求被客户端中断时留下的临时文件。UI 是单飞的，/tmp 下这些前缀
 # 只可能是本接口自己的；不清理会让 ls /tmp/mihomo-sub* 看起来永远不干净。
@@ -39,6 +40,7 @@ find /tmp -maxdepth 1 -name 'mihomo-sub-err.*' -mmin +5 -delete 2>/dev/null
 cleanup_sub_files() {
     [ -n "$SUB_TMP" ] && rm -f "$SUB_TMP"
     [ -n "$ERR_TMP" ] && rm -f "$ERR_TMP"
+    [ -n "$HD_TMP" ] && rm -f "$HD_TMP"
 }
 trap cleanup_sub_files EXIT
 trap 'cleanup_sub_files; exit 130' INT TERM
@@ -134,43 +136,71 @@ case "$url" in
     *[[:space:]]*) fail '400 Bad Request' '订阅 URL 不能包含制表符或换行' ;;
 esac
 
-# ── SSRF：只允许公网主机 ──────────────────────────────────────
+# ── URL 解析与 SSRF：只允许公网主机 ──────────────────────────
+# 每一跳（含重定向）都重跑这套：url_parse → ssrf_host_bad →（直连时）解析 + 判内网。
 # 代理地址 127.0.0.1 不在这里判，判据只针对目标 URL。
-rest=$(printf '%s' "$url" | sed 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#[/?#].*$##; s#^.*@##')
-host=$(printf '%s' "$rest" | sed 's#^\[##; s#\].*$##; s#:.*$##')
-case "$rest" in
-    \[*\]:*) port=${rest##*]:} ;;
-    \[*\])   port='' ;;
-    *:*)     port=${rest##*:} ;;
-    *)       port='' ;;
-esac
-case "$url" in https://*) default_port=443 ;; *) default_port=80 ;; esac
-case "$port" in ''|*[!0-9]*) port="$default_port" ;; esac
-case "$host" in
-    ''|*[!A-Za-z0-9._:-]*) fail '400 Bad Request' '订阅 URL 主机名非法' 'ssrf' ;;
-esac
-host=$(printf '%s' "$host" | tr 'A-Z' 'a-z' | sed 's/\.$//')
+U_SCHEME=''
+U_HOST=''
+U_PORT=''
+U_AUTH=''
 
-ssrf=0
-case "$host" in
-    localhost|localhost.localdomain) ssrf=1 ;;
-esac
-case "$host" in
-    *:*) # 只有 IPv6 才按这些前缀判，别误伤 fc.example.com
-        case "$host" in
-            ::1|0:0:0:0:0:0:0:1) ssrf=1 ;;
-            fe8*|fe9*|fea*|feb*) ssrf=1 ;;
-            fc*|fd*) ssrf=1 ;;
-        esac
-        ;;
-esac
-case "$host" in
-    127.*|10.*|192.168.*|169.254.*) ssrf=1 ;;
-esac
-if [ "$ssrf" = 0 ]; then
-    printf '%s\n' "$host" | awk -F. '
+# url_parse <url>：成功 0；协议不是 http/https 或主机名非法 1。
+url_parse() {
+    case "$1" in
+        http://*)  U_SCHEME=http ;;
+        https://*) U_SCHEME=https ;;
+        *) return 1 ;;
+    esac
+    # userinfo 先丢掉：`http://user:pass@host/` 的主机是 @ 之后那段
+    U_AUTH=$(printf '%s' "$1" | sed 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#[/?#].*$##; s#^.*@##')
+    [ -n "$U_AUTH" ] || return 1
+    U_HOST=$(printf '%s' "$U_AUTH" | sed 's#^\[##; s#\].*$##; s#:.*$##')
+    case "$U_AUTH" in
+        \[*\]:*) U_PORT=${U_AUTH##*]:} ;;
+        \[*\])   U_PORT='' ;;
+        *:*)     U_PORT=${U_AUTH##*:} ;;
+        *)       U_PORT='' ;;
+    esac
+    case "$U_PORT" in
+        '') ;;
+        *[!0-9]*) U_PORT='' ;;
+    esac
+    if [ -z "$U_PORT" ]; then
+        case "$U_SCHEME" in https) U_PORT=443 ;; *) U_PORT=80 ;; esac
+    fi
+    case "$U_HOST" in
+        ''|*[!A-Za-z0-9._:-]*) return 1 ;;
+    esac
+    U_HOST=$(printf '%s' "$U_HOST" | tr 'A-Z' 'a-z')
+    U_HOST=${U_HOST%.}
+    [ -n "$U_HOST" ] || return 1
+    return 0
+}
+
+# ssrf_host_bad <host>：本机 / 内网 / 链路本地 / ULA 返回 0（坏），公网 1。
+# 用 0 表示「坏」，调用处写 `if ssrf_host_bad "$h"; then 拒; fi` 读起来最直白。
+ssrf_host_bad() {
+    _h=$1
+    case "$_h" in
+        localhost|localhost.localdomain) return 0 ;;
+    esac
+    case "$_h" in
+        *:*)   # 只有 IPv6 才按这些前缀判，别误伤 fc.example.com
+            case "$_h" in
+                ::1|0:0:0:0:0:0:0:1) return 0 ;;
+                fe8*|fe9*|fea*|feb*) return 0 ;;
+                fc*|fd*) return 0 ;;
+            esac
+            ;;
+    esac
+    case "$_h" in
+        127.*|10.*|192.168.*|169.254.*) return 0 ;;
+        172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
+    esac
+    # 全数字 IPv4：补 172.16/12 与非法段（>255）
+    printf '%s\n' "$_h" | awk -F. '
         NF == 4 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ {
-            for (i=1; i<=4; i++) {
+            for (i = 1; i <= 4; i++) {
                 if ($i + 0 > 255) exit 2
             }
             if ($1 == 127 || $1 == 10 || ($1 == 192 && $2 == 168) || ($1 == 169 && $2 == 254)) exit 0
@@ -179,14 +209,11 @@ if [ "$ssrf" = 0 ]; then
         }
         { exit 1 }
     '
-    awk_rc=$?
-    if [ "$awk_rc" = 0 ]; then
-        ssrf=1
-    elif [ "$awk_rc" = 2 ]; then
-        fail '400 Bad Request' '订阅 URL 主机名非法' 'ssrf'
-    fi
-fi
-[ "$ssrf" = 1 ] && fail '400 Bad Request' '不支持内网或本机地址' 'ssrf'
+    _rc=$?
+    [ "$_rc" = 0 ] && return 0
+    [ "$_rc" = 2 ] && return 0
+    return 1
+}
 
 # ── 临时空间 ───────────────────────────────────────────────────
 avail=$(df -k /tmp 2>/dev/null | awk 'NR == 2 { print $4; exit }')
@@ -195,130 +222,223 @@ case "$avail" in
     *) [ "$avail" -lt 8192 ] && fail '507 Insufficient Storage' '路由器临时空间不足' 'no-space' ;;
 esac
 
-# ── 一跳 ───────────────────────────────────────────────────────
+# ── 逐跳拉取 ───────────────────────────────────────────────────
+# ⚠️ 不用 curl -L：自动跟随会让校验只作用于首跳 —— 302 到 http://192.168.1.1/
+#    时 curl 用系统 DNS 直连内网，SSRF 防护形同虚设。这里自己跟：每跳重跑
+#    url_parse → ssrf_host_bad →（直连时）解析并 --resolve 绑定，最多 3 跳，
+#    所有跳共用同一份 25 秒预算。
 umask 077
 SUB_TMP=$(mktemp /tmp/mihomo-sub.XXXXXX 2>/dev/null) || \
     fail '500 Internal Server Error' '无法创建临时文件'
 ERR_TMP=$(mktemp /tmp/mihomo-sub-err.XXXXXX 2>/dev/null) || \
     fail '500 Internal Server Error' '无法创建临时文件'
+# 响应头跟正文同前缀（`find -name 'mihomo-sub.*'` 已覆盖，不另立清理规则）
+HD_TMP="$SUB_TMP.hd"
+: > "$HD_TMP" 2>/dev/null || fail '500 Internal Server Error' '无法创建临时文件'
 
 # 有些精简 libcurl 没编 zlib，--compressed 会直接 rc=2；有就启用，没就退回原样。
 COMPRESSED_OPT=''
 curl --compressed --version >/dev/null 2>&1 && COMPRESSED_OPT='--compressed'
 
-set -- -sS -L $COMPRESSED_OPT \
-    --proto '=http,https' \
-    --proto-redir '=http,https' \
-    --max-redirs 3 \
-    --connect-timeout 6 \
-    --max-time 25 \
-    --speed-limit 10 \
-    --speed-time 20 \
-    --max-filesize "$MAX_BYTES" \
-    -A 'mihomo' \
-    -H 'Cache-Control: no-cache'
+WAN=''
+PROXY_OPT=''
+PROXY_ARG=''
+HOP_IP=''
 
-if [ "$route" = 'direct' ]; then
-    # 直连跳的 DNS 必须绕开 mihomo 的 fake-ip：nslookup 走 UDP/53 会被劫持，
-    # 只过滤 198.18/198.19 又会被自定义 fake-ip 段绕过。先走 WAN 上的 DoH，
-    # 获取失败时退回 nslookup（并过滤 fake-ip）。
-    wan=$(ip -4 route show table main 2>/dev/null | awk '$1 == "default" { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
-    case "$wan" in *tun*|*Tun*|*TUN*|Meta|*mihomo*) wan='' ;; esac
-    wan=${MIHOMO_SUB_WAN:-$wan}
+pick_wan() {
+    WAN=$(ip -4 route show table main 2>/dev/null | awk '$1 == "default" { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+    case "$WAN" in *tun*|*Tun*|*TUN*|Meta|*mihomo*) WAN='' ;; esac
+    WAN=${MIHOMO_SUB_WAN:-$WAN}
+}
 
-    ip=''
-    dns_off=0
-    [ "${MIHOMO_SUB_DNS_DISABLED:-0}" = 1 ] && dns_off=1
-
-    if [ "$dns_off" = 0 ] && [ -n "$wan" ]; then
-        doh=$(curl -4 -sS -m 8 --interface "$wan" -k \
-            "${MIHOMO_SUB_DOH:-https://223.5.5.5/resolve}?name=$host&type=A" 2>/dev/null)
-        ip=$(printf '%s' "$doh" | sed -n 's/.*"type":1[^}]*"data":"\([0-9][0-9.]*\)".*/\1/p' | head -1)
-        if [ -z "$ip" ]; then
-            ip=$(curl -4 -sS -m 8 --interface "$wan" \
-                "http://119.29.29.29/d?dn=$host&type=a" 2>/dev/null | sed 's/;.*//;s/[^0-9.].*$//')
-            case "$ip" in ''|*[!0-9.]*) ip='' ;; esac
+# resolve_host <host>：输出一个 IPv4（空 = 解析失败）。
+# 直连跳的 DNS 必须绕开 mihomo 的 fake-ip：nslookup 走 UDP/53 会被劫持，
+# 只过滤 198.18/198.19 又会被自定义 fake-ip 段绕过 ⇒ 先走 WAN 上的 DoH，
+# 获取失败时退回 nslookup（并过滤 fake-ip）。
+resolve_host() {
+    _h=$1
+    _ip=''
+    _off=0
+    [ "${MIHOMO_SUB_DNS_DISABLED:-0}" = 1 ] && _off=1
+    if [ "$_off" = 0 ] && [ -n "$WAN" ]; then
+        _doh=$(curl -4 -sS -m 8 --interface "$WAN" -k \
+            "${MIHOMO_SUB_DOH:-https://223.5.5.5/resolve}?name=$_h&type=A" 2>/dev/null)
+        _ip=$(printf '%s' "$_doh" | sed -n 's/.*"type":1[^}]*"data":"\([0-9][0-9.]*\)".*/\1/p' | head -1)
+        if [ -z "$_ip" ]; then
+            _ip=$(curl -4 -sS -m 8 --interface "$WAN" \
+                "http://119.29.29.29/d?dn=$_h&type=a" 2>/dev/null | sed 's/;.*//;s/[^0-9.].*$//')
+            case "$_ip" in ''|*[!0-9.]*) _ip='' ;; esac
         fi
     fi
-    if [ "$dns_off" = 0 ] && [ -z "$ip" ]; then
-        for dns in 223.5.5.5 119.29.29.29; do
-            ip=$(nslookup "$host" "$dns" 2>/dev/null | awk '
+    if [ "$_off" = 0 ] && [ -z "$_ip" ]; then
+        for _dns in 223.5.5.5 119.29.29.29; do
+            _ip=$(nslookup "$_h" "$_dns" 2>/dev/null | awk '
                 /^Name:/ { found=1; next }
                 found && /^Address: / { print $2; exit }
             ')
-            [ -n "$ip" ] && break
+            [ -n "$_ip" ] && break
         done
-        case "$ip" in *:*) ip='' ;; esac
-        case "$ip" in 198.18.*|198.19.*|0.0.0.0) ip='' ;; esac
+        case "$_ip" in *:*) _ip='' ;; esac
+        case "$_ip" in 198.18.*|198.19.*|0.0.0.0) _ip='' ;; esac
     fi
+    printf '%s' "$_ip"
+}
 
-    # 解析到内网地址同样不放行：DNS 层面就能把请求引到内网
-    case "$ip" in
-        '') ;;
-        127.*|0.*|10.*|192.168.*|169.254.*) fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf' ;;
-        172.1[6-9].*|172.2[0-9].*|172.3[01].*) fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf' ;;
+# 解析到内网同样是 SSRF：DNS 层面就能把请求引到内网。
+dns_ip_bad() {
+    case "$1" in
+        127.*|0.*|10.*|192.168.*|169.254.*) return 0 ;;
+        172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
     esac
-    if [ -z "$ip" ] || [ -z "$wan" ]; then
-        fail '409 Conflict' '直连不可用（解析或 WAN 接口缺失）' 'direct-unavailable'
-    fi
+    return 1
+}
 
-    set -- "$@" --resolve "$host:$port:$ip" --interface "$wan"
-    ROUTE='direct'
-else
-    # 跳2：优先本地监听口；端口全部无效就靠 TUN 自然接管。
+# redirect_join <当前 url> <Location>：拼成绝对 URL；协议不是 http/https 返回 1。
+# 覆盖：绝对地址、协议相对（//host/path）、绝对路径（/path）、相对路径（path）。
+redirect_join() {
+    _base=$1
+    _loc=$(printf '%s' "$2" | tr -d ' \t\r\n')
+    [ -n "$_loc" ] || return 1
+    case "$_loc" in
+        http://*|https://*)
+            printf '%s' "$_loc"
+            return 0
+            ;;
+        //*)
+            case "$_base" in
+                https://*) printf 'https:%s' "$_loc" ;;
+                *)         printf 'http:%s' "$_loc" ;;
+            esac
+            return 0
+            ;;
+        /*)
+            _o=$(printf '%s' "$_base" | sed 's#^\([A-Za-z][A-Za-z0-9+.-]*://[^/?#]*\).*#\1#')
+            printf '%s%s' "$_o" "$_loc"
+            return 0
+            ;;
+        *:*)
+            return 1
+            ;;
+    esac
+    _o=$(printf '%s' "$_base" | sed 's#[^/]*$##')
+    printf '%s%s' "$_o" "$_loc"
+    return 0
+}
+
+# 取最后一跳响应里的 Location（可能带多个响应块，只认最后一个）。
+hop_location() {
+    sed -n 's/^[Ll]ocation:[[:space:]]*//p' "$HD_TMP" 2>/dev/null | tail -1 | tr -d '\r'
+}
+
+# 一跳请求：http_code 走 stdout，正文进 $SUB_TMP，响应头进 $HD_TMP。
+hop_fetch() {
+    _url=$1
+    _left=$2
+    _ct=6
+    [ "$_left" -lt 6 ] && _ct=$_left
+    : > "$HD_TMP" 2>/dev/null
+    set -- -sS $COMPRESSED_OPT \
+        --proto '=http,https' \
+        --connect-timeout "$_ct" \
+        --max-time "$_left" \
+        --speed-limit 10 \
+        --speed-time 20 \
+        --max-filesize "$MAX_BYTES" \
+        -A 'mihomo' \
+        -H 'Cache-Control: no-cache' \
+        -D "$HD_TMP" \
+        --output "$SUB_TMP" \
+        --write-out '%{http_code}' \
+        -- "$_url"
+    if [ "$ROUTE" = direct ]; then
+        set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" --interface "$WAN"
+    elif [ -n "$PROXY_OPT" ]; then
+        set -- "$@" "$PROXY_OPT" "$PROXY_ARG"
+    fi
+    curl "$@"
+}
+
+# 跳2：优先本地监听口；端口全部无效就靠 TUN 自然接管（端口不随跳变化，算一次）。
+if [ "$ROUTE" != direct ]; then
+    ROUTE='tun-plain'
     mp=$(sed -n 's/^mixed-port:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '" ')
     sp=$(sed -n 's/^socks-port:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '" ')
     hp=$(sed -n 's/^port:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '" ')
-    proxy_opt=''
-    proxy_arg=''
     if [ -n "$mp" ] && [ "$mp" -gt 0 ] 2>/dev/null; then
-        proxy_opt='--proxy'
-        proxy_arg="http://127.0.0.1:$mp"
-        ROUTE='tun-port'
+        PROXY_OPT='--proxy'; PROXY_ARG="http://127.0.0.1:$mp"; ROUTE='tun-port'
     elif [ -n "$sp" ] && [ "$sp" -gt 0 ] 2>/dev/null; then
-        proxy_opt='--socks5-hostname'
-        proxy_arg="127.0.0.1:$sp"
-        ROUTE='tun-port'
+        PROXY_OPT='--socks5-hostname'; PROXY_ARG="127.0.0.1:$sp"; ROUTE='tun-port'
     elif [ -n "$hp" ] && [ "$hp" -gt 0 ] 2>/dev/null; then
-        proxy_opt='--proxy'
-        proxy_arg="http://127.0.0.1:$hp"
-        ROUTE='tun-port'
-    else
-        ROUTE='tun-plain'
-    fi
-    if [ -n "$proxy_opt" ]; then
-        set -- "$@" "$proxy_opt" "$proxy_arg"
+        PROXY_OPT='--proxy'; PROXY_ARG="http://127.0.0.1:$hp"; ROUTE='tun-port'
     fi
 fi
 
-set -- "$@" --output "$SUB_TMP" --write-out '%{http_code}' -- "$url"
-code=$(curl "$@" 2>"$ERR_TMP")
-rc=$?
-UPSTREAM=${code:-000}
-rm -f "$ERR_TMP"
-ERR_TMP=''
+T0=$(date +%s 2>/dev/null || echo 0)
+HOPS=0
+while :; do
+    if ! url_parse "$url"; then
+        if [ "$HOPS" = 0 ]; then
+            fail '400 Bad Request' '订阅 URL 主机名非法' 'ssrf'
+        fi
+        fail '400 Bad Request' '订阅重定向目标只允许 http/https' 'redir'
+    fi
+    if ssrf_host_bad "$U_HOST"; then
+        fail '400 Bad Request' '不支持内网或本机地址' 'ssrf'
+    fi
 
-if [ "$rc" -ne 0 ]; then
-    case "$rc" in
-        1)    fail '502 Bad Gateway' '订阅重定向到了不支持的协议（只允许 http/https）' 'redir' ;;
-        6)    fail '502 Bad Gateway' '订阅域名解析失败' 'dns' ;;
-        7)    fail '502 Bad Gateway' '连接订阅服务器失败' 'connect' ;;
-        28)   fail '504 Gateway Timeout' '订阅拉取超时' 'timeout' ;;
-        35|60) fail '502 Bad Gateway' '订阅 TLS 证书校验失败' 'tls' ;;
-        47)   fail '502 Bad Gateway' '订阅重定向次数过多，或目标协议不是 http/https（只允许 http/https）' 'redir' ;;
-        63)   fail '413 Payload Too Large' '订阅内容超过 4 MiB' 'too-large' ;;
-        127)  fail '502 Bad Gateway' '路由器没有 curl' 'no-curl' ;;
-        45)   fail '409 Conflict' '直连不可用（WAN 接口不可绑定）' 'direct-unavailable' ;;
-        *)    fail '502 Bad Gateway' "订阅拉取失败（curl $rc）" 'curl' ;;
+    if [ "$ROUTE" = direct ]; then
+        pick_wan
+        HOP_IP=$(resolve_host "$U_HOST")
+        if dns_ip_bad "$HOP_IP"; then
+            fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
+        fi
+        # 解析不到、或没有可绑的 WAN：不猜地址，直接判直连不可用
+        if [ -z "$HOP_IP" ] || [ -z "$WAN" ]; then
+            fail '409 Conflict' '直连不可用（解析或 WAN 接口缺失）' 'direct-unavailable'
+        fi
+    fi
+
+    now=$(date +%s 2>/dev/null || echo 0)
+    left=$((25 - (now - T0)))
+    [ "$left" -gt 25 ] && left=25
+    [ "$left" -le 0 ] && fail '504 Gateway Timeout' '订阅拉取超时' 'timeout'
+
+    HOP_CODE=$(hop_fetch "$url" "$left")
+    rc=$?
+    rm -f "$ERR_TMP"
+    ERR_TMP=''
+    UPSTREAM=${HOP_CODE:-000}
+
+    if [ "$rc" -ne 0 ]; then
+        case "$rc" in
+            1)    fail '502 Bad Gateway' '订阅重定向到了不支持的协议（只允许 http/https）' 'redir' ;;
+            6)    fail '502 Bad Gateway' '订阅域名解析失败' 'dns' ;;
+            7)    fail '502 Bad Gateway' '连接订阅服务器失败' 'connect' ;;
+            28)   fail '504 Gateway Timeout' '订阅拉取超时' 'timeout' ;;
+            35|60) fail '502 Bad Gateway' '订阅 TLS 证书校验失败' 'tls' ;;
+            63)   fail '413 Payload Too Large' '订阅内容超过 4 MiB' 'too-large' ;;
+            127)  fail '502 Bad Gateway' '路由器没有 curl' 'no-curl' ;;
+            45)   fail '409 Conflict' '直连不可用（WAN 接口不可绑定）' 'direct-unavailable' ;;
+            *)    fail '502 Bad Gateway' "订阅拉取失败（curl $rc）" 'curl' ;;
+        esac
+    fi
+
+    case "$HOP_CODE" in
+        2??) break ;;
+        3??)
+            HOPS=$((HOPS + 1))
+            if [ "$HOPS" -gt 3 ]; then
+                fail '502 Bad Gateway' '订阅重定向次数过多（最多 3 次）' 'redir'
+            fi
+            loc=$(hop_location)
+            [ -n "$loc" ] || fail '502 Bad Gateway' '订阅重定向缺少 Location' 'redir'
+            url=$(redirect_join "$url" "$loc") || \
+                fail '400 Bad Request' '订阅重定向目标只允许 http/https' 'redir'
+            ;;
+        403) fail '502 Bad Gateway' '订阅站拒绝访问（CDN/WAF 拦截或 token 失效）' 'forbidden' ;;
+        *)   fail '502 Bad Gateway' "订阅返回 HTTP $HOP_CODE" 'http' ;;
     esac
-fi
-
-case "$code" in
-    2??) ;;
-    3??) fail '502 Bad Gateway' '订阅重定向到了不支持的协议（只允许 http/https）' 'redir' ;;
-    403) fail '502 Bad Gateway' '订阅站拒绝访问（CDN/WAF 拦截或 token 失效）' 'forbidden' ;;
-    *) fail '502 Bad Gateway' "订阅返回 HTTP $code" 'http' ;;
-esac
+done
 
 size=$(wc -c < "$SUB_TMP" | tr -d ' ')
 [ "$size" -gt "$MAX_BYTES" ] && fail '413 Payload Too Large' '订阅内容超过 4 MiB' 'too-large'

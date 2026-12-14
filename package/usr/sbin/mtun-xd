@@ -804,12 +804,37 @@ upgrade_core() {   # 换成最新（带回滚）
         fi
         i=$((i + 1))
     done
-    say "✘ 核心：未能启动，已回滚"
+    say "✘ 核心：未能启动，正在回滚"
     if [ -s "$BIN.bak" ]; then
-        mv -f "$BIN.bak" "$BIN"
+        mv -f "$BIN.bak" "$BIN" \
+            || { say "    ✘ 回滚失败：无法写回 $BIN（备份保留在 $BIN.bak）"; return 1; }
         /etc/init.d/mihomo restart >/dev/null 2>&1
-        say "    ✔ 已回滚到 ${cur:-原版本}"
+        # ⚠️ mv 回去不等于能跑：旧二进制可能跟当前固件/配置不兼容，或者备份本身就是坏的。
+        #    「回滚成功」只有内核真的活着才能说。
+        i=0
+        while [ "$i" -lt 15 ]; do
+            if core_alive; then
+                rm -f "$BIN.bak"
+                date +%s > "$START_STAMP" 2>/dev/null
+                say "    ✔ 已回滚到 ${cur:-原版本}"
+                return 1
+            fi
+            sleep 1
+            i=$((i + 1))
+        done
+        say "    ✘ 回滚后仍未启动（旧核心也起不来）"
+        # 尽力另存一份给排查 / 手工恢复；空间不足就只说明当前状态
+        if cp -f "$BIN" "$BIN.bak" 2>/dev/null; then
+            say "      已回到旧版本，备份保留在 $BIN.bak"
+        else
+            say "      已回到旧版本 $BIN（无法另存备份，磁盘可能已满）"
+        fi
+        say "      最近日志（$LOG）："
+        tail -n 50 "$LOG" 2>/dev/null | sed 's/^/      /'
+        say "      单独校验：$BIN -t -d $BASE"
+        return 1
     fi
+    say "    ✘ 无旧版本可回滚（升级前没有 $BIN）"
     return 1
 }
 

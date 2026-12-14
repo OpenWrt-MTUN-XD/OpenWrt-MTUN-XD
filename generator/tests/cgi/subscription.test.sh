@@ -113,6 +113,56 @@ class H(http.server.SimpleHTTPRequestHandler):
             self.send_header('Location', 'ftp://example.com/x')
             self.end_headers()
             return
+        if self.path.startswith('/normal2'):
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain')
+            self.end_headers()
+            self.wfile.write(b'sub-content-2')
+            return
+        if self.path.startswith('/r-rel'):
+            self.send_response(302)
+            self.send_header('Location', '/normal2')
+            self.end_headers()
+            return
+        if self.path.startswith('/r-abs'):
+            self.send_response(302)
+            self.send_header('Location', 'http://%s/normal2' % self.headers.get('Host', ''))
+            self.end_headers()
+            return
+        if self.path.startswith('/r-proto'):
+            self.send_response(302)
+            self.send_header('Location', '//%s/normal2' % self.headers.get('Host', ''))
+            self.end_headers()
+            return
+        if self.path.startswith('/r-int'):
+            self.send_response(302)
+            self.send_header('Location', 'http://192.168.1.1/x')
+            self.end_headers()
+            return
+        if self.path.startswith('/r-userinfo'):
+            self.send_response(302)
+            self.send_header('Location', 'http://x@127.0.0.1:%d/normal2' % port)
+            self.end_headers()
+            return
+        if self.path.startswith('/r-loop'):
+            self.send_response(302)
+            self.send_header('Location', '/r-loop')
+            self.end_headers()
+            return
+        if self.path.startswith('/r-file'):
+            self.send_response(302)
+            self.send_header('Location', 'file:///etc/passwd')
+            self.end_headers()
+            return
+        if self.path.startswith('/r-ftp'):
+            self.send_response(302)
+            self.send_header('Location', 'ftp://example.com/x')
+            self.end_headers()
+            return
+        if self.path.startswith('/r-noloc'):
+            self.send_response(302)
+            self.end_headers()
+            return
         return super().do_GET()
 
 os.chdir(root)
@@ -210,5 +260,50 @@ assert_reason 'forbidden'
 call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/html" tun
 assert_status '502 Bad Gateway'
 assert_reason 'html'
+
+# 14. 相对路径 302：跟随成功
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-rel" tun
+assert_status '200 OK'
+body_of "$TMP/out" | grep -q 'sub-content-2' || fail 'relative redirect body mismatch'
+
+# 15. 绝对地址 302：跟随成功
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-abs" tun
+assert_status '200 OK'
+body_of "$TMP/out" | grep -q 'sub-content-2' || fail 'absolute redirect body mismatch'
+
+# 16. 协议相对（//host/path）302：跟随成功
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-proto" tun
+assert_status '200 OK'
+body_of "$TMP/out" | grep -q 'sub-content-2' || fail 'protocol-relative redirect body mismatch'
+
+# 17. 302 跳内网地址必须被拒
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-int" tun
+assert_status '400 Bad Request'
+assert_reason 'ssrf'
+
+# 18. 302 带 userinfo 指向回环必须被拒
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-userinfo" tun
+assert_status '400 Bad Request'
+assert_reason 'ssrf'
+
+# 19. 超过 3 次跳转必须被拒
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-loop" tun
+assert_status '502 Bad Gateway'
+assert_reason 'redir'
+
+# 20. 302 到 file:/ 必须被拒
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-file" tun
+assert_status '400 Bad Request'
+assert_reason 'redir'
+
+# 21. 302 缺 Location 必须被拒
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-noloc" tun
+assert_status '502 Bad Gateway'
+assert_reason 'redir'
+
+# 22. 302 到 ftp 必须被拒（逐跳判定，不靠 curl 的 --proto-redir）
+call_cgi "$TMP/config-good" 'Bearer test-secret' "$BASE/r-ftp" tun
+assert_status '400 Bad Request'
+assert_reason 'redir'
 
 echo "✔ subscription CGI tests passed"

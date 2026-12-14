@@ -21,6 +21,7 @@
 
 - 生成器单测 `generator/tests/unit/subscription-client.test.mjs`：覆盖单次拉取、四类失败分支与导入前缀（T1–T9），单测总数 496 → 506
 - 回滚回归 `tests/test_core_rollback.sh` 由 3 条补到 6 条：新增「备份写回失败不谎称已回滚」「升级前无旧核心时如实报无版本可回滚」「下载返回成功但文件为空仍回滚且不报已装」，并用 `sleep` 桩把整轮 15 次轮询压成瞬时，套件耗时 90 秒降到 1 秒内
+- 判活回归 `tests/test_core_alive.sh`（7 条）：用真实进程和真实 `/proc` 验证 `core_alive()`，覆盖 `-d` / `-f` 两种命中、带 `-t` 的校验进程被排除、同名但 exe 在别的路径被排除、命令行缺 `-d` / `-f` 不算活、无进程不算活、二进制被删除后仍算活；非 Linux 环境打印 SKIP，不计 PASS
 - 服务端用例补空主机名字面量（C197–C200）：`url_parse` 对 `http://`、`http:///path`、`http://user@/x` 一律判失败，正常带端口 URL 仍解析出 `host` / `port`
 - 证据套件 `tests/test_p1e_c4_tls.sh`（18 条）：C-4 回环开关两态（C209–C215）、P1-7 四类证书实连（C201–C204）、P1-6 抓包断言 TLS 目标与 DNS 查询名（C216–C218），另有 4 条静态校验 `doh_fetch` 无 `-k` / `--cacert` 且只信系统 CA。CI 挂到 `test_b1_fixes` 之后，只跑静态 / 证书 / C-4 离线段；P1-6 需 `P1E_NET=1` 在受控主机执行（共享 runner 的背景 DNS 与 443 流量会污染抓包断言），未开启或缺少 root / tcpdump 时段落记 SKIP，不计 PASS
 

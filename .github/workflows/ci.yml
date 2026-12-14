@@ -40,6 +40,8 @@ jobs:
           sh -n generator/deploy/mihomo-sub
           sh generator/tests/cgi/subscription.test.sh
           sh tests/test_core_rollback.sh
+          # A4：core_alive 真实 /proc 回归，起真进程，不写桩
+          sh tests/test_core_alive.sh
           sh tests/test_b1_fixes.sh
           # P1-E 证据套件：C-4 双轨、DoH 证书；P1-6 抓包需 P1E_NET=1，CI 不开启
           sh tests/test_p1e_c4_tls.sh

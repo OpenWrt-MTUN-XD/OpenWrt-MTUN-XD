@@ -456,8 +456,12 @@ else
         SYN_DST=$($SUDO tcpdump -r "$CAP" -nn 'tcp port 443 and tcp[tcpflags] & tcp-syn != 0' 2>/dev/null |
             sed -n 's/.*> \([0-9][0-9.]*\)\.443:.*/\1/p' | sort -u | tr '\n' ' ')
         printf 'INFO 443 SYN 目标：%s\n' "${SYN_DST:-无}"
-        EP_IPS=" $(getent ahostsv4 dns.alidns.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ') "
-        EP_IPS="$EP_IPS $(getent ahostsv4 doh.pub 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ') "
+        EP_IPS=""
+        for _epd in dns.alidns.com doh.pub; do
+            EP_IPS="$EP_IPS $(getent ahostsv4 "$_epd" 2>/dev/null | awk '{print $1}')"
+            EP_IPS="$EP_IPS $(nslookup "$_epd" 2>/dev/null | awk '/^[Aa]ddress[*: ]/ { a = $NF; if (a !~ /:/) print a }')"
+        done
+        EP_IPS=" $(printf '%s\n' $EP_IPS | sort -u | tr '\n' ' ') "
         UNEXPECTED=''
         for _ip in $SYN_DST; do
             case "$EP_IPS$DOH_IPS " in

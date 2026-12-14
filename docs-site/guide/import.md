@@ -88,7 +88,7 @@ Snell v6 的 `userkey` 与 VLESS XHTTP 的 `max-receive-buffer-per-stream` 会�
 | 400 | `ssrf` | 订阅 URL 主机名非法，或解析结果指向内网 / 本机地址 |
 | 400 | `redir` | 重定向目标不是 http / https |
 | 409 | `proxy-disabled` | 旧 `route=tun` 通道已停用 |
-| 409 | `proxy-unavailable` | 勾选了经代理拉取，但未找到本机 mihomo 代理端口 |
+| 409 | `proxy-unavailable` | 勾选了经代理拉取，但既没有本机 mihomo 代理端口，也没有可用的 TUN 分流 |
 | 409 | `direct-unavailable` | 直连不可用（WAN 接口缺失或无法绑定），本次直接失败，不改道 |
 | 413 | `too-large` | 订阅内容超过 4 MiB，或订阅地址过长 |
 | 502 | `dns-fail` | DoH 解析失败，或解析结果无法确认为可信地址 |

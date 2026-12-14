@@ -199,10 +199,9 @@ function stripComments(src) {
 }
 
 describe('订阅拉取静态约束', () => {
-  test('T9 代码里不再出现 tun / forceTun / lastUrl', () => {
+  test('T9 代码里不再出现 forceTun / lastUrl / route=tun', () => {
     const code = stripComments(SRC);
-    expect(/\btun\b/i.test(code)).toBe(false);
-    expect(/tun-/i.test(code)).toBe(false);
+    expect(/route=tun/.test(code)).toBe(false);
     expect(/forceTun/.test(code)).toBe(false);
     expect(/lastUrl/.test(code)).toBe(false);
   });

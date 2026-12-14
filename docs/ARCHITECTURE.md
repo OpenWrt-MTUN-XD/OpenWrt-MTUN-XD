@@ -51,7 +51,7 @@ install.sh
 
 机场订阅（一次性）：
 配置工具
-    └── /cgi-bin/mihomo-sub（默认直连；可显式经本机代理，无自动降级）
+    └── /cgi-bin/mihomo-sub（默认直连；可显式经本机代理或现有 TUN，无自动降级）
           ├── 可信 DoH 逐跳校验，结果集全过 ip_bad
           ├── curl --resolve 固定真实 IP --interface <WAN>
           ├── 解析不可信即终止（fail-closed）

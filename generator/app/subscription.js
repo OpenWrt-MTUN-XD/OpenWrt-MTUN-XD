@@ -107,7 +107,7 @@
     if (reason === 'ssrf') return '不支持内网或本机地址';
     if (reason === 'no-space') return '路由器临时空间不足';
     if (reason === 'proxy-disabled') return '服务端已停用代理通道，订阅只走直连';
-    if (reason === 'proxy-unavailable') return '未找到本机 mihomo 代理端口，请先在面板启用 mixed/socks/http 端口';
+    if (reason === 'proxy-unavailable') return '未找到本机 mihomo 代理端口，也没有可用的 TUN 分流';
     if (reason === 'dns-fail') return '无法解析订阅域名，或解析结果不可信';
     if (reason === 'direct-unavailable') return '直连不可用（WAN 接口缺失或无法绑定），请检查路由器默认路由';
     if (reason === 'html') return '订阅站返回网页而不是订阅内容：可能需要 IP 白名单、登录或浏览器验证，请向机场索取直连订阅地址';

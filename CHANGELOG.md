@@ -1,5 +1,15 @@
 # 变更记录
 
+## 2027.01.07
+
+### 变更
+
+- 锁实现收敛为单一来源 `deploy/lib/mtun-lock.sh`：`tools/sync-lock.py` 在构建期注入 `install.sh` 与 `mtun-xd` 的标记块，保留两把独立锁与自包含分发；打包自检增加锁实现同步检查
+- 新增 `tools/check-test-env.sh`：缺 jq/jsonfilter/openssl/pgrep、非 root、未开 P1E_NET 等环境限制分别报告，不再与代码失败混淆
+- 修复 Git Bash / MSYS2 下 P1E 证书夹具：处理 openssl 的 `-subj` 路径转换与 CA 配置内的路径；本机 P1E 从 11 PASS/1 FAIL 提升为 14 PASS/2 SKIP
+- LuCI 三页与生成器首页的静态内联样式收敛到共享 CSS 类（`.mh-iframe`、`.mh-hint-box`、`.mh-column`、`.mh-btn`、`.mh-pill`、`.mh-log-out` 等），保留动态状态色内联；改为 `.mh-btn.mh-card-btn` 等明确优先级，避免基类覆盖渐变背景
+- 测试补充：打包自检 230 项；P1 DoH 路由器实测 261 项通过（含 URL 大小写/非法端口、A→AAAA 回退）；README 计数同步
+
 ## 2027.01.06
 
 ### 新增

@@ -1,5 +1,16 @@
 # 变更记录
 
+## 2027.01.06
+
+### 新增
+
+- 订阅目标 DNS 支持 `A → AAAA` 回退：A 无记录时查询 AAAA，兼容单栈 IPv6 订阅源；直连用 `--resolve` 固定所选 IPv6 地址（`[addr]` 形式）；地址安全拒绝仍立即终止，不查另一族、不降级到系统解析。A 正常时行为不变，两族均无记录仍为 `502 dns-fail`
+
+### 修复
+
+- LuCI 生命周期清理：主题 `MutationObserver`、`matchMedia` 与 resize 监听在非 bfcache `pagehide` 时断开；维护中心升级轮询增加 token，页面离开后停止更新/递归，bfcache 恢复时保持原行为
+- 文档同步：架构与 DNS 文档更新为 `A → AAAA` 口径；打包自检新增 A/AAAA 回退与页面清理断言，总数 226；README 计数同步
+
 ## 2027.01.05
 
 ### 修复

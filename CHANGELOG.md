@@ -1,5 +1,14 @@
 # 变更记录
 
+## 2027.01.08
+
+### 变更
+
+- 安装/卸载与文档收尾：明确 `deploy/lib/mtun-lock.sh`、`tools/*`、`tests/*` 均为开发/测试源文件，不进入 apk/ipk、无需卸载清理；`tests/test_package.py` 增加安装包排除断言（231 项）
+- `tools/uninstall-check.sh` 增加「开发工具未安装」「配置工具目录已清理」核对；卸载流程本身无新增运行期写盘路径
+- 文档同步：`CONTRIBUTING.md` 补测试环境自检 / 锁同步命令与源文件归属；`docs/ARCHITECTURE.md` 更新仓库结构；`docs/RELEASE-CHECKLIST.md` 补两项检查
+- README 自检数同步为 231；P1E 本机 14 PASS / 2 SKIP、P1 DoH 路由器 261 PASS 的口径保持不变
+
 ## 2027.01.07
 
 ### 变更

@@ -66,8 +66,6 @@ ensure_curl() {
     fi
     command -v curl >/dev/null 2>&1 || die "curl 装了但 PATH 里仍找不到"
 }
-ensure_curl
-
 # 固件没有 uhttpd 原始流代理时，80 端口需要 HAProxy；在包安装前先装，
 # 避免包 postinst 在 apk/opkg 事务里再嵌套安装同一个包管理器。
 ensure_haproxy() {
@@ -87,13 +85,12 @@ ensure_haproxy() {
     fi
     return 0
 }
-ensure_haproxy
-
 # ── 后台模式：下载后 `sh /tmp/mtun-xd-install.sh bg` ────────────────
 # 隧道 SSH 装到一半掉线 → 安装跟着死，界面还留个 404。
 # 这里把自己重新拉一份到 /tmp、脱离终端跑，日志落盘；**断线不影响安装**。
 # 重连后：tail -f /tmp/mtun-xd.install.log  或  mtun-xd install-log
 if [ "${1:-}" = bg ] || [ "${1:-}" = --bg ]; then
+    ensure_curl
     BGF=/tmp/mtun-xd.install.sh
     BGL=/tmp/mtun-xd.install.log
     command -v curl >/dev/null 2>&1 || die "后台安装：缺少 curl"
@@ -126,7 +123,7 @@ SUITE_LOCK=/tmp/mtun-xd-install.lock
 LOCKED=0
 lock_acquire() {
     if mkdir "$SUITE_LOCK" 2>/dev/null; then
-        echo $$ > "$SUITE_LOCK/pid" 2>/dev/null
+        echo $$ > "$SUITE_LOCK/pid" 2>/dev/null || { rmdir "$SUITE_LOCK" 2>/dev/null; return 1; }
         LOCKED=1
         return 0
     fi
@@ -137,7 +134,10 @@ lock_acquire() {
     fi
     rm -rf "$SUITE_LOCK"
     mkdir "$SUITE_LOCK" 2>/dev/null || return 1
-    echo $$ > "$SUITE_LOCK/pid" 2>/dev/null
+    echo $$ > "$SUITE_LOCK/pid" 2>/dev/null || return 1
+    # ⚠️ 抢占不是原子：两个进程可能同时判定失败、交错 rm/mkdir。写完 pid 回读，
+    #    对不上说明被对方抢走了 —— 认输，别两个都以为持有锁。
+    [ "$(cat "$SUITE_LOCK/pid" 2>/dev/null)" = "$$" ] || return 1
     LOCKED=1
     return 0
 }
@@ -150,8 +150,14 @@ cleanup_install() {
     return 0
 }
 trap cleanup_install EXIT
+trap 'cleanup_install; exit 129' HUP
 trap 'cleanup_install; exit 130' INT TERM
 lock_acquire || { say "⚠️ 另一个安装正在进行，稍后再试"; exit 1; }
+
+ensure_curl
+# HAProxy 属于 80 端口前置依赖：拿到安装锁后再装，避免两个安装器同时操作
+# apk/opkg 数据库；后台模式的子进程会自己走到这里。
+ensure_haproxy
 
 # ⚠️ 拿到锁之后才动共享标记：另一个安装正在跑（持锁）时，那份标记是它的有效状态，
 #    不是残留 —— 在这里删掉会让它的 postinst 认不出「只换包」而跑全套 setup。
@@ -384,10 +390,22 @@ ipk_overlay() {
     # 在 BusyBox / GNU tar 上行为一致。
     rm -rf "$TMP/ipk"
     mkdir -p "$TMP/ipk"
+    if ! _ipk_list=$(tar -tzf "$1" 2>/dev/null); then
+        echo "✘ 套件：包无法读取"; return 1
+    fi
+    if printf '%s\n' "$_ipk_list" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+        echo "✘ 套件：包内含不安全路径"; return 1
+    fi
     tar -xzf "$1" -C "$TMP/ipk" 2>/dev/null \
         || { echo "✘ 套件：包解不开"; return 1; }
     [ -f "$TMP/ipk/data.tar.gz" ] \
         || { echo "✘ 套件：包里没有 data.tar.gz"; return 1; }
+    if ! _data_list=$(tar -tzf "$TMP/ipk/data.tar.gz" 2>/dev/null); then
+        echo "✘ 套件：data.tar.gz 无法读取"; return 1
+    fi
+    if printf '%s\n' "$_data_list" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+        echo "✘ 套件：data.tar.gz 内含不安全路径"; return 1
+    fi
     tar -xzf "$TMP/ipk/data.tar.gz" -C / || { echo "✘ 套件：铺文件失败"; return 1; }
     chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo 2>/dev/null
     rm -rf "$TMP/ipk"

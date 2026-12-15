@@ -53,6 +53,7 @@ cleanup_sub_files() {
     [ -n "$EP_TMP" ] && rm -f "$EP_TMP"
 }
 trap cleanup_sub_files EXIT
+trap 'cleanup_sub_files; exit 129' HUP
 trap 'cleanup_sub_files; exit 130' INT TERM
 
 api_secret() {
@@ -166,8 +167,8 @@ U_AUTH=''
 # url_parse <url>：成功 0；协议不是 http/https 或主机名非法 1。
 url_parse() {
     case "$1" in
-        http://*)  U_SCHEME=http ;;
-        https://*) U_SCHEME=https ;;
+        [Hh][Tt][Tt][Pp]://*)      U_SCHEME=http ;;
+        [Hh][Tt][Tt][Pp][Ss]://*)  U_SCHEME=https ;;
         *) return 1 ;;
     esac
     # userinfo 先丢掉：`http://user:pass@host/` 的主机是 @ 之后那段
@@ -193,7 +194,10 @@ url_parse() {
     esac
     case "$U_PORT" in
         '') ;;
-        *[!0-9]*) U_PORT='' ;;
+        *[!0-9]*) return 1 ;;
+        *)
+            [ "$U_PORT" -ge 1 ] && [ "$U_PORT" -le 65535 ] || return 1
+            ;;
     esac
     if [ -z "$U_PORT" ]; then
         case "$U_SCHEME" in https) U_PORT=443 ;; *) U_PORT=80 ;; esac
@@ -1066,13 +1070,13 @@ redirect_join() {
     _loc=$(printf '%s' "$2" | tr -d ' \t\r\n')
     [ -n "$_loc" ] || return 1
     case "$_loc" in
-        http://*|https://*)
+        [Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*)
             printf '%s' "$_loc"
             return 0
             ;;
         //*)
             case "$_base" in
-                https://*) printf 'https:%s' "$_loc" ;;
+                [Hh][Tt][Tt][Pp][Ss]://*) printf 'https:%s' "$_loc" ;;
                 *)         printf 'http:%s' "$_loc" ;;
             esac
             return 0

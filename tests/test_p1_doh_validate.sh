@@ -79,6 +79,7 @@ extract() {
     extract ip_bad
     extract ssrf_host_bad
     extract url_parse
+    extract redirect_join
     extract doh_valid_host
     extract doh_t
     extract doh_v
@@ -897,6 +898,35 @@ if [ "$_r" = 0 ] && [ "$U_HOST" = '127.0.0.1' ] && [ "$U_PORT" = '8443' ]; then
     say_pass 'C200 对照：带端口 URL 解析出 host=127.0.0.1 port=8443'
 else
     say_fail "C200 正常 URL 解析异常（rc=$_r host=[$U_HOST] port=[$U_PORT]）"
+fi
+
+url_parse 'HTTPS://127.0.0.1:8443/sub' >/dev/null 2>&1
+_r=$?
+if [ "$_r" = 0 ] && [ "$U_SCHEME" = 'https' ] && [ "$U_HOST" = '127.0.0.1' ] && [ "$U_PORT" = '8443' ]; then
+    say_pass 'C200b 大写协议 HTTPS:// 正常解析，不因大小写被拒'
+else
+    say_fail "C200b 大写协议解析异常（rc=$_r scheme=[$U_SCHEME] host=[$U_HOST] port=[$U_PORT]）"
+fi
+
+for _badport in 0 65536 99999; do
+    url_parse "http://127.0.0.1:$_badport/sub" >/dev/null 2>&1
+    _r=$?
+    if [ "$_r" = 1 ]; then
+        say_pass "C200c 非法端口 :$_badport 被 url_parse 拒绝"
+    else
+        say_fail "C200c 非法端口 :$_badport 未被拒绝（rc=$_r）"
+    fi
+done
+
+if [ "$(redirect_join 'https://base.example/a/b' 'HTTPS://next.example/c')" = 'HTTPS://next.example/c' ]; then
+    say_pass 'C200d 大写协议绝对 Location 被 redirect_join 接受'
+else
+    say_fail 'C200d 大写协议绝对 Location 被 redirect_join 拒绝'
+fi
+if [ "$(redirect_join 'HTTPS://base.example/a/b' '//next.example/c')" = 'https://next.example/c' ]; then
+    say_pass 'C200e 大写协议基准下的协议相对 Location 继承 https'
+else
+    say_fail 'C200e 协议相对 Location 未继承大写基准的 https'
 fi
 
 # ── 20. 端点端口/主机名与名称长度边界（P1-0-6 / P1-0-7）──────

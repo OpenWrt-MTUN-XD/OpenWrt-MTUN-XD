@@ -213,6 +213,7 @@ cleanup() {
 # ⚠️ INT/TERM 必须自己 exit：BusyBox 跑完 trap 会接着往下执行 —— 那等于
 #    「临时目录删了、锁放了，活还在干」，第二个操作就能进来跟它抢。
 trap cleanup EXIT
+trap 'cleanup; exit 129' HUP
 trap 'cleanup; exit 130' INT TERM
 mkdir -p "$TMP"
 

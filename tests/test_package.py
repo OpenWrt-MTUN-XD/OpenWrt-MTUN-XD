@@ -254,9 +254,26 @@ def main():
           '安装器统一接管 postinst 后的结构化部署')
     check('不管核心 / 面板是不是已经齐全，都完整跑一遍六步' in sh,
           '已有组件时也始终显示完整安装步骤')
+    check('抢占不是原子' in sh and 'cat "$SUITE_LOCK/pid"' in sh,
+          'install.sh 锁接管会回读 pid，避免双持有')
+    check("trap 'cleanup_install; exit 129' HUP" in sh,
+          'install.sh 收到 HUP 时清理临时目录与锁')
+    check(sh.index('lock_acquire || {') < sh.index('\nensure_curl\n')
+          < sh.index('\nensure_haproxy\n'),
+          'install.sh 的 curl / HAProxy 安装均在安装锁之后')
+    check('包内含不安全路径' in sh and 'data.tar.gz 内含不安全路径' in sh,
+          'install.sh 在解包前拒绝绝对路径和 .. 成员')
 
     # 主脚本要真的会调随包的 nginx 适配（80 归 nginx 的固件）
     cli = open(os.path.join(ROOT, 'package', 'usr', 'sbin', 'mtun-xd'), encoding='utf-8').read()
+    subcgi = open(os.path.join(ROOT, 'generator', 'deploy', 'mihomo-sub'), encoding='utf-8').read()
+    check("trap 'cleanup; exit 129' HUP" in cli
+          and "trap 'cleanup_sub_files; exit 129' HUP" in subcgi,
+          '套件 CLI 与订阅 CGI 收到 HUP 时都会清理临时文件/锁')
+    check('[Hh][Tt][Tt][Pp]://*' in subcgi
+          and '[ "$U_PORT" -ge 1 ]' in subcgi
+          and '[Hh][Tt][Tt][Pp][Ss]://*) printf' in subcgi,
+          '订阅 URL/重定向解析兼容大写协议并拒绝非法端口')
     check('NGINX_HELPER=/usr/share/mtun-xd/mihomo-kwrt-nginx.sh' in cli,
           '主脚本指向包内的 nginx 适配脚本')
     check('"$NGINX_HELPER" install' in cli, 'expose_on 会调 nginx 适配')

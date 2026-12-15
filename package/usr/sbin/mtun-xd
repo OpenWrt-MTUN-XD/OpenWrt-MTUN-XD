@@ -1826,10 +1826,21 @@ expose_on() {
                 #    配置里换过端口 / 只绑内网地址的机器就会全 502。
                 a=$(expose_pick 2>/dev/null) || a=$(expose_addr)
                 say "→ 80 端口：uhttpd 无原始流代理，使用 HAProxy 路径分流（$a）"
-                if sh "$HAPROXY_HELPER" install "$a"; then
+                if _hout=$(sh "$HAPROXY_HELPER" install "$a" 2>&1); then
+                    if [ "$STEP_MODE" = 1 ] && [ "$STEP_QUIET" = 1 ]; then
+                        # helper 的 on/off 是机器可读状态；步骤模式统一成 ✔ 行，
+                        # 避免在「▶ 6/6 配置面板转发」下面裸出一个 on。
+                        printf '%s\n' "$_hout" | while IFS= read -r _line; do
+                            [ -n "$_line" ] && ui_ok "$_line"
+                        done
+                    else
+                        printf '%s\n' "$_hout"
+                    fi
                     say "✔ 80 端口：已挂好（HAProxy $a）"
                     return 0
                 fi
+                # 失败时保留 helper 原始诊断，便于定位
+                [ -n "$_hout" ] && printf '%s\n' "$_hout"
                 EXPOSE_ERR='HAProxy 分流失败'
                 say "✘ 80 端口：HAProxy 分流失败（详见上方输出；面板需自行暴露到局域网）"
             else
@@ -2444,7 +2455,7 @@ setup() {
     core_alive || { say "⚠️ 核心未运行（/etc/init.d/mihomo restart 查看输出）"; ok=0; }
     core_alive && date +%s > "$START_STAMP" 2>/dev/null
     if [ "$ok" = "1" ]; then
-        [ "$STEP_MODE" = 1 ] && printf '✔ MTUN-XD 安装完成\n'
+        [ "$STEP_MODE" = 1 ] && printf '  ✔ MTUN-XD 安装完成\n'
     else
         [ "$STEP_MODE" = 1 ] && ui_fail "安装未完成"
         # 失败路径会进 /tmp/mtun-xd.log —— 用 brief 形式，日志里不带「（运行中）」

@@ -12,6 +12,9 @@
 var SCRIPT = '/usr/sbin/mtun-xd';
 // 「自己好」正在跑 —— 同一页里两条触发路径（探活失败 + 没挂上）别并发跑两遍 ensure。
 var healing = false;
+var themeMo = null;
+var themeQ = null;
+var themeOnQ = null;
 
 return baseclass.extend({
 	SCRIPT: SCRIPT,
@@ -203,12 +206,34 @@ return baseclass.extend({
 		this._mhThemeHooked = true;
 		// Argon 切明暗 = 改 <html data-argon-mode> ⇒ 盯着它，跟着变（不用刷新）
 		var mo = new MutationObserver(repaint);
+		themeMo = mo;
 		mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-argon-mode'] });
 		if (window.matchMedia) {
 			var q = window.matchMedia('(prefers-color-scheme: dark)');
 			var onq = function () { repaint(); };
+			themeQ = q;
+			themeOnQ = onq;
 			if (q.addEventListener) q.addEventListener('change', onq);
 			else if (q.addListener) q.addListener(onq);
+		}
+		// LuCI 是 SPA：切页不一定销毁 window，但真实离开/刷新会触发 pagehide。
+		// 非 bfcache 离开时断开观察器和监听；bfcache 恢复时保持监听，避免返回后主题失效。
+		if (window.addEventListener && !window.__mhThemePageHide) {
+			window.__mhThemePageHide = function (ev) {
+				if (ev && ev.persisted) return;
+				if (themeMo) { themeMo.disconnect(); themeMo = null; }
+				if (themeQ && themeOnQ) {
+					if (themeQ.removeEventListener) themeQ.removeEventListener('change', themeOnQ);
+					else if (themeQ.removeListener) themeQ.removeListener(themeOnQ);
+				}
+				themeQ = null;
+				themeOnQ = null;
+				if (window.__mhFillApply) {
+					window.removeEventListener('resize', window.__mhFillApply);
+					window.__mhFillApply = null;
+				}
+			};
+			window.addEventListener('pagehide', window.__mhThemePageHide);
 		}
 	},
 

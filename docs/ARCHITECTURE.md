@@ -67,7 +67,7 @@ install.sh
 
 ```text
 direct（默认通道）
-        可信 DoH 逐跳解析：追到最终 A（订阅目标只查 A，不查 AAAA）
+        可信 DoH 逐跳解析：追到最终 A/AAAA（优先 A，A 无记录时回退 AAAA）
         每跳独立校验，最多 8 跳，带循环检测
         结果集全部通过 ip_bad；任一条内网地址即整次拒绝
         curl --resolve <host>:<port>:<真实 IP> --interface <WAN>
@@ -87,7 +87,7 @@ proxy（用户显式勾选「经 TUN 拉取」）
 约束：
 
 - 解析失败一律 fail-closed：解析不到最终地址或结果不可信返回 `502 dns-fail`；结果集含内网地址返回 `400 ssrf`。不降级到系统解析，也不用单条记录凑数。
-- 订阅目标只解析 A 记录：`resolve_host_all` 支持 `A` / `AAAA` 两种类型，但订阅链路只按默认 `A` 调用，不查 AAAA。只有 AAAA、没有 A 的单栈 IPv6 订阅源在首选端点得到合法 NODATA，按解析失败处理，直接返回 `502 dns-fail`，不换端点重试、不降级到系统解析。需要经 IPv6 出口拉订阅时另开批次（P1-3.1），验收点为「单栈 v6 域名返回 200，且握手目标是 DoH 返回的 AAAA 地址」。
+- 订阅目标按 `A → AAAA` 顺序解析：优先 IPv4；A 返回合法 NODATA 时回退 AAAA，兼容 IPv6 单栈订阅源；两族都没有可用记录才返回 `502 dns-fail`。直连仍用 `--resolve` 钉住所选地址（IPv6 以 `[地址]` 形式下发）；经 TUN 通道仍按既有边界不锁定最终连接目标。地址安全拒绝（4）在任一族出现即立即终止，不查询另一族、不降级到系统解析。
 - 地址检查以 `ip_bad` 为准（回环、内网、链路本地、保留段）；测试夹具用 `MIHOMO_SUB_ALLOW_LOOPBACK=1` 单独放行 `127.0.0.1` / `::1`，不受 `ip_bad` 影响。
 - DoH 端点由 `MIHOMO_SUB_DOH` 配置，逗号分隔按序尝试，默认先 `https://223.5.5.5/resolve`（AliDNS）后 `https://120.53.53.53/dns-query`（DNSPod）（均为字面 IP：TUN / fake-ip 环境会把端点域名一并劫持成假地址，字面 IP 不经过系统解析）。整条 CNAME 链在同一端点内完成，换端点只重跑整链、不跨端点拼接记录；地址安全拒绝与合法 NODATA 立即终止，只有传输或解析失败才换下一个端点。端点必须是公网 HTTPS DoH JSON 接口：回环与内网端点被 `doh_ep_pin` 拒绝，TLS 信任只来自系统 CA（不传 `-k` / `--cacert`，清空 `CURL_CA_BUNDLE`）；端点连接目标同样由 `--resolve` 固定（域名端点先解析一次取 IPv4，字面 IP 端点直接固定该 IP），订阅域名始终不进系统解析器。两个默认端点分属 AliDNS 与 DNSPod，是跨厂商兜底；DNSPod 的 IP 版 DoH 官方自 2024-09-29 起不再公开提供（无 SLA、随时可能下线，公告同时写明「暂时不会下线」），实测仍正常响应，因此只放在备用位、订阅域名仅在首选端点失败时才向它披露。要换厂商、收成单端点或改用官方承诺的 `https://doh.pub/dns-query`，改 `MIHOMO_SUB_DOH` 即可。
 - 直连通道（默认）：`?route=direct`，或查询串缺省 / 取值非法；连接从 WAN 出去并绑定该接口。WAN 接口缺失或绑定失败返回 `409 direct-unavailable`，回环目标不受此限。

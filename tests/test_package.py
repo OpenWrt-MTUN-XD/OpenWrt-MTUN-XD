@@ -274,6 +274,14 @@ def main():
           and '[ "$U_PORT" -ge 1 ]' in subcgi
           and '[Hh][Tt][Tt][Pp][Ss]://*) printf' in subcgi,
           '订阅 URL/重定向解析兼容大写协议并拒绝非法端口')
+    check('resolve_verified()' in subcgi and '_rh6=$(resolve_host_all' in subcgi
+          and '_pin="[$_pin]"' in subcgi,
+          '订阅解析 A 优先、AAAA 回退，并为 IPv6 固定连接目标')
+    check('pagehide' in open(os.path.join(ROOT, 'package', 'www', 'luci-static',
+          'resources', 'mtun-xd', 'common.js'), encoding='utf-8').read()
+          and 'pagehide' in open(os.path.join(ROOT, 'package', 'www', 'luci-static',
+          'resources', 'view', 'mtun-xd', 'upgrade.js'), encoding='utf-8').read(),
+          'LuCI 主题监听与升级轮询在页面卸载时清理')
     check('NGINX_HELPER=/usr/share/mtun-xd/mihomo-kwrt-nginx.sh' in cli,
           '主脚本指向包内的 nginx 适配脚本')
     check('"$NGINX_HELPER" install' in cli, 'expose_on 会调 nginx 适配')

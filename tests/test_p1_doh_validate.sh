@@ -98,6 +98,7 @@ extract() {
     extract doh_validate
     extract doh_trace
     extract resolve_host_all
+    extract resolve_verified
 } > "$TMP/lib.sh"
 
 for _f in ip6_bad ip_bad doh_validate doh_chain_tail doh_trace doh_len resolve_host_all; do
@@ -1468,6 +1469,72 @@ fi
 # 原 C195 / C196 断言的是 tun 旁路预检对「链追踪失败 / 链端安全拒绝」的传播。
 # T1 删掉预检后不再有双地址族的合并结论，同一条属性由直连路径承担：
 #   C188（链端 4 立即结束）、C189（链端 5 不换端点）、C190 / C191（链中失败换端点重跑）。
+
+# ── 29. resolve_verified：A 无记录时回退 AAAA ─────────────────
+# A 正常时不得查 AAAA；A 返回安全拒绝(4)时立即结束；只有 A 无记录/失败才回退。
+resolve_host_all() {
+    case "$4" in
+        A) printf '1.2.3.4\n'; return 0 ;;
+        AAAA) printf 'called\n' >&2; return 9 ;;
+    esac
+}
+_o=$(resolve_verified a.example.com 3 0 2>/dev/null); _r=$?
+if [ "$_r" = 0 ] && [ "$_o" = '1.2.3.4' ]; then
+    say_pass 'C200f A 正常时只查 A，不额外查 AAAA'
+else
+    say_fail "C200f A 正常路径异常（rc=$_r out=[$_o]）"
+fi
+
+resolve_host_all() {
+    case "$4" in
+        A) return 5 ;;
+        AAAA) printf '2606:4700::1111\n'; return 0 ;;
+    esac
+}
+_o=$(resolve_verified a.example.com 3 0 2>/dev/null); _r=$?
+if [ "$_r" = 0 ] && [ "$_o" = '2606:4700::1111' ]; then
+    say_pass 'C200g A 返回 NODATA 时回退 AAAA 并输出校验过的 IPv6'
+else
+    say_fail "C200g AAAA 回退异常（rc=$_r out=[$_o]）"
+fi
+
+resolve_host_all() {
+    if [ "$4" = A ]; then return 4; fi
+    printf 'called\n' >&2
+    return 9
+}
+_o=$(resolve_verified a.example.com 3 0 2>/dev/null); _r=$?
+if [ "$_r" = 4 ] && [ -z "$_o" ]; then
+    say_pass 'C200h A 安全拒绝即终止，不查 AAAA'
+else
+    say_fail "C200h A 安全拒绝未立即终止（rc=$_r out=[$_o]）"
+fi
+
+resolve_host_all() {
+    case "$4" in
+        A) return 5 ;;
+        AAAA) return 4 ;;
+    esac
+}
+_o=$(resolve_verified a.example.com 3 0 2>/dev/null); _r=$?
+if [ "$_r" = 4 ] && [ -z "$_o" ]; then
+    say_pass 'C200i AAAA 安全拒绝也传播为 4'
+else
+    say_fail "C200i AAAA 安全拒绝未传播（rc=$_r out=[$_o]）"
+fi
+
+resolve_host_all() {
+    case "$4" in
+        A) return 1 ;;
+        AAAA) return 5 ;;
+    esac
+}
+_o=$(resolve_verified a.example.com 3 0 2>/dev/null); _r=$?
+if [ "$_r" = 5 ]; then
+    say_pass 'C200j 两族均无记录时返回 NODATA(5)'
+else
+    say_fail "C200j 两族均无记录返回码异常（rc=$_r）"
+fi
 
 # ── 28. 汇总 ─────────────────────────────────────────────────
 printf '合计 PASS=%d FAIL=%d SKIP=%d\n' "$T_PASS" "$T_FAIL" "$T_SKIP"

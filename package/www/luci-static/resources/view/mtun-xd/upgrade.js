@@ -525,6 +525,15 @@ return view.extend({
 
 	start: function (card, btns, out, statusEls) {
 		var self = this;
+		self._pollToken = (self._pollToken || 0) + 1;
+		var token = self._pollToken;
+		if (!self._pollHideHooked && typeof window !== 'undefined' && window.addEventListener) {
+			self._pollHideHooked = true;
+			window.addEventListener('pagehide', function (ev) {
+				if (ev && ev.persisted) return;
+				self._pollToken = (self._pollToken || 0) + 1;
+			});
+		}
 		setBusy(btns, true);
 		// ⚠️ 升级和启停互斥：升级跑着的时候点「停止服务」会让健康检查判失败、触发回滚
 		if (self._btnStart) self._btnStart.disabled = true;
@@ -537,10 +546,12 @@ return view.extend({
 		self._setPill(card.kind, 'updating', '更新中…');
 
 		fs.exec(C.SCRIPT, [card.kind, '--bg']).then(function () {
-			return self.poll(btns, out, statusEls, 0, card.kind);
+			return self.poll(btns, out, statusEls, 0, card.kind, token);
 		}).catch(function (e) {
+			if (token !== self._pollToken) return Promise.resolve();
 			// 注意：rpcd 有可能先超时（它要等管道 EOF 才算命令结束），但后台任务其实已经在跑了
 			return new Promise(function (r) { setTimeout(r, 1500); }).then(function () {
+				if (token !== self._pollToken) return;
 				var why = function () {
 					return '✘ 启动失败' + errText(e) + '（详见日志：tail -50 ' + C.LOG + '）';
 				};
@@ -548,7 +559,7 @@ return view.extend({
 					if (txt && txt.length) {
 						out._raw = String(txt).replace(/\s+$/, '');
 						renderOut(out, out._raw);
-						return self.poll(btns, out, statusEls, 0, card.kind);
+						return self.poll(btns, out, statusEls, 0, card.kind, token);
 					}
 					out._raw = why();
 					renderOut(out, out._raw);
@@ -568,10 +579,12 @@ return view.extend({
 		});
 	},
 
-	poll: function (btns, out, statusEls, n, kind) {
+	poll: function (btns, out, statusEls, n, kind, token) {
 		var self = this;
+		if (token !== self._pollToken) return Promise.resolve();
 
 		fs.read(C.LOG).then(function (txt) {
+			if (token !== self._pollToken) return;
 			txt = String(txt || '').replace(/\s+$/, '');   // 去掉 CLI 收尾的连续换行
 			if (txt && txt !== out._raw) {
 				out._raw = txt;
@@ -580,15 +593,18 @@ return view.extend({
 		}).catch(function () { /* 还没写出来，正常 */ });
 
 		return fs.read(C.DONE).then(function (code) {
+			if (token !== self._pollToken) return;
 			var ok = String(code).trim() === '0';
 			// 注意：这里**不加「✔ 完成。」**—— 脚本最后一行已经是结果行（✔ 面板：1.274.0 …），
 			// 再来一句就是把同一件事说两遍；跑完的信号放进状态行，失败才说话。
 			setBusy(btns, false);
 			if (self._coreRefresh) self._coreRefresh();   // 升级期间锁掉的启停按钮，按真实状态恢复
 			return self.refreshStatus(statusEls).then(function () {
+				if (token !== self._pollToken) return;
 				if (!ok) self._setPill(kind, 'error', '升级失败');
 			});
 		}).catch(function () {
+			if (token !== self._pollToken) return;
 			if (n > 600) {
 				out._raw = (out._raw || '') + '\n（超时，日志：tail -50 ' + C.LOG + '）';
 				renderOut(out, out._raw);
@@ -598,7 +614,10 @@ return view.extend({
 				return;
 			}
 			return new Promise(function (r) {
-				setTimeout(function () { r(self.poll(btns, out, statusEls, n + 1, kind)); }, 1500);
+				setTimeout(function () {
+					if (token !== self._pollToken) { r(); return; }
+					r(self.poll(btns, out, statusEls, n + 1, kind, token));
+				}, 1500);
 			});
 		});
 	},

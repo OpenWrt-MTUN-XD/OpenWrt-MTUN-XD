@@ -1048,13 +1048,37 @@ resolve_host_all() {
     return "$_last"
 }
 
-# 直连分支只绑一个地址：取首条即可，--resolve 决定实际连接目标。
+# 直连分支按 A → AAAA 顺序解析：优先 IPv4；A 无记录时兼容 IPv6 单栈。
 # 地址已在 doh_validate 内逐条过 ip_bad，这里取的必定是校验过的公网地址。
+# 地址安全拒绝(4) 立即终止，不再查另一族；只有 1/3/5 才回退 AAAA。
 resolve_verified() {
-    _rh=$(resolve_host_all "$1" "${2:-8}" "${3:-0}")
+    _rh=$(resolve_host_all "$1" "${2:-8}" "${3:-0}" A)
     _rr=$?
-    printf '%s\n' "$_rh" | sed -n '1p'
-    return $_rr
+    if [ "$_rr" -eq 4 ]; then
+        return 4
+    fi
+    if [ "$_rr" -eq 0 ] && [ -n "$_rh" ]; then
+        printf '%s\n' "$_rh" | sed -n '1p'
+        return 0
+    fi
+    _rh6=$(resolve_host_all "$1" "${2:-8}" "${3:-0}" AAAA)
+    _r6=$?
+    if [ "$_r6" -eq 4 ]; then
+        return 4
+    fi
+    if [ "$_r6" -eq 0 ] && [ -n "$_rh6" ]; then
+        printf '%s\n' "$_rh6" | sed -n '1p'
+        return 0
+    fi
+    # 两族都不可用：优先保留明确的解析失败(3)，否则返回 NODATA(5)/传输失败(1)。
+    if [ "$_rr" -eq 3 ] || [ "$_r6" -eq 3 ]; then
+        return 3
+    fi
+    if [ "$_rr" -eq 5 ] || [ "$_r6" -eq 5 ]; then
+        return 5
+    fi
+    [ "$_rr" -ne 0 ] && return "$_rr"
+    return "$_r6"
 }
 
 # 解析到内网同样是 SSRF：DNS 层面就能把请求引到内网。
@@ -1129,7 +1153,11 @@ hop_fetch() {
     else
         case "$U_HOST" in
             *:*) ;;
-            *)   set -- "$@" --resolve "$U_HOST:$U_PORT:$HOP_IP" ;;
+            *)
+                _pin=$HOP_IP
+                case "$_pin" in *:*) _pin="[$_pin]" ;; esac
+                set -- "$@" --resolve "$U_HOST:$U_PORT:$_pin"
+                ;;
         esac
         doh_loopback_allowed "$U_HOST" || set -- "$@" --interface "$WAN"
     fi
@@ -1175,7 +1203,7 @@ while :; do
             fail '400 Bad Request' '订阅域名解析到内网地址' 'ssrf'
         fi
         # C-2：无法解析到最终地址一律 502 dns-fail —— 传输失败、结构损坏、
-        # CNAME 链超 8 跳 / 成环 / 出边歧义、链端 NODATA（IPv6 单栈）都算解析不到。
+        # CNAME 链超 8 跳 / 成环 / 出边歧义、A / AAAA 两族都没有记录都算解析不到。
         # 409 direct-unavailable 只留给「直连这条路本身不可用」：缺 WAN 或绑定失败。
         if [ "$DNS_RC" -ne 0 ] || [ -z "$HOP_IP" ]; then
             fail '502 Bad Gateway' 'DNS 查询失败，无法确认订阅目标' 'dns-fail'

@@ -52,6 +52,7 @@ if [ -z "$DOH_JSON" ]; then
     say_skip '解析器不可用：本机既无 jsonfilter 也无 jq'
     say_skip 'P1-0 响应校验逻辑未被测试，不计为通过'
     say_skip '请在目标 OpenWrt（含 jsonfilter）或已装 jq 的主机重跑'
+    say_skip '提示：OpenWrt 自带 jsonfilter；Debian/Ubuntu 可装 jq；Windows 建议 WSL/Linux 或安装 jq'
     printf '合计 PASS=%d FAIL=%d SKIP=%d 退出码=3（未验证）\n' "$T_PASS" "$T_FAIL" "$T_SKIP"
     exit 3
 fi

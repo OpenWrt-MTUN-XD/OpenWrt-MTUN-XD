@@ -222,6 +222,19 @@ body:not(.headerless) .app {
   display: block; font-size: 12.5px; font-weight: 600; color: var(--text);
   margin: 10px 0 4px;
 }
+.field-label--flush { margin-top: 0; }
+.form-divider {
+  border-top: 1px solid var(--border);
+  margin: 14px 0 16px;
+}
+.sub-head {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.sub-head .field-label { margin: 0; }
+.sub-toggle {
+  display: flex; align-items: center; gap: 6px; cursor: pointer; margin: 0;
+}
+.sub-toggle input[type="checkbox"] { width: auto; }
 .grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 4px 20px;
@@ -821,6 +834,19 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
 .step[data-step="0"] .card:first-of-type > div[style] {
   margin: 10px 0 12px !important;
 }
+.step[data-step="0"] .card:first-of-type > .form-divider,
+.step[data-step="0"] .card:first-of-type > .sub-head {
+  margin: 10px 0 12px !important;
+}
+.step[data-step="0"] .card:first-of-type .field-label.field-label--flush {
+  margin-top: 0;
+}
+.step[data-step="0"] .card:first-of-type .sub-head .field-label {
+  margin: 0;
+}
+.step[data-step="0"] .card:first-of-type .hint.sub-toggle {
+  margin: 0;
+}
 .step[data-step="0"].active > #list-card > .node-list {
   min-height: 48px;
 }
@@ -874,7 +900,7 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
 }
 
 /* 导入方式硬分割线换成更柔和的间距（不删，只改颜色） */
-.step[data-step="0"] .card:first-of-type > div[style*="border-top"] {
+.step[data-step="0"] .card:first-of-type > .form-divider {
   border-top-color: var(--border) !important;
   border-top-style: dashed !important;
   border-top-width: 1px !important;

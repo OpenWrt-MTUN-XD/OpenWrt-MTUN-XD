@@ -113,6 +113,12 @@ esac
 gen_certs() {
     D=$TMP/certs
     mkdir -p "$D"
+    # Git Bash / MSYS2 会把 -subj '/CN=...' 当路径改写；该环境用 '//CN=...' 保留
+    # 前导斜杠，Linux 上保持标准 '/CN=...'。不改被测脚本，只影响测试夹具。
+    case "${MSYSTEM:-}:${OSTYPE:-}" in
+        MINGW*|MSYS*|UCRT*|CLANG*|*:cygwin|*:msys) SUBJ_SLASH='/' ;;
+        *)                                         SUBJ_SLASH='' ;;
+    esac
     cat > "$D/ca.cnf" <<'CNF'
 [req]
 distinguished_name = dn
@@ -136,41 +142,55 @@ DNS.1 = doh.test
 EXT
     sed 's/DNS.1 = doh.test/DNS.1 = other.test/' "$D/ext.cnf" > "$D/ext-wrong.cnf"
 
-    "$OPENSSL" req -newkey rsa:2048 -nodes -sha256 -subj '/CN=doh.test' \
+    "$OPENSSL" req -newkey rsa:2048 -nodes -sha256 -subj "${SUBJ_SLASH}/CN=doh.test" \
         -keyout "$D/good.key" -out "$D/good.csr" >/dev/null 2>&1 || return 1
     "$OPENSSL" x509 -req -sha256 -days 1 -in "$D/good.csr" \
         -CA "$D/ca.crt" -CAkey "$D/ca.key" -CAcreateserial \
         -extfile "$D/ext.cnf" -extensions v3_leaf -out "$D/good.crt" >/dev/null 2>&1 || return 1
 
-    "$OPENSSL" req -newkey rsa:2048 -nodes -sha256 -subj '/CN=other.test' \
+    "$OPENSSL" req -newkey rsa:2048 -nodes -sha256 -subj "${SUBJ_SLASH}/CN=other.test" \
         -keyout "$D/wrong.key" -out "$D/wrong.csr" >/dev/null 2>&1 || return 1
     "$OPENSSL" x509 -req -sha256 -days 1 -in "$D/wrong.csr" \
         -CA "$D/ca.crt" -CAkey "$D/ca.key" -CAcreateserial \
         -extfile "$D/ext-wrong.cnf" -extensions v3_leaf -out "$D/wrong.crt" >/dev/null 2>&1 || return 1
 
-    "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 1 -subj '/CN=doh.test' \
+    "$OPENSSL" req -x509 -newkey rsa:2048 -nodes -sha256 -days 1 -subj "${SUBJ_SLASH}/CN=doh.test" \
         -addext 'subjectAltName=DNS:doh.test' \
         -keyout "$D/self.key" -out "$D/self.crt" >/dev/null 2>&1 || return 1
 
     mkdir -p "$D/db/newcerts"
     : > "$D/db/index.txt"
     printf '1000\n' > "$D/db/serial"
+    # openssl 只转换命令行参数，不会转换 -config 文件里的路径；MSYS 下需要
+    # 提前把 CA 配置里的目录/证书/私钥写成 Windows 路径，否则 ca 命令读不到文件。
+    case "${MSYSTEM:-}:${OSTYPE:-}" in
+        MINGW*|MSYS*|UCRT*|CLANG*|*:cygwin|*:msys)
+            CA_DB_DIR=$(cygpath -m "$D/db" 2>/dev/null || printf '%s' "$D/db")
+            CA_CERT=$(cygpath -m "$D/ca.crt" 2>/dev/null || printf '%s' "$D/ca.crt")
+            CA_KEY=$(cygpath -m "$D/ca.key" 2>/dev/null || printf '%s' "$D/ca.key")
+            ;;
+        *)
+            CA_DB_DIR=$D/db
+            CA_CERT=$D/ca.crt
+            CA_KEY=$D/ca.key
+            ;;
+    esac
     cat > "$D/ca-db.cnf" <<CNFD
 [ca]
 default_ca = d
 [d]
-dir = $D/db
+dir = $CA_DB_DIR
 database = \$dir/index.txt
 new_certs_dir = \$dir/newcerts
 serial = \$dir/serial
-certificate = $D/ca.crt
-private_key = $D/ca.key
+certificate = $CA_CERT
+private_key = $CA_KEY
 policy = p
 default_md = sha256
 [p]
 commonName = supplied
 CNFD
-    "$OPENSSL" req -newkey rsa:2048 -nodes -sha256 -subj '/CN=doh.test' \
+    "$OPENSSL" req -newkey rsa:2048 -nodes -sha256 -subj "${SUBJ_SLASH}/CN=doh.test" \
         -keyout "$D/exp.key" -out "$D/exp.csr" >/dev/null 2>&1 || return 1
     "$OPENSSL" ca -batch -config "$D/ca-db.cnf" -in "$D/exp.csr" \
         -out "$D/exp.crt" -extfile "$D/ext.cnf" -extensions v3_leaf \
@@ -215,9 +235,9 @@ start_tls() {
 }
 
 if ! command -v "$OPENSSL" >/dev/null 2>&1; then
-    say_skip 'P1-7 缺少 openssl，四条证书用例未运行'
+    say_skip 'P1-7 缺少 openssl（安装 openssl 后可运行四条证书实连用例）'
 elif ! gen_certs; then
-    say_fail 'P1-7 证书夹具生成失败'
+    say_fail 'P1-7 证书夹具生成失败（openssl 存在，但生成 CA/叶证书失败；见下方环境检查）'
 else
     if [ -n "$SUDO" ]; then
         $SUDO cp "$TMP/certs/ca.crt" /usr/local/share/ca-certificates/p1e-evidence-ca.crt 2>/dev/null &&

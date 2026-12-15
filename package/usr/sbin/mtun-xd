@@ -178,12 +178,17 @@ need_kb() {
 # 做锁，锁里记 pid：进程没了（断电留下的）就自动接管。
 SUITE_LOCK=/tmp/mtun-xd.lock
 LOCKED=0
+LOCK_HONOR_NESTED=1
+# >>> MTUN-LOCK-BEGIN (generated from deploy/lib/mtun-lock.sh; do not edit)
+# 共享锁实现：mkdir 原子锁 + pid 记录 + 陈旧锁接管。
+# 运行时由 install.sh / mtun-xd 各自注入；两份脚本保持自包含，不依赖本文件存在。
+# 调用方约定：先定义 SUITE_LOCK、LOCKED=0；mtun-xd 额外定义 LOCK_HONOR_NESTED=1。
 lock_acquire() {
-    # 嵌套调用（控制台升级 → install.sh → mtun-xd tool）：锁由最外层拿着，
-    # 子进程不再抢、也不去删（它自己的 LOCKED 保持 0，退出时不会碰锁）。
-    [ "${MTUN_XD_LOCKED:-0}" = 1 ] && return 0
+    # mtun-xd 的嵌套调用（控制台升级 → install.sh → mtun-xd tool）由最外层持锁；
+    # 子进程不再抢、也不去删。install.sh 不设置 LOCK_HONOR_NESTED，保持自己的安装锁。
+    [ "${LOCK_HONOR_NESTED:-0}" = 1 ] && [ "${MTUN_XD_LOCKED:-0}" = 1 ] && return 0
     if mkdir "$SUITE_LOCK" 2>/dev/null; then
-        echo $$ > "$SUITE_LOCK/pid" 2>/dev/null
+        echo $$ > "$SUITE_LOCK/pid" 2>/dev/null || { rmdir "$SUITE_LOCK" 2>/dev/null; return 1; }
         LOCKED=1
         return 0
     fi
@@ -194,20 +199,27 @@ lock_acquire() {
     fi
     rm -rf "$SUITE_LOCK"
     mkdir "$SUITE_LOCK" 2>/dev/null || return 1
-    echo $$ > "$SUITE_LOCK/pid" 2>/dev/null
-    # ⚠️ 抢占不是原子的：两个进程可能同时判定失败、交错执行 rm/mkdir。写完 pid 回读一遍，
+    echo $$ > "$SUITE_LOCK/pid" 2>/dev/null || return 1
+    # ⚠️ 抢占不是原子：两个进程可能同时判定失败、交错 rm/mkdir。写完 pid 回读一遍，
     #    对不上说明被对方抢走了 —— 认输，别两个都以为持有锁。
     [ "$(cat "$SUITE_LOCK/pid" 2>/dev/null)" = "$$" ] || return 1
     LOCKED=1
     return 0
 }
-cleanup() {
-    rm -rf "$TMP"
-    [ "${MTUN_XD_SELFCOPY:-0}" = 1 ] && rm -f "$SELFCOPY"
-    # ⚠️ 只删**自己那把**锁（接手过别人的陈旧锁时，pid 文件里是当前进程自己），
+
+lock_release() {
+    # ⚠️ 只删自己那把锁（接手过别人的陈旧锁时，pid 文件里是当前进程自己），
     #    否则退出时会把后来者的锁一起删了。
     [ "$LOCKED" = 1 ] && [ "$(cat "$SUITE_LOCK/pid" 2>/dev/null)" = "$$" ] \
         && rm -rf "$SUITE_LOCK"
+    LOCKED=0
+}
+# <<< MTUN-LOCK-END
+cleanup() {
+    rm -rf "$TMP"
+    [ "${MTUN_XD_SELFCOPY:-0}" = 1 ] && rm -f "$SELFCOPY"
+    # ⚠️ 只删**自己那把**锁（共享实现；嵌套调用时 LOCKED=0，不会碰外层锁）。
+    lock_release
     return 0
 }
 # ⚠️ INT/TERM 必须自己 exit：BusyBox 跑完 trap 会接着往下执行 —— 那等于

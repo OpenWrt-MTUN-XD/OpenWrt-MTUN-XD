@@ -48,7 +48,7 @@ return view.extend({
 			}).then(function (src) {
 				var frame = E('iframe', {
 					src: src,
-					style: 'display:block; width:100%; flex:1 1 auto; min-height:320px; border:0; background:var(--mh-iframe-bg);',
+					class: 'mh-iframe',
 				});
 
 				// 生成器自己的浅色 / 深色跟着同一份选择走（同源，直接改它 <html> 上的 data-theme）；
@@ -59,21 +59,21 @@ return view.extend({
 				var readErr = !!panel.failed;          // panelinfo 没跑成（超时 / 权限 / 正忙）
 				var noUi = !readErr && !panel.ui;      // 真没写 external-ui 才算「没启用」
 				var isLoop = C.loopbackOnly(panel.host);
-				var hint = E('div', { style: 'display:none; padding:28px 32px; line-height:1.9;' }, readErr ? [
-					E('h3', { style: 'margin:0 0 6px;' }, '无法读取套件信息'),
+				var hint = E('div', { class: 'mh-hint-box' }, readErr ? [
+					E('h3', {}, '无法读取套件信息'),
 					E('div', {}, ['执行 ', E('code', {}, '/usr/sbin/mtun-xd panelinfo'), ' 失败（超时 / 权限 / 内核正忙）—— 稍后刷新本页。']),
-					E('div', { style: 'color:var(--mh-muted);' }, '无法连接时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。')
+					E('div', { class: 'mh-muted' }, '无法连接时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。')
 				] : noUi ? [
-					E('h3', { style: 'margin:0 0 6px;' }, '配置工具未启用'),
+					E('h3', {}, '配置工具未启用'),
 					E('div', {}, ['config.yaml 里加一行 ', E('code', {}, 'external-ui: ui'), '，再重启内核。'])
 				] : viaHttp ? [
-					E('h3', { style: 'margin:0 0 6px;' }, '配置工具无响应'),
+					E('h3', {}, '配置工具无响应'),
 					E('div', {}, ['内核未运行，或工具目录缺失 —— 请先执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。']),
-					E('div', { style: 'color:var(--mh-muted);' }, '目录缺失时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd tool'), ' 重新安装。')
+					E('div', { class: 'mh-muted' }, '目录缺失时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd tool'), ' 重新安装。')
 				] : isLoop ? [
-								E('h3', { style: 'margin:0; font-weight:400;' }, '配置工具仅监听本机回环：请执行 /usr/sbin/mtun-xd expose on 将其挂载到 80 端口')
+								E('h3', { class: 'mh-hint-plain' }, '配置工具仅监听本机回环：请执行 /usr/sbin/mtun-xd expose on 将其挂载到 80 端口')
 				] : [
-					E('h3', { style: 'margin:0 0 6px;' }, '无法连接配置工具'),
+					E('h3', {}, '无法连接配置工具'),
 					E('div', {}, ['浏览器无法访问 ', E('code', {}, 'http://' + String(window.location.hostname) + ':' + String(port) + '/ui/config/'), '（端口未放行，或不在内网）。'])
 				]);
 
@@ -97,14 +97,14 @@ return view.extend({
 				// 注意：`external-ui` 没写 = 内核压根不发这个静态站，一定打不开 —— 连框都不建
 				// （没插进文档的 iframe 不会加载 src，等于没请求）。
 				if (readErr || noUi) {
-					hint.style.display = '';
+					hint.classList.add('is-open');
 				} else {
 					probe().then(function (ok) {
 						// 用 display:none 而不是 remove()：探活回来时这一页多半还没插进文档，
 						// 那时候 remove() 是空操作 ⇒ 框还在、照样把 404/502 那页显示出来。
 						if (ok) return;
 						frame.style.display = 'none';
-						hint.style.display = '';
+						hint.classList.add('is-open');
 						body.style.overflow = 'auto';   // 框没了，提示可能比窗口高
 						// 挂着的地址不通了（「载入配置文件」换过监听）⇒ 后台重挑一个挂上，整页重来
 						C.selfHeal();
@@ -117,7 +117,7 @@ return view.extend({
 				if (!viaHttp && !noUi && !readErr) C.selfHeal();
 
 				var body = E('div', {
-					style: 'flex:1 1 auto; min-height:0; display:flex; flex-direction:column;'
+					class: 'mh-column'
 				}, (readErr || noUi) ? [hint] : [frame, hint]);
 
 				var root = E('div', {}, [body]);

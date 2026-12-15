@@ -196,6 +196,19 @@ return baseclass.extend({
 				'--mh-pre-fg:#24292f;--mh-iframe-bg:#ffffff;}';
 			(document.head || document.documentElement).appendChild(st);
 		}
+		if (!document.getElementById('mh-shared-css')) {
+			var shared = document.createElement('style');
+			shared.id = 'mh-shared-css';
+			shared.textContent =
+				'.mh-column{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}' +
+				'.mh-iframe{display:block;width:100%;flex:1 1 auto;min-height:320px;border:0;background:var(--mh-iframe-bg);}' +
+				'.mh-hint-box{display:none;padding:28px 32px;line-height:1.9;}' +
+				'.mh-hint-box.is-open{display:block;}' +
+				'.mh-hint-box h3{margin:0 0 6px;}' +
+				'.mh-hint-box h3.mh-hint-plain{margin:0;font-weight:400;}' +
+				'.mh-muted{color:var(--mh-muted);}';
+			(document.head || document.documentElement).appendChild(shared);
+		}
 		this._mhFrames = this._mhFrames || [];
 		var repaint = function () {
 			document.documentElement.setAttribute('data-mh-theme', self.themeNow());

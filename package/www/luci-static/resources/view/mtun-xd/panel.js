@@ -35,7 +35,7 @@ return view.extend({
 
 			var frame = E('iframe', {
 				src: src,
-				style: 'display:block; width:100%; flex:1 1 auto; min-height:320px; border:0; background:var(--mh-iframe-bg);',
+				class: 'mh-iframe',
 			});
 
 			// 三种"打不开"要分开说清楚：config.yaml 里没写 external-ui（面板压根没被发出来，9090
@@ -43,23 +43,23 @@ return view.extend({
 			var readErr = !!panel.failed;          // panelinfo 没跑成（超时 / 权限 / 正忙）
 			var noUi = !readErr && !panel.ui;      // 真没写 external-ui 才算「未启用」
 			var isLoop = C.loopbackOnly(panel.host);
-			var hint = E('div', { style: 'display:none; padding:28px 32px; line-height:1.9;' }, readErr ? [
-				E('h3', { style: 'margin:0 0 6px;' }, '无法读取套件信息'),
+			var hint = E('div', { class: 'mh-hint-box' }, readErr ? [
+				E('h3', {}, '无法读取套件信息'),
 				E('div', {}, ['执行 ', E('code', {}, '/usr/sbin/mtun-xd panelinfo'), ' 失败（超时 / 权限 / 内核正忙）—— 稍后刷新本页。']),
-				E('div', { style: 'color:var(--mh-muted);' }, '无法连接时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。')
+				E('div', { class: 'mh-muted' }, '无法连接时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。')
 			] : noUi ? [
-				E('h3', { style: 'margin:0 0 6px;' }, '面板未启用'),
+				E('h3', {}, '面板未启用'),
 				E('div', {}, ['config.yaml 里加一行 ', E('code', {}, 'external-ui: ui'), '，再重启内核。'])
 			] : viaHttp ? [
-				E('h3', { style: 'margin:0 0 6px;' }, '面板无响应'),
+				E('h3', {}, '面板无响应'),
 				E('div', {}, ['内核未运行，或面板目录缺失 —— 请先执行 ', E('code', {}, '/usr/sbin/mtun-xd status'), ' 查看状态。']),
-				E('div', { style: 'color:var(--mh-muted);' }, '目录缺失时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd ui'), ' 重新安装。')
+				E('div', { class: 'mh-muted' }, '目录缺失时，请执行 ', E('code', {}, '/usr/sbin/mtun-xd ui'), ' 重新安装。')
 			] : isLoop ? [
-				E('h3', { style: 'margin:0 0 6px;' }, '内核只监听本机回环'),
+				E('h3', {}, '内核只监听本机回环'),
 			E('div', {}, ['面板挂在 ', E('code', {}, '127.0.0.1'), '，浏览器从路由器管理地址访问不到。']),
-			E('div', { style: 'color:var(--mh-muted);' }, ['将其挂载到 80 端口：', E('code', {}, '/usr/sbin/mtun-xd expose on'), '（或把监听改成 0.0.0.0 后重启内核）。'])
+			E('div', { class: 'mh-muted' }, ['将其挂载到 80 端口：', E('code', {}, '/usr/sbin/mtun-xd expose on'), '（或把监听改成 0.0.0.0 后重启内核）。'])
 			] : [
-				E('h3', { style: 'margin:0 0 6px;' }, '无法连接面板'),
+				E('h3', {}, '无法连接面板'),
 				E('div', {}, ['浏览器无法访问 ', E('code', {}, showAddr), '（端口未放行，或不在内网）。'])
 			]);
 
@@ -84,14 +84,14 @@ return view.extend({
 			// 注意：`external-ui` 没写 = 内核压根不发这个静态站，一定打不开 —— 连框都不建
 			// （没插进文档的 iframe 不会去加载 src，等于没请求）。
 			if (readErr || noUi) {
-				hint.style.display = '';
+				hint.classList.add('is-open');
 			} else {
 				probe().then(function (ok) {
 					// 用 display:none **不是** remove()：探活回来时这页多半还没插进文档（render 同步
 					// 返回、LuCI 之后才挂上），那时 remove() 是空操作 ⇒ 404/502 那页照样显示出来。
 					if (ok) return;
 					frame.style.display = 'none';
-					hint.style.display = '';
+					hint.classList.add('is-open');
 					// 框没了就别再 overflow:hidden —— 提示可能比窗口高，得能滚
 					body.style.overflow = 'auto';
 					// 「载入配置文件」换过监听地址之后这里挂的还是老地址（内核热载不换监听）
@@ -107,7 +107,7 @@ return view.extend({
 
 			// 通栏（左右到边、底下接到页脚）
 			var body = E('div', {
-				style: 'flex:1 1 auto; min-height:0; display:flex; flex-direction:column;'
+				class: 'mh-column'
 			}, (readErr || noUi) ? [hint] : [frame, hint]);
 
 

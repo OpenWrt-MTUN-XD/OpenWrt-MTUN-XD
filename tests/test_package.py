@@ -180,7 +180,8 @@ def main():
     check(ui_src.count('版本无法读取') >= 2 and 'unknown:' in ui_src,
           '「已安装但版本无法读取」有独立文案与橙色胶囊')
     check(ui_src.count('errText(') >= 3, '失败原因经过 errText() 带出（coreAct + 两个启动失败出口）')
-    check('.mh-btn[disabled]' in ui_src and 'mh-core-btn' not in ui_src,
+    check('.mh-btn[disabled]' in ui_src and "class: 'mh-btn mh-card-btn'" in ui_src
+          and "class: 'mh-btn mh-core-btn ' + cls" in ui_src,
           '禁用态类名统一为 .mh-btn（升级按钮与启停按钮一致）')
 
     # 视图文件自愈：menu.d 引用带戳文件名、view 里 require 带戳模块，缺了都会整页 404
@@ -274,6 +275,22 @@ def main():
           and '[ "$U_PORT" -ge 1 ]' in subcgi
           and '[Hh][Tt][Tt][Pp][Ss]://*) printf' in subcgi,
           '订阅 URL/重定向解析兼容大写协议并拒绝非法端口')
+    lock_check = subprocess.run(
+        [sys.executable, os.path.join(ROOT, 'tools', 'sync-lock.py'), '--check'],
+        cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    check(lock_check.returncode == 0,
+          '安装器与 CLI 的锁实现与 deploy/lib/mtun-lock.sh 同步')
+    env_tool = os.path.join(ROOT, 'tools', 'check-test-env.sh')
+    check(os.path.isfile(env_tool) and '缺 jq' in open(env_tool, encoding='utf-8').read(),
+          '测试环境自检脚本存在且能单独报告 jq 缺失')
+    views_dir = os.path.join(ROOT, 'package', 'www', 'luci-static', 'resources', 'view', 'mtun-xd')
+    view_src = ''.join(open(os.path.join(views_dir, f), encoding='utf-8').read()
+                       for f in ('panel.js', 'generator.js', 'upgrade.js'))
+    check("style: '" not in view_src,
+          'LuCI 三页的静态内联样式已收敛到共享 CSS 类')
+    check('style="' not in open(os.path.join(ROOT, 'generator', 'index.html'),
+                                encoding='utf-8').read(),
+          '生成器 index.html 不再包含内联样式')
     check('resolve_verified()' in subcgi and '_rh6=$(resolve_host_all' in subcgi
           and '_pin="[$_pin]"' in subcgi,
           '订阅解析 A 优先、AAAA 回退，并为 IPv6 固定连接目标')
@@ -369,14 +386,15 @@ def main():
         for fn in ('coreRefresh', 'btnStart', 'btnStop'):
             bare = re.search(r'(?<![\w._])' + fn + r'\s*\(', body)
             check(bare is None, '%s() 里不裸引用 render 闭包的 %s' % (name, fn))
-    btn_block = upg[upg.find('var BTN'):upg.find('var CARDS')]
+    btn_block = upg[upg.find("'.mh-btn{"):upg.find("'.mh-core-btn")]
     check('border-radius:10px' in btn_block and 'font-size:13px' in btn_block
-          and 'min-width:92px' in btn_block,
-          '升级按钮与启停按钮同一套尺寸（radius 10 / 13px / 92px）')
+          and 'min-width:92px' in btn_block and 'height:36px' in btn_block,
+          '升级按钮与启停按钮共用 .mh-btn 尺寸（36 高 / radius 10 / 13px / 92px）')
     cb = upg[upg.find('var coreBtn'):upg.find('var btnStart')]
-    check('style: BTN +' in cb, '启停按钮复用 BTN 常量，不另立第二套尺寸')
+    check("class: 'mh-btn mh-core-btn ' + cls" in cb,
+          '启停按钮复用 .mh-btn 基类，只通过修饰类切换颜色/宽度')
     check('font-size:15px' not in upg, '日志正文不得顶到 15px（保持低于 16px 标题）')
-    check('font-size:14px; line-height:1.65' in upg, '日志正文 14px / 行高 1.65')
+    check('font-size:14px;line-height:1.65' in upg, '日志正文 14px / 行高 1.65')
     lc = upg[upg.find('var LINE_COLORS'):upg.find('];', upg.find('var LINE_COLORS'))]
     check('▶' in lc and '→' in lc, 'LINE_COLORS 覆盖 ▶ 与 →')
     check("m[1] === '内核'" in upg and '已安装' in upg,

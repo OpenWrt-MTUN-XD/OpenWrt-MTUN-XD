@@ -13,26 +13,7 @@
 
 // 颜色全走变量、只跟路由器主题（Argon 的 data-argon-mode）：换明暗只给 <html> 换个
 // data-mh-theme、不重建页面（输出框里的日志不会丢）；变量表在 common.js 的 themeApply() 里。
-var P = {
-	border: 'var(--mh-border)', muted: 'var(--mh-muted)',
-	preBg: 'var(--mh-pre-bg)', preFg: 'var(--mh-pre-fg)'
-};
-
-// 字体栈跟配置工具页里那个生成器同一套（LuCI/Argon 落到"雅黑"、生成器走 Segoe UI，
-// 不统一就同一页两个字形）；字号级差：卡片标题 17/700、说明 12.5、小提示 11、按钮 13、日志 14。
-var FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif';
-
-// 内层那一列 —— 尺寸跟配置工具页里的生成器 `.app` 一模一样
-var INNER = 'width:100%; max-width:1120px; margin:0 auto; padding:0 16px; ' +
-	'font-family:' + FONT + '; ' +
-	'display:flex; flex-direction:column; flex:1 1 auto; min-height:0;';
-
-// 按钮：升级 / 启停共用同一套尺寸（36 高、radius 10、13/600、白字、语义色底）
-// 宽度由使用处给：卡片按钮占满一列（.mh-card-btn），启停按钮按内容撑开
-var BTN = 'display:inline-flex; align-items:center; justify-content:center; ' +
-	'height:36px; min-width:92px; background:var(--mh-accent); color:#fff; border:0; padding:0 14px; ' +
-	'border-radius:10px; font-size:13px; font-weight:600; font-family:inherit; line-height:1; cursor:pointer; ' +
-	'box-shadow:0 1px 3px rgba(0,0,0,.10); transition:transform .16s,box-shadow .16s,opacity .16s;';
+var P = { muted: 'var(--mh-muted)' };
 
 var CARDS = [
 	{
@@ -169,12 +150,10 @@ return view.extend({
 			error:    { fg: 'var(--mh-err)',  bg: 'var(--mh-err-bg)',  dot: 'var(--mh-err)',  text: '异常' }
 		};
 		var makePill = function () {
-			var dot = E('span', { style: 'width:8px; height:8px; border-radius:50%; display:inline-block;' });
+			var dot = E('span', { class: 'mh-dot' });
 			var txt = E('span', {}, '…');
 			return [E('span', {
-				class: 'mh-pill',
-				style: 'display:inline-flex; align-items:center; gap:8px; padding:6px 12px; ' +
-					'border-radius:999px; font-size:12.5px; font-weight:600; white-space:nowrap;'
+				class: 'mh-pill'
 			}, [dot, txt]), dot, txt];
 		};
 		var setPill = function (kind, state, label) {
@@ -195,15 +174,8 @@ return view.extend({
 
 		var out = E('pre', {
 			id: 'up-out',
-			class: 'mh-log-out is-empty',
-			style: 'margin:0; padding:18px 20px; background:' + P.preBg + '; color:' + P.preFg + '; ' +
-				'border:0; border-top:1px solid ' + P.border + '; border-radius:0; ' +
-				'font-family:ui-monospace, Consolas, Menlo, monospace; ' +
-				'font-size:14px; line-height:1.65; white-space:pre-wrap; ' +
-				'overflow-wrap:anywhere; word-break:normal; ' +
-				'flex:1 1 auto; min-height:132px; overflow:auto;'
+			class: 'mh-log-out is-empty'
 		}, '尚无操作记录');
-		out.style.color = P.muted;
 		out.addEventListener('scroll', function () {
 			if (nearBottom(out) && out._pending) {
 				var t = out._pending;
@@ -221,7 +193,6 @@ return view.extend({
 
 			var btn = E('button', {
 				class: 'mh-btn mh-card-btn',
-				style: BTN + 'background:linear-gradient(135deg,var(--card-accent),var(--card-accent2));',
 				click: function () { self.start(card, btns, out, statusEls); }
 			}, [
 				E('span', { class: 'mh-btn-icon', 'aria-hidden': 'true' }, '↻'),
@@ -248,7 +219,7 @@ return view.extend({
 		var corebarHost = E('div', { class: 'mh-corebar-wrap' });
 		var inner = E('div', { class: 'mh-page' }, [
 			// 内层这一列居中限宽 —— 别让内容铺到屏幕两边（跟配置工具那页一个观感）
-			E('div', { style: INNER }, [
+			E('div', { class: 'mh-inner' }, [
 				corebarHost,
 				E('div', { class: 'mh-grid' }, cardEls),
 				E('section', { class: 'mh-log' }, [
@@ -369,10 +340,21 @@ return view.extend({
 			'.mh-update{position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:8px;padding:1px 7px;border-radius:999px;' +
 			'background:var(--mh-warn-bg);color:var(--mh-warn);font-size:10.5px;font-weight:700;' +
 			'line-height:1.5;white-space:nowrap;}' +
-			'.mh-pill{line-height:1.2;}' +
-			'.mh-card-btn{margin-top:auto;width:100%;}' +
+			'.mh-inner{width:100%;max-width:1120px;margin:0 auto;padding:0 16px;' +
+			'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;' +
+			'display:flex;flex-direction:column;flex:1 1 auto;min-height:0;}' +
+			'.mh-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;' +
+			'font-size:12.5px;font-weight:600;white-space:nowrap;line-height:1.2;}' +
+			'.mh-dot{width:8px;height:8px;border-radius:50%;display:inline-block;}' +
+			'.mh-btn.mh-card-btn{margin-top:auto;width:100%;background:linear-gradient(135deg,var(--card-accent),var(--card-accent2));}' +
 			'.mh-btn-icon{font-size:16px;line-height:1;margin-right:7px;}' +
-			'.mh-btn{transition:transform .16s,box-shadow .16s,opacity .16s;}' +
+			'.mh-btn{display:inline-flex;align-items:center;justify-content:center;height:36px;min-width:92px;' +
+			'background:var(--mh-accent);color:#fff;border:0;padding:0 14px;border-radius:10px;font-size:13px;' +
+			'font-weight:600;font-family:inherit;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.10);' +
+			'transition:transform .16s,box-shadow .16s,opacity .16s;}' +
+			'.mh-core-btn{min-width:104px;}' +
+			'.mh-btn-start{background:var(--mh-busy);}' +
+			'.mh-btn-stop{background:var(--mh-err);}' +
 			'.mh-btn:hover:not([disabled]){transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.16)!important;}' +
 			'.mh-btn[disabled]{background:var(--mh-idle)!important;opacity:.55;cursor:default;box-shadow:none!important;' +
 			'transform:none!important;}' +
@@ -386,7 +368,11 @@ return view.extend({
 			'.mh-log-title{font-size:12.5px;font-weight:700;color:var(--mh-text);}' +
 			'.mh-loghead .mh-hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);' +
 			'font-size:11px;font-weight:400;color:var(--mh-muted);text-align:center;white-space:nowrap;}' +
-			'.mh-log-out{flex:1 1 auto;min-height:132px;overflow:auto;}' +
+			'.mh-log-out{margin:0;padding:18px 20px;background:var(--mh-pre-bg);color:var(--mh-muted);' +
+			'border:0;border-top:1px solid var(--mh-border);border-radius:0;' +
+			'font-family:ui-monospace,Consolas,Menlo,monospace;font-size:14px;line-height:1.65;' +
+			'white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;' +
+			'flex:1 1 auto;min-height:132px;overflow:auto;}' +
 			'.mh-log-out::-webkit-scrollbar{width:10px;height:10px;}' +
 			'.mh-log-out::-webkit-scrollbar-thumb{background:var(--mh-border);border-radius:999px;}' +
 			'#up-out.is-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;' +
@@ -400,17 +386,16 @@ return view.extend({
 			'.mh-loghead{display:block;}.mh-log-title{display:block;text-align:left;}' +
 			'.mh-loghead .mh-hint{position:static;transform:none;display:block;margin-top:4px;text-align:center;white-space:normal;}' +
 			'.mh-loghead>span:empty{display:none;}}');
-		var coreBtn = function (label, bg, cmd) {
+		var coreBtn = function (label, cls, cmd) {
 			// 复用卡片那套 BTN，只覆盖底色与最小宽度 —— 同页不允许出现第二种按钮尺寸
 			return E('button', {
 				type: 'button',
-				class: 'mh-btn',
-				style: BTN + 'background:' + bg + ';min-width:104px;',
+				class: 'mh-btn mh-core-btn ' + cls,
 				click: function () { coreAct(cmd); }
 			}, label);
 		};
-		var btnStart = coreBtn('▶  启动服务', 'var(--mh-busy)', 'core-start');
-		var btnStop = coreBtn('■  停止服务', 'var(--mh-err)', 'core-stop');
+		var btnStart = coreBtn('▶  启动服务', 'mh-btn-start', 'core-start');
+		var btnStop = coreBtn('■  停止服务', 'mh-btn-stop', 'core-stop');
 		// ⚠️ start() 是 view 的方法、不在 render 的闭包里 —— 按钮必须挂到 self 上，
 		//    否则在 start 里直接写 btnStart 会抛 ReferenceError（点了没反应，按钮还灰着）。
 		self._btnStart = btnStart;

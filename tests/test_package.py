@@ -129,6 +129,12 @@ def main():
                     'usr/share/mtun-xd/mihomo-haproxy.sh'):
             if rel in names:
                 check(dm[rel].mode & 0o111 != 0, '%s 有执行位' % rel, oct(dm[rel].mode))
+        dev_only = [n for n in names
+                    if n.startswith(('tools/', 'tests/', 'deploy/'))
+                    or n.endswith('mtun-lock.sh') or n.endswith('sync-lock.py')]
+        check(not dev_only,
+              '开发/测试文件与共享锁源码不进入安装包',
+              ','.join(dev_only[:5]))
 
         # 三页 js：文件名必须带 版本+指纹（老的那份不带指纹的留着给老会话兜底）
         views = sorted(n for n in names if n.startswith('www/luci-static/resources/view/mtun-xd/')

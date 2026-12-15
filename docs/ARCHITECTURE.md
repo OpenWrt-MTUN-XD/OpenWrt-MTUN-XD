@@ -206,11 +206,31 @@ MTUN-XD/
 ├── install.sh               安装 / 修复 / 升级入口
 ├── generator/               配置生成器源码
 ├── tests/
-│   └── test_package.py      打包与安装脚本自检
+│   ├── test_package.py      打包与安装脚本自检
+│   └── test_p1e_c4_tls.sh   证书 / 回环 / 抓包证据
+├── deploy/
+│   ├── mihomo-haproxy.sh    80 口 HAProxy 适配
+│   ├── mihomo-kwrt-nginx.sh 80 口 nginx 适配
+│   └── lib/mtun-lock.sh     共享锁唯一源码（构建期注入，不随包安装）
 ├── tools/
-│   └── make_i18n.py         菜单名称翻译目录生成器
+│   ├── check-test-env.sh    本机测试环境自检
+│   ├── sync-lock.py         锁实现注入 / 漂移检查
+│   └── uninstall-check.sh   路由器卸载回归体检
 └── dist/                    CI 构建产物（勿手工修改）
 ```
+
+开发/测试源文件归属：
+
+```text
+deploy/lib/mtun-lock.sh   只作为安装器 / CLI 的注入源，不安装、不写入路由器
+tools/*                   本地开发与验证工具，不进入 apk/ipk
+tests/*                   测试夹具，不进入 apk/ipk
+```
+
+因此 `uninstall_all` 不需要为这些文件增加清理项；`tests/test_package.py`
+会断言安装包中不出现 `tools/`、`tests/`、`deploy/` 或 `mtun-lock.sh`。
+运行时的配置工具样式仍在 `/etc/mihomo/ui/config/style.css`，随
+`$UI` 目录由卸载流程删除；LuCI 样式类仍在随包的 `common.js` 中。
 
 版本号唯一来源：
 

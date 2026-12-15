@@ -50,6 +50,12 @@ sh -n package/usr/sbin/mtun-xd
 
 # 可选：静态检查（未安装 shellcheck 时跳过）
 sh tools/check-shell.sh
+
+# 本机测试环境自检：缺 jq/openssl/pgrep、非 root、P1E_NET 未开时逐项说明
+sh tools/check-test-env.sh
+
+# 共享锁源码与两处注入是否同步（install.sh / mtun-xd）
+python tools/sync-lock.py --check
 ```
 
 Windows（PowerShell）先设临时目录，再跑同一条命令：
@@ -58,6 +64,12 @@ Windows（PowerShell）先设临时目录，再跑同一条命令：
 $env:SUITE_DESKTOP=$env:TEMP
 python tests/test_package.py
 ```
+
+说明：`deploy/lib/mtun-lock.sh` 是共享锁的唯一源码，构建期由
+`tools/sync-lock.py` 注入 `install.sh` 与 `package/usr/sbin/mtun-xd`；
+`deploy/lib/`、`tools/`、`tests/` 都不进入安装包，也不需要卸载清理。
+P1E 证书夹具在 Git Bash / MSYS2 下会自动处理 openssl 路径转换，缺
+`jq` 时 P1 DoH 测试会明确 SKIP，而不是伪装成通过。
 
 改生成器时的两个回归脚本：
 

@@ -30,6 +30,8 @@ cfg_sha=$(sha "$CFG"); tool_sha=$(sha "$TOOL")
 [ -n "$cfg_sha" ] && ok "config.yaml 存在" || err "config.yaml 不存在"
 [ -n "$tool_sha" ] && ok "工具密码文件存在" || err "工具密码文件不存在"
 [ -x "$BIN" ] && ok "套件脚本存在" || err "套件脚本不存在"
+[ -e /usr/share/mtun-xd/mtun-lock.sh ] && err "共享锁源码不应安装到 /usr/share/mtun-xd" || ok "共享锁源未安装"
+[ -e /usr/share/mtun-xd/sync-lock.py ] && err "开发工具不应安装到 /usr/share/mtun-xd" || ok "开发工具未安装"
 
 if [ "$RUN" != 1 ]; then
     say ""
@@ -52,6 +54,7 @@ say "== 卸载后核对 =="
 [ -f "$MENU" ] && err "菜单文件还在" || ok "菜单文件已移除"
 [ -f "$ACL" ] && err "ACL 文件还在" || ok "ACL 文件已移除"
 [ -d "$VIEW" ] && [ -n "$(ls -A "$VIEW" 2>/dev/null)" ] && err "视图目录还有残留文件" || ok "视图目录已清理"
+[ -d /etc/mihomo/ui/config ] && err "配置工具目录还有残留" || ok "配置工具目录已清理"
 [ -x /etc/init.d/mihomo ] && err "init 脚本还在" || ok "init 脚本已移除"
 
 say ""

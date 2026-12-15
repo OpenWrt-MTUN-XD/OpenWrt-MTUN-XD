@@ -49,6 +49,8 @@ sh -n generator/deploy/mihomo-apply
 sh tools/check-shell.sh            # 未安装 ShellCheck 时跳过；--strict 视为失败
 node tools/check-yaml-tokens.mjs   # 高亮器 17 项
 node tools/check-copy-integrity.mjs # 复制完整性 4 项
+sh tools/check-test-env.sh         # 测试环境依赖自检（缺 jq/openssl/pgrep 单独报告）
+python tools/sync-lock.py --check  # install.sh 与 mtun-xd 的共享锁同步
 ```
 
 - [ ] 单元测试通过（以 `bun test tests/unit` 的实际输出为准）。

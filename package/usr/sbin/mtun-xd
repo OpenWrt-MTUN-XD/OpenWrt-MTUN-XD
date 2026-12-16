@@ -1847,11 +1847,9 @@ expose_on() {
                 say "→ 80 端口：uhttpd 无原始流代理，使用 HAProxy 路径分流（$a）"
                 if _hout=$(sh "$HAPROXY_HELPER" install "$a" 2>&1); then
                     if [ "$STEP_MODE" = 1 ] && [ "$STEP_QUIET" = 1 ]; then
-                        # helper 的 on/off 是机器可读状态；步骤模式统一成 ✔ 行，
-                        # 避免在「▶ 6/6 配置面板转发」下面裸出一个 on。
-                        printf '%s\n' "$_hout" | while IFS= read -r _line; do
-                            [ -n "$_line" ] && ui_ok "$_line"
-                        done
+                        # helper 的输出是机器可读状态；步骤 6 会统一打印 on 行，
+                        # 这里只留日志，避免重装时已挂载分支与安装分支输出不一致。
+                        printf '%s\n' "$_hout" >>"$STEP_LOG" 2>/dev/null
                     else
                         printf '%s\n' "$_hout"
                     fi
@@ -2448,6 +2446,8 @@ setup() {
         if [ "$expose_ok" = 1 ] && [ "${EXPOSE_SOFT:-0}" = 1 ]; then
             ui_warn "80 端口：已挂载（${mounted:-$(expose_addr)}），内核未运行（启动后生效）"
         elif [ "$expose_ok" = 1 ]; then
+            # 不论本次是否调用了 helper（已挂载快捷分支也会成功），步骤 6 都要有 on 行。
+            ui_ok "on"
             # 打实际挂上的那个地址：HAProxy 路径分流时后端可能不是 config.yaml 里写的那一个
             # （expose_pick 挑的是"真能应答"的），打错会把人带偏。
             ui_ok "${mounted:-$(expose_addr)}"

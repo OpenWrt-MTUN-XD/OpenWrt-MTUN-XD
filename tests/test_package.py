@@ -314,8 +314,8 @@ def main():
           '固件恢复原生 80 代理后自动迁回 uhttpd')
     check('HAPROXY_HELPER=/usr/share/mtun-xd/mihomo-haproxy.sh' in cli
           and '_hout=$(sh "$HAPROXY_HELPER" install "$a" 2>&1)' in cli
-          and 'ui_ok "$_line"' in cli,
-          '不支持原始流代理时自动调用 HAProxy 助手，步骤模式将 on 收成 ✔ 行')
+          and 'ui_ok "on"' in cli,
+          '不支持原始流代理时自动调用 HAProxy 助手，步骤 6 固定输出 ✔ on')
     # 核心选包：v3/v2 必须逐项校验（缺一项就降级），compatible 永远兜底 ——
     # 只凭 avx2 选 v3，会在“有 AVX2、缺 BMI2/FMA”的机器上直接 Illegal instruction。
     check('for t in avx2 bmi1 bmi2 fma f16c abm movbe' in cli,

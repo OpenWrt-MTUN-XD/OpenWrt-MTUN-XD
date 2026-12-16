@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2027.01.10
+
+### 修复
+
+- `file_mtime` 增加 `date -r` 回退：部分精简 OpenWrt 固件没有 `stat` applet 或 BusyBox 不支持 `stat -c %Y`，原先会返回 0，导致 `doctor` 误报 GEO 时间戳异常/几万天未更新；现优先 `stat`，失败回退 `date -r`，两者都失败才返回 0
+- 打包自检新增 `file_mtime` 回退断言，总数 234；README 计数同步
+
 ## 2027.01.09
 
 ### 修复

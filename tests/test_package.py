@@ -573,7 +573,7 @@ def main():
     check('date -r "$1" +%s' in cli and 'file_mtime()' in cli,
           'file_mtime 在 stat 不可用时回退 date -r')
     check("printf '  ✔ MTUN-XD 安装完成\\n'" in cli
-          and 'ui_ok "$_line"' in cli,
+          and 'ui_ok "on"' in cli,
           '安装步骤输出缩进统一（on / 完成行均为 ✔ 行）')
     dbl = [i + 1 for i, ln in enumerate(cli.splitlines()) if ln.endswith(chr(92) * 2)]
     check(not dbl, '脚本无行尾双反斜杠（转义错位会静默断行）')

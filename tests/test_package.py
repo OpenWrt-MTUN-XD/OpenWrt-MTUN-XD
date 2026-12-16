@@ -567,6 +567,12 @@ def main():
           'doctor 有残留检查，且只报不删')
     check('悬空软链' in cli and 'for p in /tmp/mtun-xd-install.*' in cli,
           'doctor 残留检查覆盖悬空软链与安装临时物')
+    check('GEO 数据时间戳异常' in cli and 'mtime=0' in cli
+          and 'GEO 数据时间戳在未来' in cli,
+          'doctor 对 mtime=0 / 未来时间戳不误报为几万天未更新')
+    check("printf '  ✔ MTUN-XD 安装完成\\n'" in cli
+          and 'ui_ok "$_line"' in cli,
+          '安装步骤输出缩进统一（on / 完成行均为 ✔ 行）')
     dbl = [i + 1 for i, ln in enumerate(cli.splitlines()) if ln.endswith(chr(92) * 2)]
     check(not dbl, '脚本无行尾双反斜杠（转义错位会静默断行）')
     check('NGINX_PREV' in cli and 'mv -f "$NGINX_PREV" "$NGINX_LOC"' in cli,

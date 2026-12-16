@@ -1344,9 +1344,19 @@ doctor() {
     [ -s "$geo" ] || geo="$BASE/geoip.metadb"
     if [ -s "$geo" ]; then
         g=$(file_mtime "$geo")
-        days=$(( ($(date +%s) - g) / 86400 ))
-        if [ "$days" -gt 45 ]; then _wrn "GEO 数据已 $days 天未更新"
-        else _ok "GEO 数据正常（$days 天前）"; fi
+        case "$g" in ''|*[!0-9]*) g=0 ;; esac
+        now=$(date +%s 2>/dev/null || echo 0)
+        if [ "$g" -le 0 ]; then
+            # mtime=0 常见于安装时系统时间未同步（NTP 前）或文件从无时间戳的归档还原。
+            # 这时 (now-0)/86400 会显示成"几万天未更新"，是误导；应明确提示时间戳异常。
+            _wrn "GEO 数据时间戳异常（mtime=0，可能安装时系统时间未同步）；联网校时后重启内核或重新拉取 GEO"
+        elif [ "$now" -gt 0 ] && [ "$g" -gt $((now + 3600)) ]; then
+            _wrn "GEO 数据时间戳在未来（系统时间可能异常）"
+        else
+            days=$(( (now - g) / 86400 ))
+            if [ "$days" -gt 45 ]; then _wrn "GEO 数据已 $days 天未更新"
+            else _ok "GEO 数据正常（$days 天前）"; fi
+        fi
     else
         _wrn "GEO 数据缺失（规则匹配会退化）"
     fi

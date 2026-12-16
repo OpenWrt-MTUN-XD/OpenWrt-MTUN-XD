@@ -570,6 +570,8 @@ def main():
     check('GEO 数据时间戳异常' in cli and 'mtime=0' in cli
           and 'GEO 数据时间戳在未来' in cli,
           'doctor 对 mtime=0 / 未来时间戳不误报为几万天未更新')
+    check('date -r "$1" +%s' in cli and 'file_mtime()' in cli,
+          'file_mtime 在 stat 不可用时回退 date -r')
     check("printf '  ✔ MTUN-XD 安装完成\\n'" in cli
           and 'ui_ok "$_line"' in cli,
           '安装步骤输出缩进统一（on / 完成行均为 ✔ 行）')

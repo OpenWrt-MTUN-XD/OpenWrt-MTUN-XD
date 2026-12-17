@@ -118,15 +118,22 @@ if [ "${1:-}" = bg ] || [ "${1:-}" = --bg ]; then
     command -v curl >/dev/null 2>&1 || die "后台安装：缺少 curl"
     curl -fsSL -m 60 -o "$BGF" "$CF/install.sh" 2>/dev/null || curl -fsSL -m 60 -o "$BGF" "$RAW/install.sh" 2>/dev/null || die "后台安装：安装脚本下载失败"
     : > "$BGL"
+    detached=0
     if setsid_usable; then
         setsid sh "$BGF" </dev/null >>"$BGL" 2>&1 &
+        detached=1
     elif command -v nohup >/dev/null 2>&1 && nohup sh -c : >/dev/null 2>&1; then
         nohup sh "$BGF" </dev/null >>"$BGL" 2>&1 &
+        detached=1
     else
         sh "$BGF" </dev/null >>"$BGL" 2>&1 &
     fi
     ui_step "安装 mtun-xd"
-    ui_ok "后台安装已开始（SSH 断开不影响）"
+    if [ "$detached" = 1 ]; then
+        ui_ok "后台安装已开始（SSH 断开不影响）"
+    else
+        ui_warn "后台安装已开始，但本机没有可用的 setsid / nohup：SSH 断开安装会中断，请保持连接"
+    fi
     printf '  日志：tail -f %s\n' "$BGL"
     printf '  结果：mtun-xd install-log\n'
     exit 0

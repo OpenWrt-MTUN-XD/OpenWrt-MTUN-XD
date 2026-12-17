@@ -8,6 +8,7 @@
 - `core_alive` 增加精简环境兜底：`pidof/pgrep` 不可用时扫描 `/proc`；`readlink -f` 不可用时退回普通 `readlink`；两者都没有时按 cmdline 判活；`-t` 校验进程仍排除
 - `sha256sum` 坏 applet 时回退 `openssl`：覆盖 `mtun-xd` 下载校验、`mihomo-apply` 工具密码、`install.sh` 套件校验、`generator.sh` tool_hash
 - `install.sh` 后台安装先实测 `setsid`；坏链接退回 `nohup`，再不行直接后台 `sh`
+- `install.sh` 后台模式补充 `detached` 标记：没有可用 `setsid` / `nohup` 时明确警告“SSH 断开安装会中断”，不再误报“SSH 断开不影响”
 - `mihomo-sub`：`nslookup` 坏/无结果时回退 `getent`；`jsonfilter`/`jq` 也改为实测可用，避免坏 applet 被选中后整个 DoH 解析失效
 - 新增 `tests/test_compat_env.sh`：假 PATH/假 applet/假 `/proc` 模拟正常、25.12.6 类（timeout/unzip 坏 applet）、极简环境与看门狗超时，27 项通过
 - 打包自检新增 5 项兼容断言，总数 244；README、CONTRIBUTING、RELEASE-CHECKLIST 同步

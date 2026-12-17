@@ -617,6 +617,9 @@ def main():
     # 「载入配置文件」要先用内核校验，失败恢复旧文件
     apply = open(os.path.join(ROOT, 'generator', 'deploy', 'mihomo-apply'), encoding='utf-8').read()
     check('"$TBIN" -t -d "$BASE" -f "$tmp"' in apply, '载入配置文件前会跑 mihomo -t')
+    check('run_cfg_validate()' in apply and 'timeout 1 sh -c :' in apply
+          and 'kill -0 "$_ctpid"' in apply and 'if command -v timeout' not in apply,
+          '载入配置校验实测 timeout applet；不可用时用看门狗')
     check('core_healthy()' in apply and 'core_restart && core_healthy' in apply,
           '载入配置文件后确认内核已恢复（无法启动则回滚）')
     check('501 Not Implemented' in apply and 'command -v mihomo' in apply,
@@ -627,6 +630,9 @@ def main():
           '载入配置文件失败会恢复旧配置')
     check('CFG_KEEP_BAK=1' in apply, '恢复失败时保留旧配置备份')
     check('count=10241' in apply and '10485760' in apply, '载入配置文件限制 10 MiB')
+    check('doh_timeout()' in subcgi and 'timeout 1 sh -c :' in subcgi
+          and 'if command -v timeout' not in subcgi,
+          '订阅 DoH 超时同样实测 timeout applet')
 
     common = open(os.path.join(ROOT, 'package', 'www', 'luci-static', 'resources',
                                'mtun-xd', 'common.js'), encoding='utf-8').read()

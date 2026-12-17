@@ -662,7 +662,8 @@ doh_loopback_allowed() {
 doh_timeout() {
     _to=$1
     shift
-    if command -v timeout >/dev/null 2>&1; then
+    # 不能只看 command -v：精简固件可能有 applet 链接但没编入 timeout。
+    if timeout 1 sh -c : >/dev/null 2>&1; then
         timeout "$_to" "$@"
         return $?
     fi

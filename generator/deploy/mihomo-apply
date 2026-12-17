@@ -38,6 +38,32 @@ api_secret() {
   sed -n 's/^secret:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '"'\'' '
 }
 
+# 配置校验执行器，最多 25 秒。
+# ⚠️ 不能只 command -v timeout：部分固件有 applet 链接但没编入 timeout，
+#    执行时报 "timeout: applet not found"，会被误当成 mihomo 拒载配置。
+run_cfg_validate() {
+    local _ctpid i=0
+    if timeout 1 sh -c : >/dev/null 2>&1; then
+        timeout 25 "$TBIN" -t -d "$BASE" -f "$tmp" >"$CFG_TEST" 2>&1
+        return $?
+    fi
+    "$TBIN" -t -d "$BASE" -f "$tmp" >"$CFG_TEST" 2>&1 &
+    _ctpid=$!
+    while kill -0 "$_ctpid" 2>/dev/null && [ "$i" -lt 25 ]; do
+        i=$((i + 1))
+        sleep 1
+    done
+    if kill -0 "$_ctpid" 2>/dev/null; then
+        kill "$_ctpid" 2>/dev/null
+        sleep 1
+        kill -9 "$_ctpid" 2>/dev/null
+        wait "$_ctpid" 2>/dev/null
+        return 124
+    fi
+    wait "$_ctpid"
+    return $?
+}
+
 cors() {
   # 生成器在 :9090，这个 CGI 在 :80 —— 不同端口=跨域。
   # ⚠️ 带了 Authorization 头就不再是「简单请求」，浏览器会先发 OPTIONS 预检，
@@ -291,17 +317,14 @@ if [ -z "$TBIN" ] || [ ! -x "$TBIN" ]; then
 fi
 if [ -x "$TBIN" ]; then
     CFG_TEST="$cdir/.config.test.$$"
-    if command -v timeout >/dev/null 2>&1; then
-        timeout 25 "$TBIN" -t -d "$BASE" -f "$tmp" >"$CFG_TEST" 2>&1
-    else
-        "$TBIN" -t -d "$BASE" -f "$tmp" >"$CFG_TEST" 2>&1
-    fi
+    run_cfg_validate
     rc=$?
     if [ "$rc" = 124 ] || [ "$rc" = 143 ]; then
         # 远端 rule-provider 偶发慢，和安装流程保持同一口径：不把“校验超时”误判成语法错。
         test_note=' (config test timed out)'
     elif [ "$rc" != 0 ]; then
         detail=$(tail -n 5 "$CFG_TEST" 2>/dev/null | tr '\r' ' ' | head -c 800)
+        [ -n "$detail" ] || detail="validation failed (rc=$rc)"
         rm -f "$tmp" "$CFG_TEST"
         CFG_TMP=''
         CFG_TEST=''

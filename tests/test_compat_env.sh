@@ -47,6 +47,9 @@ extract generator/deploy/mihomo-sub jsonfilter_ok
 extract generator/deploy/mihomo-sub jq_ok
 extract install.sh setsid_usable
 extract install.sh sha256_file
+extract install.sh self_clean
+extract install.sh lock_release
+extract install.sh cleanup_install
 extract generator/deploy/generator.sh tool_hash
 
 cat "$TMP"/*.fn > "$TMP/functions.sh"
@@ -307,6 +310,31 @@ assert_eq 'jsonfilter 坏 applet 被判不可用' \
     "$(PATH="$TMP/broken:$REAL_PATH" sh -c ". '$TMP/functions.sh'; jsonfilter_ok '$TMP/broken/jsonfilter'; echo \$?")" 1
 assert_eq 'jq 可用时返回 0' \
     "$(PATH="$TMP/work:$REAL_PATH" sh -c ". '$TMP/functions.sh'; jq_ok '$TMP/work/jq'; echo \$?")" 0
+
+echo "== E. 安装脚本成功后自删 =="
+if [ ! -e /tmp/mtun-xd-install.sh ] && [ ! -e /tmp/mtun-xd.install.sh ]; then
+    : > /tmp/mtun-xd-install.sh
+    sh -c ". '$TMP/functions.sh'; self_clean" /tmp/mtun-xd-install.sh
+    [ ! -e /tmp/mtun-xd-install.sh ] && ok 'self_clean 删除 /tmp/mtun-xd-install.sh' \
+        || bad 'self_clean 未删除 /tmp/mtun-xd-install.sh'
+    : > /tmp/mtun-xd-install.sh
+    sh -c ". '$TMP/functions.sh'; TMP=''; MARK_OWNED=0; LOCKED=0; INSTALL_OK=0; cleanup_install" /tmp/mtun-xd-install.sh
+    [ -f /tmp/mtun-xd-install.sh ] && ok '安装失败（INSTALL_OK=0）保留入口脚本' \
+        || bad '安装失败却删掉了入口脚本'
+    sh -c ". '$TMP/functions.sh'; TMP=''; MARK_OWNED=0; LOCKED=0; INSTALL_OK=1; cleanup_install" /tmp/mtun-xd-install.sh
+    [ ! -e /tmp/mtun-xd-install.sh ] && ok '安装成功（INSTALL_OK=1）自删入口脚本' \
+        || bad '安装成功没有自删入口脚本'
+    : > /tmp/mtun-xd.install.sh
+    sh -c ". '$TMP/functions.sh'; self_clean" /tmp/mtun-xd.install.sh
+    [ ! -e /tmp/mtun-xd.install.sh ] && ok 'self_clean 删除 /tmp/mtun-xd.install.sh' \
+        || bad 'self_clean 未删除 /tmp/mtun-xd.install.sh'
+else
+    echo '  - SKIP：/tmp 已有安装脚本，跳过自删实测'
+fi
+: > "$TMP/keep-install.sh"
+sh -c ". '$TMP/functions.sh'; self_clean" "$TMP/keep-install.sh"
+[ -f "$TMP/keep-install.sh" ] && ok 'self_clean 不碰未知路径' \
+    || bad 'self_clean 误删了未知路径'
 
 echo ""
 if [ "$FAIL" -gt 0 ]; then

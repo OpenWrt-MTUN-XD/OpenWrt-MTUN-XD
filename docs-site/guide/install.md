@@ -24,6 +24,8 @@ sh /tmp/mtun-xd-install.sh
 5. 部署 MetaCubeXD 面板与配置工具
 6. 配置 80 端口访问
 
+安装成功后会自动删除下载到 `/tmp` 的 `mtun-xd-install.sh`；安装失败则保留，方便重试与排查。
+
 ## 安装后检查
 
 ```sh

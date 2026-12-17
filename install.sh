@@ -41,6 +41,17 @@ ui_step() { printf '▶ %s\n' "$1"; }
 ui_ok()   { printf '  ✔ %s\n' "$1"; }
 ui_warn() { printf '  ⚠️ %s\n' "$1"; }
 
+# 安装成功时删除下载到 /tmp 的安装脚本自身，避免 doctor 每次提示残留；
+# 失败时保留原脚本，用户可以直接重试/排查。只认这两个已知路径，别处的文件不碰。
+self_clean() {
+    case "${0:-}" in
+        /tmp/mtun-xd-install.sh|/tmp/mtun-xd.install.sh)
+            [ -f "$0" ] && rm -f "$0" 2>/dev/null || true ;;
+    esac
+}
+
+INSTALL_OK=0
+
 # ── 只换包模式（只换包文件，不碰任何东西）──────────────────────────────────
 #   默认那条路装完会跑 postinst → setup（补齐核心 / 面板 / 配置工具，还会重启服务）；
 #   这个模式一个都不碰：apk 用 `--no-scripts`，opkg 没有跳过脚本的开关 ⇒ 让 postinst
@@ -128,6 +139,8 @@ if [ "${1:-}" = bg ] || [ "${1:-}" = --bg ]; then
     else
         sh "$BGF" </dev/null >>"$BGL" 2>&1 &
     fi
+    # 父进程只负责拉起子进程；成功后删掉入口脚本，子进程成功后自删 BGF。
+    trap self_clean EXIT
     ui_step "安装 mtun-xd"
     if [ "$detached" = 1 ]; then
         ui_ok "后台安装已开始（SSH 断开不影响）"
@@ -194,6 +207,7 @@ cleanup_install() {
     [ "${MARK_OWNED:-0}" = 1 ] && rm -f "$MARK"
     # 只删自己那把锁（共享实现；锁目录本身仍由本安装器独占）
     lock_release
+    [ "${INSTALL_OK:-0}" = 1 ] && self_clean
     return 0
 }
 trap cleanup_install EXIT
@@ -315,7 +329,9 @@ if [ "$ONLY_PKG" = 0 ] && [ "$cur" = "$latest" ] && [ -z "$(missing)" ]; then
         ui_ok "已安装 luci-app-mtun-xd $cur"
         MTUN_XD_STEPS=1 MTUN_XD_EMBEDDED=1 \
             MIHOMO_KIT_NO_SELFUPGRADE=1 /usr/sbin/mtun-xd setup
-        exit $?
+        _irc=$?
+        [ "$_irc" = 0 ] && INSTALL_OK=1
+        exit "$_irc"
     fi
     say "⚠️ 套件：核心 / 面板 / 配置工具缺失（$nrd 不存在）—— 请执行一次 setup"
     setuprc=0
@@ -329,6 +345,7 @@ if [ "$ONLY_PKG" = 0 ] && [ "$cur" = "$latest" ] && [ -z "$(missing)" ]; then
         # ⚠️ 快路径也得过最后那道「内核真在跑」的断言，否则「包在、内核没起来」的机器会被
         #    打一句成功就放走。
         if core_running; then
+            INSTALL_OK=1
             exit 0
         fi
         say "✘ 套件：部署完成，但内核未运行 —— 请查看 tail -n 30 /tmp/mtun-xd.log，"
@@ -518,7 +535,11 @@ if [ "$ONLY_PKG" = 1 ]; then
     # 新机器上直接跑 pkg 模式：包装上了，但那三项一个都没有 —— 必须说清楚，
     # 不然用户看到 ✔ 会以为整套能用了。
     nrd=$(notready)
-    [ -z "$nrd" ] || say "⚠️ 核心 / 面板 / 配置工具尚未安装 —— 如需安装，请再执行一次 install.sh（不带 pkg）"
+    if [ -z "$nrd" ]; then
+        [ "$kitrc" = 0 ] && INSTALL_OK=1
+    else
+        say "⚠️ 核心 / 面板 / 配置工具尚未安装 —— 如需安装，请再执行一次 install.sh（不带 pkg）"
+    fi
     exit $kitrc
 fi
 
@@ -609,3 +630,6 @@ gotver=$(installed_ver)
 if [ -n "$gotver" ] && [ "$(ver_base "$gotver")" != "$(ver_base "$latest")" ]; then
     say "⚠️ 套件：实际版本仍为 $gotver（CDN 可能仍在分发旧包）—— 请等待约一分钟后重新执行"
 fi
+
+# 正常走到这里就是完整安装成功：让 EXIT trap 删除 /tmp 下的入口脚本。
+INSTALL_OK=1

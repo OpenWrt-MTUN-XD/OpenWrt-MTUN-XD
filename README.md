@@ -91,6 +91,8 @@ curl -fsSL https://raw.githubusercontent.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/mai
 curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh && sh /tmp/mtun-xd-install.sh
 ```
 
+安装成功后安装器会自动删除 `/tmp/mtun-xd-install.sh`；若安装失败则保留，方便原样重试和排查。
+
 安装完成后进入 **LuCI → 服务 → MTUN-XD**（中文界面显示「墨枢云境」）。
 
 ### 方式二：编进固件

@@ -95,6 +95,8 @@ If GitHub is slow, use the official CF mirror (preferred source for `install.sh`
 curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh && sh /tmp/mtun-xd-install.sh
 ```
 
+On success the installer removes `/tmp/mtun-xd-install.sh` automatically; on failure it keeps the script for retry and troubleshooting.
+
 After installation, open **LuCI → Services → MTUN-XD**.
 
 ### Option 2: build into firmware

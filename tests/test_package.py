@@ -605,8 +605,11 @@ def main():
           'install.sh 最后确认内核在跑')
     ins = open(os.path.join(ROOT, 'install.sh'), encoding='utf-8').read()
     check('mtun-xd.install.log' in ins and 'setsid_usable' in ins
-          and 'detached=0' in ins and 'SSH 断开安装会中断' in ins,
-          'install.sh 支持后台安装（bg），无法脱离终端时明确警告')
+          and 'detached=0' in ins and 'SSH 断开安装会中断' in ins
+          and 'self_clean()' in ins and 'INSTALL_OK=1' in ins
+          and '[ "${INSTALL_OK:-0}" = 1 ] && self_clean' in ins
+          and 'trap self_clean EXIT' in ins,
+          'install.sh 支持后台安装警告，成功后自删 /tmp 入口脚本')
     check(ins.count('luci-indexcache') >= 3, 'install.sh 装前 / 装后都清 LuCI 菜单缓存')
     check('install-log' in cli, 'CLI 有 install-log')
     # 开机自检：固件升级重启后自动补齐

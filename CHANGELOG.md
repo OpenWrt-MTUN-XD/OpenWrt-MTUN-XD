@@ -1,5 +1,14 @@
 # 变更记录
 
+## 2027.01.13
+
+### 修复
+
+- 配置工具「载入配置文件」的 `mihomo-apply` 不再用 `command -v timeout` 判定：iStoreOS 25.12.6 等固件有 timeout applet 链接但实际未编入，执行报 `timeout: applet not found`，原先被当作 `mihomo -t rejected this config`，导致合法配置无法载入
+- `mihomo-apply` 改为实测 `timeout 1 sh -c :`，不可用时用后台 `mihomo -t` + 25 秒看门狗；校验真正失败时才返回拒载，空输出会带退出码
+- `mihomo-sub` 的 `doh_timeout` 同样改为实测 timeout applet，避免 25.12.6 上 DoH 端点解析被误判失败
+- 打包自检新增两项断言（载入校验 / DoH 超时实测 applet），总数 239；README 计数同步
+
 ## 2027.01.12
 
 ### 修复

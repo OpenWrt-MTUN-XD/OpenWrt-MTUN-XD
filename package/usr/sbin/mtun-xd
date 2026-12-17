@@ -2307,6 +2307,33 @@ preflight() {
     return $bad
 }
 
+# 校验配置，最多等 25 秒。
+# ⚠️ 不能只 `command -v timeout`：部分精简固件（如 25.12.6）有 BusyBox applet 链接，
+#    但 timeout 没编进去，执行时报 "timeout: applet not found"（rc=127、cfgtest 空）。
+#    那会被误判成 config.yaml 校验失败 —— 所以先实测，失败就自己用后台进程 + kill 看门狗。
+cfg_test() {
+    local _ctpid i=0
+    if timeout 1 sh -c : >/dev/null 2>&1; then
+        timeout 25 "$BIN" -t -d "$BASE" -f "$CFG" >/tmp/mtun-xd.cfgtest 2>&1
+        return $?
+    fi
+    "$BIN" -t -d "$BASE" -f "$CFG" >/tmp/mtun-xd.cfgtest 2>&1 &
+    _ctpid=$!
+    while kill -0 "$_ctpid" 2>/dev/null && [ "$i" -lt 25 ]; do
+        i=$((i + 1))
+        sleep 1
+    done
+    if kill -0 "$_ctpid" 2>/dev/null; then
+        kill "$_ctpid" 2>/dev/null
+        sleep 1
+        kill -9 "$_ctpid" 2>/dev/null
+        wait "$_ctpid" 2>/dev/null
+        return 124
+    fi
+    wait "$_ctpid"
+    return $?
+}
+
 setup() {
     local ok=1 i rc cfg_bad=0 corev panelv expose_ok=0 mounted t0
     : > "$STEP_LOG" 2>/dev/null
@@ -2363,11 +2390,7 @@ setup() {
     # ⚠️ 通过就一句话都不说（机器正常时别每次安装都念一遍环境）。
     # ⚠️ 坏配置不重启：否则正在运行的内核会被终止，用户仅重新执行一次安装即断网。
     if [ -x "$BIN" ] && [ -s "$CFG" ]; then
-        if command -v timeout >/dev/null 2>&1; then
-            timeout 25 "$BIN" -t -d "$BASE" -f "$CFG" >/tmp/mtun-xd.cfgtest 2>&1
-        else
-            "$BIN" -t -d "$BASE" -f "$CFG" >/tmp/mtun-xd.cfgtest 2>&1
-        fi
+        cfg_test
         rc=$?
         if [ "$rc" = 124 ] || [ "$rc" = 143 ]; then
             say "⚠️ 配置校验超时（可能有 rule-provider 无法拉取）—— 继续"

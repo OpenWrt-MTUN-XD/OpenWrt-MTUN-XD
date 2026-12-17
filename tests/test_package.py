@@ -482,6 +482,9 @@ def main():
           '配置校验失败或内核 API 未应答时不挂 80 端口')
     check('已回退本次 80 端口挂载' in cli,
           'uhttpd 挂载后 /ui/ 不通会回退，避免残留 502')
+    check('cfg_test()' in cli and 'timeout 1 sh -c :' in cli
+          and 'kill -0 "$_ctpid"' in cli and 'if command -v timeout' not in cli,
+          '配置校验实测 timeout applet；不可用时用后台看门狗')
     _m_start = cli.find('expose_mounted() {')
     _m_end = cli.find('\n}\n', _m_start)
     _m = cli[_m_start:_m_end + 3] if _m_start != -1 and _m_end != -1 else ''

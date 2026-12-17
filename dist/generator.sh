@@ -327,14 +327,17 @@ drop_link(){
 #   · SHA-256 → 注进 $G/gate.js 的 TOOL_HASH 那一行（哈希公开无所谓：12 位随机反推不出来）
 # ⚠️ 已经装过就不重新生成 —— 重装一次就把发出去的密码作废掉。想换一把：rm -f "$TOOLFILE" 再重装。
 tool_hash(){
+    local h=''
     if command -v sha256sum >/dev/null 2>&1; then
-        printf '%s' "$1" | sha256sum | cut -d' ' -f1
-    elif command -v openssl >/dev/null 2>&1; then
-        printf '%s' "$1" | openssl dgst -sha256 | sed 's|.*[ =]||'
-    else
-        echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 工具密码无法写入" >&2
-        return 1
+        h=$(printf '%s' "$1" | sha256sum 2>/dev/null | cut -d' ' -f1)
+        [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
     fi
+    if command -v openssl >/dev/null 2>&1; then
+        h=$(printf '%s' "$1" | openssl dgst -sha256 2>/dev/null | sed 's|.*[ =]||')
+        [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
+    fi
+    echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 工具密码无法写入" >&2
+    return 1
 }
 
 gen_tool_password(){
@@ -472,11 +475,20 @@ self_upgrade_suite(){
     return 0
 }
 
+# 不能只 command -v unzip：有些固件有 applet 链接但实际没编入，执行会 applet not found。
+unzip_usable(){
+    command -v unzip >/dev/null 2>&1 || return 1
+    case "$(unzip -h 2>&1)" in
+        *"applet not found"*|*"not found"*) return 1 ;;
+    esac
+    return 0
+}
+
 install_gen(){
     local kit_owned=0 have_unzip=0 use_tar=0 src='' kit_is_tar=0 rc=0
     TOOLPW=''
     acquire_lock || { echo "⚠️ 另一个套件操作正在进行，稍后再试"; return 1; }
-    command -v unzip >/dev/null 2>&1 && have_unzip=1
+    unzip_usable && have_unzip=1
     # ⚠️ 没有 unzip 是常态（iStoreOS / Kwrt 的 busybox 不带它）⇒ 改走 tar.gz。
     #    MIHOMO_KIT_TAR=1 是测试用的强制开关（有 unzip 也走 tar）。
     [ "${MIHOMO_KIT_TAR:-0}" = 1 ] && use_tar=1

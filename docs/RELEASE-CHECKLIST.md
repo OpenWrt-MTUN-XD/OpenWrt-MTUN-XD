@@ -28,6 +28,7 @@
 cd generator && bun test tests/unit
 cd ..
 python3 tests/test_package.py        # Windows：先设 $env:SUITE_DESKTOP=$env:TEMP
+sh tests/test_compat_env.sh          # 精简 BusyBox / 缺 applet 模拟回归
 ```
 
 Shell 语法检查：
@@ -55,6 +56,7 @@ python tools/sync-lock.py --check  # install.sh 与 mtun-xd 的共享锁同步
 
 - [ ] 单元测试通过（以 `bun test tests/unit` 的实际输出为准）。
 - [ ] 打包自检通过（以 `test_package.py` 结尾那行「打包自检通过（N 项）」为准，含两次构建字节一致）。
+- [ ] 兼容模拟回归通过（`tests/test_compat_env.sh`，覆盖 timeout/unzip/readlink/pgrep/sha256sum 等坏 applet）。
 - [ ] Shell 语法检查通过。
 - [ ] 如本次修改涉及 shell，检查并处理 `tools/check-shell.sh` 报告的问题；
       若因规则差异暂不处理，记录原因。

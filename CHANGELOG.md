@@ -1,5 +1,17 @@
 # 变更记录
 
+## 未发布（等待发版批准）
+
+### 兼容性加固
+
+- `unzip` 选择改为实测 applet：有链接但 `unzip -h` 报 `applet not found` 时，`mtun-xd` / `generator.sh` 改走 `tar.gz`，不再误选 zip 导致配置工具更新失败
+- `core_alive` 增加精简环境兜底：`pidof/pgrep` 不可用时扫描 `/proc`；`readlink -f` 不可用时退回普通 `readlink`；两者都没有时按 cmdline 判活；`-t` 校验进程仍排除
+- `sha256sum` 坏 applet 时回退 `openssl`：覆盖 `mtun-xd` 下载校验、`mihomo-apply` 工具密码、`install.sh` 套件校验、`generator.sh` tool_hash
+- `install.sh` 后台安装先实测 `setsid`；坏链接退回 `nohup`，再不行直接后台 `sh`
+- `mihomo-sub`：`nslookup` 坏/无结果时回退 `getent`；`jsonfilter`/`jq` 也改为实测可用，避免坏 applet 被选中后整个 DoH 解析失效
+- 新增 `tests/test_compat_env.sh`：假 PATH/假 applet/假 `/proc` 模拟正常、25.12.6 类（timeout/unzip 坏 applet）、极简环境与看门狗超时，27 项通过
+- 打包自检新增 5 项兼容断言，总数 244；README、CONTRIBUTING、RELEASE-CHECKLIST 同步
+
 ## 2027.01.13
 
 ### 修复
@@ -849,4 +861,3 @@
 - 配置工具独立滚动更新（`mtun-xd tool`）
 - 下载源：Cloudflare 镜像 `mtun-xd.wxcircle.top` 优先，GitHub 回退
 - 核心 / 面板从各自官方 Release 获取并校验 SHA-256
-

@@ -85,6 +85,28 @@ ensure_haproxy() {
     fi
     return 0
 }
+
+# 有些固件有 setsid 链接但 applet 没编入；实测一下，不行退回 nohup。
+setsid_usable() {
+    command -v setsid >/dev/null 2>&1 || return 1
+    setsid sh -c : >/dev/null 2>&1 || return 1
+    return 0
+}
+
+# 输出文件的 SHA-256；sha256sum 坏 applet 时回退 openssl，两个都不可用才失败。
+sha256_file() {
+    local h=''
+    if command -v sha256sum >/dev/null 2>&1; then
+        h=$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)
+        [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
+    fi
+    if command -v openssl >/dev/null 2>&1; then
+        h=$(openssl dgst -sha256 "$1" 2>/dev/null | sed 's|.*[ =]||')
+        [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
+    fi
+    return 1
+}
+
 # ── 后台模式：下载后 `sh /tmp/mtun-xd-install.sh bg` ────────────────
 # 隧道 SSH 装到一半掉线 → 安装跟着死，界面还留个 404。
 # 这里把自己重新拉一份到 /tmp、脱离终端跑，日志落盘；**断线不影响安装**。
@@ -96,10 +118,12 @@ if [ "${1:-}" = bg ] || [ "${1:-}" = --bg ]; then
     command -v curl >/dev/null 2>&1 || die "后台安装：缺少 curl"
     curl -fsSL -m 60 -o "$BGF" "$CF/install.sh" 2>/dev/null || curl -fsSL -m 60 -o "$BGF" "$RAW/install.sh" 2>/dev/null || die "后台安装：安装脚本下载失败"
     : > "$BGL"
-    if command -v setsid >/dev/null 2>&1; then
+    if setsid_usable; then
         setsid sh "$BGF" </dev/null >>"$BGL" 2>&1 &
-    else
+    elif command -v nohup >/dev/null 2>&1 && nohup sh -c : >/dev/null 2>&1; then
         nohup sh "$BGF" </dev/null >>"$BGL" 2>&1 &
+    else
+        sh "$BGF" </dev/null >>"$BGL" 2>&1 &
     fi
     ui_step "安装 mtun-xd"
     ui_ok "后台安装已开始（SSH 断开不影响）"
@@ -379,13 +403,8 @@ if [ -z "$want" ]; then
     else
         die "套件：官方 SHA-256 摘要获取失败，拒绝安装（网络异常；确认可信可设 MIHOMO_ALLOW_UNVERIFIED=1）"
     fi
-elif command -v sha256sum >/dev/null 2>&1; then
-    got_hash=$(sha256sum "$TMP/$FILE" | cut -d' ' -f1)
-elif command -v openssl >/dev/null 2>&1; then
-    got_hash=$(openssl dgst -sha256 "$TMP/$FILE" | sed 's|.*[ =]||')
-else
-    got_hash=''
 fi
+got_hash=$(sha256_file "$TMP/$FILE" 2>/dev/null) || got_hash=''
 if [ -n "$want" ]; then
     [ -n "$got_hash" ] || die "套件：系统里没有 sha256sum / openssl，无法校验安装包"
     [ "$got_hash" = "$want" ] || die "套件：安装包校验失败（可能下载不完整，请重新执行）"

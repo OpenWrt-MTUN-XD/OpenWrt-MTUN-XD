@@ -630,6 +630,21 @@ def main():
           '载入配置文件失败会恢复旧配置')
     check('CFG_KEEP_BAK=1' in apply, '恢复失败时保留旧配置备份')
     check('count=10241' in apply and '10485760' in apply, '载入配置文件限制 10 MiB')
+    check('unzip_usable()' in cli and 'unzip_usable || kit=' in cli
+          and 'unzip_usable && have_unzip=1' in gsh,
+          'zip/tar 选择先实测 unzip applet，坏链接不会误选 zip')
+    check('MTUN_XD_PROC' in cli and 'pids# ' in cli
+          and 'readlink "$_proc/$pid/exe"' in cli,
+          'core_alive 缺 pgrep/pidof 时扫 /proc，缺 readlink -f 时回退普通 readlink')
+    check('sha_file()' in cli and 'sha256sum "$1" 2>/dev/null' in cli
+          and 'sha_of()' in apply and 'sha256_file()' in ins
+          and 'tool_hash()' in gsh and 'sha256sum 2>/dev/null' in gsh,
+          'sha256sum 坏 applet 时各脚本回退 openssl')
+    check('setsid_usable()' in ins and 'setsid sh -c :' in ins,
+          '后台安装前实测 setsid applet，坏链接退回 nohup')
+    check('jsonfilter_ok()' in subcgi and 'jq_ok()' in subcgi
+          and 'getent ahostsv4' in subcgi and '_r_out' in subcgi,
+          'DoH 解析器实测可用；nslookup 无结果时回退 getent')
     check('doh_timeout()' in subcgi and 'timeout 1 sh -c :' in subcgi
           and 'if command -v timeout' not in subcgi,
           '订阅 DoH 超时同样实测 timeout applet')

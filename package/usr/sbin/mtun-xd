@@ -31,7 +31,7 @@ UINEW="$BASE/.ui.new"
 UIOLD="$BASE/.ui.old"
 BIN="$BASE/mihomo"
 # 软链也认：比较前先解析一次（每轮 fork readlink 没必要）
-BIN_REAL=$(readlink -f "$BIN" 2>/dev/null || true)
+BIN_REAL=$(readlink -f "$BIN" 2>/dev/null || readlink "$BIN" 2>/dev/null || true)
 [ -n "$BIN_REAL" ] || BIN_REAL="$BIN"
 # 工具密码的明文（在 /etc/mihomo 外面，别跟着 BASE 走）—— 收尾的汇总要读它。
 # 生成器那边同一个路径（deploy/generator.sh 的 TOOLFILE），改要一起改。
@@ -231,13 +231,25 @@ mkdir -p "$TMP"
 
 # ── 下载与完整性校验 ──────────────────────────────────────────────────────
 sha_file() {   # 输出文件的 SHA-256；没有可用工具就失败
+    local h=''
     if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" 2>/dev/null | awk '{print $1}' | tr 'A-F' 'a-f'
-    elif command -v openssl >/dev/null 2>&1; then
-        openssl dgst -sha256 "$1" 2>/dev/null | sed 's|.*[ =]||' | tr 'A-F' 'a-f'
-    else
-        return 1
+        h=$(sha256sum "$1" 2>/dev/null | awk '{print $1}' | tr 'A-F' 'a-f')
+        [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
     fi
+    if command -v openssl >/dev/null 2>&1; then
+        h=$(openssl dgst -sha256 "$1" 2>/dev/null | sed 's|.*[ =]||' | tr 'A-F' 'a-f')
+        [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
+    fi
+    return 1
+}
+
+# 不能只 command -v unzip：精简固件可能有 applet 链接但没编入，执行会 applet not found。
+unzip_usable() {
+    command -v unzip >/dev/null 2>&1 || return 1
+    case "$(unzip -h 2>&1)" in
+        *"applet not found"*|*"not found"*) return 1 ;;
+    esac
+    return 0
 }
 
 # GitHub Release API 里每个资产都有官方 `digest`。优先经自己的 CF Worker 取，
@@ -374,15 +386,28 @@ panel_version() { sed -n 's/.*appVersion:"\([^"]*\)".*/\1/p' "$UI/index.html" 2>
 # OpenClash 等工具也可能占着 9090 回 401/200，靠「端口有应答」判活会误报。
 # ⚠️ `mihomo -t` 校验进程的 exe/cmdline 也满足前两条，必须先把 -t 排除掉。
 core_alive() {
-    local pid exe cmd
-    for pid in $(pidof mihomo 2>/dev/null) $(pgrep -f "$BIN" 2>/dev/null); do
+    local pid exe cmd pids='' _proc
+    _proc=${MTUN_XD_PROC:-/proc}
+    pids="$(pidof mihomo 2>/dev/null) $(pgrep -f "$BIN" 2>/dev/null)"
+    # pidof/pgrep 都没有时自己扫 /proc；精简固件可能连这两个 applet 都缺。
+    if [ -z "${pids# }" ]; then
+        for d in "$_proc"/[0-9]*; do
+            [ -r "$d/cmdline" ] || continue
+            cmd=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
+            case "$cmd" in *"$BIN"*) pids="$pids ${d##*/}" ;; esac
+        done
+    fi
+    for pid in $pids; do
         [ -n "$pid" ] || continue
-        exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null) || continue
-        case "$exe" in
-            "$BIN_REAL"|"$BIN_REAL (deleted)") ;;
-            *) continue ;;
-        esac
-        cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
+        # readlink -f 不可用时退回普通 readlink；两者都没有时不能凭 exe 判，交给下面的 cmdline。
+        exe=$(readlink -f "$_proc/$pid/exe" 2>/dev/null || readlink "$_proc/$pid/exe" 2>/dev/null || true)
+        if [ -n "$exe" ]; then
+            case "$exe" in
+                "$BIN_REAL"|"$BIN_REAL (deleted)") ;;
+                *) continue ;;
+            esac
+        fi
+        cmd=$(tr '\0' ' ' < "$_proc/$pid/cmdline" 2>/dev/null)
         cmd=" $cmd "
         case "$cmd" in *" -t "*) continue ;; esac
         case "$cmd" in
@@ -1076,7 +1101,7 @@ install_tool() {
     # ⚠️ 没有 unzip（iStoreOS / Kwrt 的 busybox 常态）就下 tar.gz —— 给 zip 的话生成器的安装
     #    脚本会丢掉我们下好的这份、自己去那个单一 URL 再拉一次，镜像回退就没有意义了。
     local kit=mihomo-deploy.zip
-    command -v unzip >/dev/null 2>&1 || kit=mihomo-deploy.tar.gz
+    unzip_usable || kit=mihomo-deploy.tar.gz
     rm -f "$TMP/generator.sh" "$TMP/$kit"
     local m src='' i=0
     # ① 自己家（CF）：脚本 + 包都在同一个域名下，直接拿

@@ -392,27 +392,44 @@ curl --compressed --version >/dev/null 2>&1 && COMPRESSED_OPT='--compressed'
 
 # 响应结构必须由真实 JSON 解析器判定，不用文本匹配猜结构。
 # OpenWrt 自带 jsonfilter（jsonpath），装了 jq 的机器用 jq；两个都没有就 fail-closed。
+# ⚠️ 不能只看 command -v / [ -x ]：精简固件的 applet 链接可能指向未编入的 applet。
+jsonfilter_ok() {
+    [ -x "$1" ] || return 1
+    printf '{}' | "$1" -e '@' >/dev/null 2>&1 || return 1
+    return 0
+}
+jq_ok() {
+    [ -x "$1" ] || return 1
+    printf '{}' | "$1" . >/dev/null 2>&1 || return 1
+    return 0
+}
 for _pj in /usr/bin/jsonfilter /bin/jsonfilter /usr/local/bin/jsonfilter; do
-    if [ -z "$DOH_JSON" ] && [ -x "$_pj" ]; then
+    if [ -z "$DOH_JSON" ] && jsonfilter_ok "$_pj"; then
         DOH_JSON=jsonfilter
         DOH_JSON_BIN=$_pj
     fi
 done
-if [ -z "$DOH_JSON" ] && command -v jsonfilter >/dev/null 2>&1; then
-    DOH_JSON=jsonfilter
-    DOH_JSON_BIN=jsonfilter
+if [ -z "$DOH_JSON" ]; then
+    _pj=$(command -v jsonfilter 2>/dev/null || true)
+    if [ -n "$_pj" ] && jsonfilter_ok "$_pj"; then
+        DOH_JSON=jsonfilter
+        DOH_JSON_BIN=$_pj
+    fi
 fi
 if [ -z "$DOH_JSON" ]; then
     for _pj in /usr/bin/jq /bin/jq /usr/local/bin/jq; do
-        if [ -z "$DOH_JSON" ] && [ -x "$_pj" ]; then
+        if [ -z "$DOH_JSON" ] && jq_ok "$_pj"; then
             DOH_JSON=jq
             DOH_JSON_BIN=$_pj
         fi
     done
 fi
-if [ -z "$DOH_JSON" ] && command -v jq >/dev/null 2>&1; then
-    DOH_JSON=jq
-    DOH_JSON_BIN=jq
+if [ -z "$DOH_JSON" ]; then
+    _pj=$(command -v jq 2>/dev/null || true)
+    if [ -n "$_pj" ] && jq_ok "$_pj"; then
+        DOH_JSON=jq
+        DOH_JSON_BIN=$_pj
+    fi
 fi
 if [ -z "$DOH_JSON" ]; then
     printf 'mihomo-sub: 无 jsonfilter/jq，DoH 解析通道不可用\n' >&2
@@ -692,15 +709,19 @@ doh_ep_resolve4() {
     _r_f=$(mktemp /tmp/mihomo-sub.ep.XXXXXX 2>/dev/null) || return 1
     # 登记到统一清理：解析期间收到 INT/TERM 时由 cleanup_sub_files 删除。
     EP_TMP=$_r_f
+    _r_out=''
     if command -v nslookup >/dev/null 2>&1; then
         doh_timeout 3 nslookup "$_r_h" > "$_r_f" 2>/dev/null
         # busybox nslookup 首行会回显解析器 "Address:\t<ip>:53"，带冒号一律丢弃；
         # 只保留纯 IPv4 候选，IPv6 候选由 --resolve 的 C-3 限制另行拒绝。
-        awk '/^[Aa]ddress[*: ]/{ a = $NF; if (a !~ /:/) print a }' "$_r_f"
-    elif command -v getent >/dev/null 2>&1; then
-        doh_timeout 3 getent ahostsv4 "$_r_h" > "$_r_f" 2>/dev/null
-        awk '{ print $1 }' "$_r_f"
+        _r_out=$(awk '/^[Aa]ddress[*: ]/{ a = $NF; if (a !~ /:/) print a }' "$_r_f")
     fi
+    # nslookup 不可用、坏 applet 或解析为空时，再试 getent。
+    if [ -z "$_r_out" ] && command -v getent >/dev/null 2>&1; then
+        doh_timeout 3 getent ahostsv4 "$_r_h" > "$_r_f" 2>/dev/null
+        _r_out=$(awk '{ print $1 }' "$_r_f")
+    fi
+    [ -n "$_r_out" ] && printf '%s\n' "$_r_out"
     rm -f "$_r_f" 2>/dev/null
     EP_TMP=''
 }

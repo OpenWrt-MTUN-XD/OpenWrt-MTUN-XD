@@ -48,6 +48,9 @@ python tests/test_package.py
 sh -n install.sh
 sh -n package/usr/sbin/mtun-xd
 
+# 精简 BusyBox / 缺 applet 模拟回归（无需实体机）
+sh tests/test_compat_env.sh
+
 # 可选：静态检查（未安装 shellcheck 时跳过）
 sh tools/check-shell.sh
 

@@ -8,6 +8,7 @@
 mtun-xd status
 mtun-xd version
 mtun-xd doctor
+mtun-xd doctor --verbose
 mtun-xd setup
 mtun-xd ui
 mtun-xd tool
@@ -40,6 +41,7 @@ mtun-xd panelinfo
 ```
 
 `doctor` 会检查套件、内核、配置、面板、TUN、80 端口、GEO、磁盘、日志和残留，但**只报告，不删除**。
+默认输出汇总结果；`doctor --verbose`（或 `-v`）输出逐项完整清单，方便排障。
 
 ## 卸载
 

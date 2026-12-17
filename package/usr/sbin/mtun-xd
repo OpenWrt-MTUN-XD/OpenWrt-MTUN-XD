@@ -1315,10 +1315,16 @@ corestate() {
 # 只读检查，不改任何文件：出问题先跑这个，比翻日志快。
 # 退出码：0 = 没有错误（可能有警告）；1 = 有错误。
 doctor() {
-    local bad=0 warn=0 geo g days kb sz left=0 tmp_hit=''
-    _ok()  { printf '[正常] %s\n' "$1"; }
-    _wrn() { printf '[警告] %s\n' "$1"; warn=$((warn + 1)); }
-    _err() { printf '[错误] %s\n' "$1"; bad=$((bad + 1)); }
+    local mode=0 bad=0 warn=0 okn=0 geo g days kb sz left=0 tmp_hit='' corev='' panelv='' full='' issues=''
+    case "${1:-}" in --verbose|-v) mode=1 ;; esac
+    _ok()  { okn=$((okn + 1)); full="${full}[正常] $1
+"; }
+    _wrn() { full="${full}[警告] $1
+"; issues="${issues}[警告] $1
+"; warn=$((warn + 1)); }
+    _err() { full="${full}[错误] $1
+"; issues="${issues}[错误] $1
+"; bad=$((bad + 1)); }
 
     printf 'MTUN-XD 系统诊断\n\n'
 
@@ -1331,8 +1337,12 @@ doctor() {
     fi
 
     if [ -x "$BIN" ]; then
-        if core_alive; then _ok "Mihomo 内核运行中（$(core_version 2>/dev/null)）"
-        else _err "Mihomo 内核未运行（/usr/sbin/mtun-xd console 或查日志）"; fi
+        if core_alive; then
+            corev=$(core_version 2>/dev/null)
+            _ok "Mihomo 内核运行中（${corev:-未知}）"
+        else
+            _err "Mihomo 内核未运行（/usr/sbin/mtun-xd console 或查日志）"
+        fi
     else
         _err "Mihomo 内核未安装"
     fi
@@ -1345,7 +1355,8 @@ doctor() {
     fi
 
     if [ -s "$UI/index.html" ]; then
-        _ok "MetaCubeXD 面板完整（$(panel_version 2>/dev/null)）"
+        panelv=$(panel_version 2>/dev/null)
+        _ok "MetaCubeXD 面板完整（${panelv:-未知}）"
     else
         _err "面板文件缺失（/usr/sbin/mtun-xd ui 重装）"
     fi
@@ -1374,26 +1385,28 @@ doctor() {
             ;;
     esac
 
-    geo="$BASE/GeoSite.dat"
-    [ -s "$geo" ] || geo="$BASE/geoip.metadb"
-    if [ -s "$geo" ]; then
-        g=$(file_mtime "$geo")
-        case "$g" in ''|*[!0-9]*) g=0 ;; esac
-        now=$(date +%s 2>/dev/null || echo 0)
-        if [ "$g" -le 0 ]; then
-            # mtime=0 常见于安装时系统时间未同步（NTP 前）或文件从无时间戳的归档还原。
-            # 这时 (now-0)/86400 会显示成"几万天未更新"，是误导；应明确提示时间戳异常。
-            _wrn "GEO 数据时间戳异常（mtime=0，可能安装时系统时间未同步）；联网校时后重启内核或重新拉取 GEO"
-        elif [ "$now" -gt 0 ] && [ "$g" -gt $((now + 3600)) ]; then
-            _wrn "GEO 数据时间戳在未来（系统时间可能异常）"
+    # 两个 GEO 文件分开查：只查其中一个时，另一个丢了/旧了会被漏掉。
+    for geo in "$BASE/GeoSite.dat" "$BASE/geoip.metadb"; do
+        gname=${geo##*/}
+        if [ -s "$geo" ]; then
+            g=$(file_mtime "$geo")
+            case "$g" in ''|*[!0-9]*) g=0 ;; esac
+            now=$(date +%s 2>/dev/null || echo 0)
+            if [ "$g" -le 0 ]; then
+                # mtime=0 常见于安装时系统时间未同步（NTP 前）或文件从无时间戳的归档还原。
+                # 这时 (now-0)/86400 会显示成"几万天未更新"，是误导；应明确提示时间戳异常。
+                _wrn "GEO 数据时间戳异常（$gname，mtime=0，可能安装时系统时间未同步）；联网校时后重启内核或重新拉取 GEO"
+            elif [ "$now" -gt 0 ] && [ "$g" -gt $((now + 3600)) ]; then
+                _wrn "GEO 数据时间戳在未来（$gname，系统时间可能异常）"
+            else
+                days=$(( (now - g) / 86400 ))
+                if [ "$days" -gt 45 ]; then _wrn "GEO 数据已 $days 天未更新（$gname）"
+                else _ok "GEO 数据正常（$gname，$days 天前）"; fi
+            fi
         else
-            days=$(( (now - g) / 86400 ))
-            if [ "$days" -gt 45 ]; then _wrn "GEO 数据已 $days 天未更新"
-            else _ok "GEO 数据正常（$days 天前）"; fi
+            _wrn "GEO 数据缺失：$gname（规则匹配会退化）"
         fi
-    else
-        _wrn "GEO 数据缺失（规则匹配会退化）"
-    fi
+    done
 
     kb=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}')
     if [ -n "$kb" ] && [ "$kb" -lt 51200 ]; then _wrn "磁盘剩余不足 50 MB"
@@ -1403,6 +1416,8 @@ doctor() {
         sz=$(wc -c <"$LOG" 2>/dev/null || echo 0)
         if [ "$sz" -gt 1048576 ]; then _wrn "日志超过 1 MB（可删 $LOG）"
         else _ok "日志大小正常"; fi
+    else
+        _ok "日志大小正常（暂无日志）"
     fi
 
     # ── 残留检查：只报不删 ────────────────────────────────────────────────
@@ -1434,6 +1449,25 @@ doctor() {
     fi
     [ "$left" = 0 ] && _ok "残留检查通过（软链 / nginx / HAProxy / 临时文件）"
 
+    total=$((okn + warn + bad))
+    if [ "$mode" = 1 ]; then
+        printf '%s' "$full"
+        printf '\n诊断完成：%s 项错误，%s 项警告\n' "$bad" "$warn"
+        [ "$bad" = 0 ]
+        return
+    fi
+
+    if [ "$warn" = 0 ] && [ "$bad" = 0 ]; then
+        printf '[正常] 全部检查通过（%s/%s）\n' "$okn" "$total"
+        printf '[正常] Mihomo %s | MetaCubeXD %s\n' "${corev:-未知}" "${panelv:-未知}"
+        printf '[正常] 配置 / TUN / 转发 / GEO / 磁盘 / 日志\n'
+        printf '[正常] 残留检查通过\n'
+    else
+        printf '[正常] %s 项检查通过\n' "$okn"
+        [ "$warn" -gt 0 ] && printf '[警告] %s 项需要关注\n' "$warn"
+        [ "$bad" -gt 0 ] && printf '[错误] %s 项检查失败\n' "$bad"
+        printf '\n%s' "$issues"
+    fi
     printf '\n诊断完成：%s 项错误，%s 项警告\n' "$bad" "$warn"
     [ "$bad" = 0 ]
 }
@@ -2867,7 +2901,7 @@ uninstall_all() {
 case "${1:-}" in
     status) show_status ;;
     version) installed_pkg_ver ;;
-    doctor) doctor ;;
+    doctor) doctor "${2:-}" ;;
     corestate) corestate ;;
     panelinfo) panelinfo ;;
     toolpass) toolpass ;;
@@ -3004,7 +3038,7 @@ case "${1:-}" in
         echo "用法: $0 setup|status|version|ui|core|tool|console|seed-panel|expose"
         echo "      $0 uninstall [--purge|--keep-config]"
         echo "          默认保留 config.yaml / 密码 / GEO；--purge 连这些一起删"
-        echo "      $0 update-panel | install-log | selfcheck | doctor | panelinfo | toolpass | corestate"
+        echo "      $0 update-panel | install-log | selfcheck | doctor [--verbose] | panelinfo | toolpass | corestate"
         exit 2
         ;;
 esac

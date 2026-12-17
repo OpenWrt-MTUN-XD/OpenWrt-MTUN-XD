@@ -571,8 +571,10 @@ def main():
     check('/tmp/mtun-xd-install.*' in cli and '/tmp/mtun-xd.install.sh' in cli,
           'uninstall 会清安装脚本侧的临时物')
     check('/tmp/mtun-xd.[0-9]*' in cli, 'uninstall 会清按 PID 留下的运行期目录')
-    check('残留检查通过（软链 / nginx / HAProxy / 临时文件）' in cli,
-          'doctor 有残留检查，且只报不删')
+    check('残留检查通过（软链 / nginx / HAProxy / 临时文件）' in cli
+          and '全部检查通过（%s/%s）' in cli and 'doctor "${2:-}"' in cli
+          and '--verbose|-v' in cli and 'issues="${issues}[警告]' in cli,
+          'doctor 默认汇总、--verbose 保留完整清单，残留检查只报不删')
     check('悬空软链' in cli and 'for p in /tmp/mtun-xd-install.*' in cli,
           'doctor 残留检查覆盖悬空软链与安装临时物')
     check('GEO 数据时间戳异常' in cli and 'mtime=0' in cli

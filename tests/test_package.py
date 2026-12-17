@@ -477,6 +477,11 @@ def main():
           'doctor 的挂载判据覆盖 uhttpd / HAProxy / nginx')
     check('已挂载，但 /ui/ 不可访问' in cli,
           '已挂载但 /ui/ 失败时按 core_alive 归因')
+    check('[ "$cfg_bad" = 1 ]' in cli and '跳过挂载（避免 /ui/ 502）' in cli
+          and 'if expose_probe "$(expose_addr)"; then' in cli,
+          '配置校验失败或内核 API 未应答时不挂 80 端口')
+    check('已回退本次 80 端口挂载' in cli,
+          'uhttpd 挂载后 /ui/ 不通会回退，避免残留 502')
     _m_start = cli.find('expose_mounted() {')
     _m_end = cli.find('\n}\n', _m_start)
     _m = cli[_m_start:_m_end + 3] if _m_start != -1 and _m_end != -1 else ''

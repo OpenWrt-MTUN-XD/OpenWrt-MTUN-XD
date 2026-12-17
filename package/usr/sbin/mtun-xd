@@ -1935,6 +1935,13 @@ expose_on() {
     esac
     EXPOSE_ERR="/ui/ → ${code:-无响应}"
     say "✘ 80 端口：已挂载但访问不通（/ui/ → ${code:-无响应}）"
+    # 失败别把 /ui/ 留在 502：摘掉本次写入的 prefix，并把 uhttpd 拉回原状。
+    # 旧条目在 expose_on 开头已 strip，这里只收拾本次留下的状态。
+    if expose_strip >/dev/null 2>&1 && uhttpd_restart >/dev/null 2>&1; then
+        say "   已回退本次 80 端口挂载，避免残留 /ui/ 502"
+    else
+        say "   ⚠️ 80 端口回退失败，请执行 mtun-xd expose off"
+    fi
     return 1
 }
 
@@ -2373,6 +2380,7 @@ setup() {
     fi
     if [ "$cfg_bad" = 1 ]; then
         say "   配置未改动、服务未重启 —— 修改 config.yaml 后重新执行 mtun-xd setup"
+        [ -s /tmp/mtun-xd.cfgtest ] || say "   （mihomo -t 无输出，退出码 ${rc:-未知}；无输出常见于超时或被系统终止）"
     elif [ -x /etc/init.d/mihomo ]; then
         /etc/init.d/mihomo enable >/dev/null 2>&1
         # ⚠️ 仅在确有必要时重启（核心已更换 / 配置已变更 / 未运行）。
@@ -2414,7 +2422,12 @@ setup() {
     # ⚠️ 人主动关过（expose off 留了标记）就别擅自开回来。
     # UCI 的 expose 开关（/etc/config/mtun-xd）：0 = 不挂 80，保持 9090 直连
     expose_cfg=$(uci -q get mtun-xd.main.expose 2>/dev/null)
-    if [ -f "$EXPOSE_OFF_MARK" ]; then
+    if [ "$cfg_bad" = 1 ]; then
+        # 配置没通过校验：内核不会按新配置起来。这时绝对不能去挂 80，
+        # 否则 uhttpd 的 proxy_prefix 指向没起来的 9090，/ui/ 直接 502。
+        EXPOSE_ERR='配置校验未通过'
+        say "⚠️ 80 端口：配置校验未通过，跳过挂载（避免 /ui/ 502）"
+    elif [ -f "$EXPOSE_OFF_MARK" ]; then
         say "⚠️ 80 端口：曾手动关闭（expose off）—— 如需开启，请执行 mtun-xd expose on"
     elif [ "$expose_cfg" = "0" ]; then
         say "⚠️ 80 端口：配置里 expose=0，跳过挂载（面板仅本机 $(expose_addr) 可访问）"
@@ -2438,7 +2451,13 @@ setup() {
             fi
             sleep 1
         done
-        if expose_on; then expose_ok=1; fi
+        if expose_probe "$(expose_addr)"; then
+            if expose_on; then expose_ok=1; fi
+        else
+            # API 都不应答时挂上去只会得到 /ui/ 502；保留现状，让最终内核检查报原因。
+            EXPOSE_ERR='内核 API 未应答'
+            say "⚠️ 80 端口：内核 API 未应答，跳过挂载（避免 /ui/ 502）"
+        fi
     fi
     if [ "$STEP_MODE" = 1 ]; then
         STEP_QUIET=0
@@ -2451,8 +2470,20 @@ setup() {
             # 打实际挂上的那个地址：HAProxy 路径分流时后端可能不是 config.yaml 里写的那一个
             # （expose_pick 挑的是"真能应答"的），打错会把人带偏。
             ui_ok "${mounted:-$(expose_addr)}"
+        elif [ "$cfg_bad" = 1 ]; then
+            if expose_mounted; then
+                ui_warn "80 端口：配置校验未通过，保留现有挂载（修复 config.yaml 后重跑 setup；仍 502 先 mtun-xd expose off）"
+            else
+                ui_warn "80 端口未挂载：配置校验未通过（先修复 config.yaml）"
+            fi
         elif [ -f "$EXPOSE_OFF_MARK" ]; then
             ui_warn "80 端口转发曾被手动关闭，保持关闭"
+        elif [ -n "$EXPOSE_ERR" ]; then
+            if expose_mounted; then
+                ui_warn "80 端口：本次挂载未生效（${EXPOSE_ERR}），现有挂载保持不动"
+            else
+                ui_warn "80 端口未挂载：${EXPOSE_ERR}（面板仅本机 $(expose_addr) 可访问）"
+            fi
         else
             ui_warn "80 端口未挂载：${EXPOSE_ERR:-原因见 /tmp/mtun-xd.log}（面板仅本机 $(expose_addr) 可访问）"
         fi

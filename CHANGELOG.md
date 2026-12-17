@@ -1,5 +1,13 @@
 # 变更记录
 
+## 2027.01.12
+
+### 修复
+
+- 配置校验不再用 `command -v timeout` 直接判定：部分固件（如 iStoreOS 25.12.6）存在 applet 链接但未编入 `timeout`，执行时报 `timeout: applet not found`（rc=127、cfgtest 为空），原先被误判为 `config.yaml` 校验失败并阻止内核启动/继续挂 80
+- 新增 `cfg_test()`：先实测 `timeout 1 sh -c :`，不可用时改用后台 `mihomo -t` + 25 秒看门狗（超时返回 124），保证没有 timeout applet 的固件也能正确校验并启动
+- 打包自检新增 timeout 实测/无 `command -v timeout` 断言，总数 237；README 计数同步
+
 ## 2027.01.11
 
 ### 修复

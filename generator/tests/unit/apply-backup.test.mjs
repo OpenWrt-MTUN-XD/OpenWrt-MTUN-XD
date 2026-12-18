@@ -179,4 +179,25 @@ describe('配置备份与恢复（客户端）', () => {
     expect(app.toasts.some((t) => t.msg.includes('不是有效的 mihomo 配置'))).toBe(true)
     expect(app.confirms.length).toBe(0)
   })
+
+  test('恢复成功后旧表单不能再载入，备份仍可用', async () => {
+    const app = load()
+    await ready(app)
+    const text = 'mode: rule\nmixed-port: 7890\nsecret: s\nproxies: []\n'
+    app.els['restore-file'].files = [{ size: text.length, _text: text }]
+    app.els['restore-file'].listeners.change()
+    await wait()
+    expect(posts(app.calls).length).toBe(1)
+    expect(app.toasts.some((t) => t.msg.includes('请勿直接载入') && t.msg.includes('刷新会清空表单'))).toBe(true)
+
+    app.els['apply-btn'].click()
+    await wait()
+    expect(posts(app.calls).length).toBe(1)
+    expect(app.toasts.some((t) => t.msg.includes('不能直接载入'))).toBe(true)
+
+    const before = app.calls.filter((c) => c.method === 'GET' && c.url.includes('dump=1')).length
+    await app.els['backup-btn'].click()
+    await wait()
+    expect(app.calls.filter((c) => c.method === 'GET' && c.url.includes('dump=1')).length).toBe(before + 1)
+  })
 })

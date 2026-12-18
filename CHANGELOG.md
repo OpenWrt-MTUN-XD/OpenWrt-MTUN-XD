@@ -1,5 +1,13 @@
 # 变更记录
 
+## 未发布（等待发版批准）
+
+### 配置备份与恢复
+
+- 配置工具新增「备份当前配置」：通过 `GET ?dump=1`（Bearer secret）下载当前生效的 `config.yaml`；只读、禁止缓存、无配置返回 404
+- 新增「恢复备份配置」：选择本地 YAML 文件，确认后复用现有 `writeFile` 链路（revision 乐观锁 + `mihomo -t` + 回滚）写盘并重载；不新增第二写盘路径，409/423 处理复用
+- 新增 `tests/test_apply_dump.sh`（5 项）与 `generator/tests/unit/apply-backup.test.mjs`（4 项），打包自检静态断言同步扩展
+
 ## 2027.01.16
 
 ### 配置写盘乐观锁

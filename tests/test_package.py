@@ -294,9 +294,9 @@ def main():
                        for f in ('panel.js', 'generator.js', 'upgrade.js'))
     check("style: '" not in view_src,
           'LuCI 三页的静态内联样式已收敛到共享 CSS 类')
-    check('style="' not in open(os.path.join(ROOT, 'generator', 'index.html'),
-                                encoding='utf-8').read(),
-          '生成器 index.html 不再包含内联样式')
+    index_src = open(os.path.join(ROOT, 'generator', 'index.html'), encoding='utf-8').read()
+    check('style="' not in index_src and '恢复备份配置' in index_src,
+          '生成器 index.html 不再包含内联样式，恢复按钮文案为「恢复备份配置」')
     check('resolve_verified()' in subcgi and '_rh6=$(resolve_host_all' in subcgi
           and '_pin="[$_pin]"' in subcgi,
           '订阅解析 A 优先、AAAA 回退，并为 IPv6 固定连接目标')
@@ -641,13 +641,16 @@ def main():
     check('fetchRevision' in applyjs and "'?rev=1'" in applyjs
           and "url += '?rev=' + encodeURIComponent(cfg.revision)" in applyjs
           and 'res.status === 409' in applyjs and 'res.status === 423' in applyjs
-          and 'X-Mtun-Revision' not in applyjs,
-          '配置工具读取 revision 并随写盘提交，409/423 有明确提示')
+          and 'X-Mtun-Revision' not in applyjs and 'dump=1' in applyjs
+          and 'restore-file' in applyjs and 'fetchCurrentConfig' in applyjs
+          and 'restoreFromText' in applyjs and 'backup-btn' in applyjs,
+          '配置工具读取 revision、备份/恢复复用写盘链路，409/423 有明确提示')
     check('current_revision()' in apply and 'GET:rev=1' in apply
           and 'lock_acquire' in apply and '409 Conflict' in apply
           and '423 Locked' in apply and 'rev=%s' in apply
-          and 'X-Mtun-Revision' not in apply,
-          'mihomo-apply 用 query 传 revision，带写锁与 JSON 响应版本号')
+          and 'X-Mtun-Revision' not in apply and 'GET:dump=1' in apply
+          and 'Content-Disposition' in apply,
+          'mihomo-apply 用 query 传 revision，带写锁、dump 备份与响应版本号')
     check('unzip_usable()' in cli and 'unzip_usable || kit=' in cli
           and 'unzip_usable && have_unzip=1' in gsh,
           'zip/tar 选择先实测 unzip applet，坏链接不会误选 zip')

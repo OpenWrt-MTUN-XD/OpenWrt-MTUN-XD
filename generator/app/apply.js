@@ -111,6 +111,96 @@
   }
 
   /**
+   * 读取路由器上当前生效的 config.yaml（GET ?dump=1，Bearer secret）。
+   * 只读、禁止缓存；内容含凭据，必须与写盘同一道鉴权。
+   */
+  function fetchCurrentConfig(url, secret) {
+    var AC = root.AbortController;
+    var ac = AC ? new AC() : null;
+    var timer = ac ? root.setTimeout(function () { ac.abort(); }, 15000) : null;
+    return root.fetch(url + '?dump=1', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { 'Authorization': 'Bearer ' + secret },
+      signal: ac ? ac.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (text) {
+        if (timer) root.clearTimeout(timer);
+        if (!r.ok) {
+          var e = new Error('dump HTTP ' + r.status);
+          e.status = r.status;
+          throw e;
+        }
+        if (!text) throw new Error('empty config');
+        return text;
+      }, function (e) {
+        if (timer) root.clearTimeout(timer);
+        throw e;
+      });
+    }, function (e) {
+      if (timer) root.clearTimeout(timer);
+      throw e;
+    });
+  }
+
+  function backupFileName(now) {
+    var d = now || new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return 'mtun-xd-config-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate())
+      + '-' + p(d.getHours()) + p(d.getMinutes()) + '.yaml';
+  }
+
+  function downloadCurrentConfig(cfg, url) {
+    return fetchCurrentConfig(url, cfg.secret).then(function (text) {
+      if (!root.Blob || !root.URL || !root.URL.createObjectURL) {
+        toast('当前浏览器不支持下载备份', 'err');
+        return;
+      }
+      var blob = new root.Blob([text], { type: 'text/plain;charset=utf-8' });
+      var objUrl = root.URL.createObjectURL(blob);
+      var a = PAGE_DOC.createElement('a');
+      a.href = objUrl;
+      a.download = backupFileName();
+      if (PAGE_DOC.body && PAGE_DOC.body.appendChild) PAGE_DOC.body.appendChild(a);
+      a.click();
+      if (a.remove) a.remove();
+      root.setTimeout(function () { root.URL.revokeObjectURL(objUrl); }, 0);
+      toast('已下载当前配置备份', 'ok');
+    }, function (e) {
+      var s = e && e.status;
+      if (s === 401 || s === 403) toast('面板密码不对，无法读取当前配置', 'err');
+      else if (s === 404) toast('路由器上没有 config.yaml', 'err');
+      else if (s === 405) toast('写盘接口版本过旧，不支持备份 —— 请更新套件', 'err');
+      else toast('读取当前配置失败', 'err');
+    });
+  }
+
+  function restoreFromText(cfg, url, text) {
+    var body = String(text == null ? '' : text);
+    if (!body.trim()) { toast('备份文件为空，无法恢复', 'err'); return; }
+    var bytes = body.length;
+    try {
+      if (root.Blob) bytes = new root.Blob([body]).size;
+    } catch (e) { /* 退回字符长度估算 */ }
+    if (bytes > 10485760) { toast('备份文件超过 10 MiB，拒绝恢复', 'err'); return; }
+    if (!/(^|\n)\s*(mixed-port|port|socks-port|external-controller):/.test(body)) {
+      toast('备份文件不是有效的 mihomo 配置（缺少端口或 external-controller 字段）', 'err');
+      return;
+    }
+    if (!root.confirm || !root.confirm('恢复会用备份文件覆盖当前生效的 config.yaml，确定继续？')) return;
+    cfg.url = url;
+    try {
+      var yamlDoc = null;
+      if (root.MH && typeof root.MH.yamlLoad === 'function') yamlDoc = root.MH.yamlLoad(body);
+      else if (root.jsyaml && typeof root.jsyaml.load === 'function') yamlDoc = root.jsyaml.load(body);
+      cfg.hasAdblock = !!(yamlDoc && yamlDoc['rule-providers'] && yamlDoc['rule-providers'].adblock);
+    } catch (e) {
+      cfg.hasAdblock = false;
+    }
+    writeFile(cfg, body, true);
+  }
+
+  /**
    * 写盘。密码只用面板里那一把（见 secret.js）：一台面板管一台，不试别的、也不弹框问，
    * 密码不对就直接报错。
    */
@@ -135,7 +225,7 @@
     }, function () { /* 问不到就跳过 */ });
   }
 
-  function writeFile(cfg, yaml) {
+  function writeFile(cfg, yaml, restored) {
     // A-3′：按钮级防重复 —— 双击/回车上屏都只发一次写盘请求
     var btn = PAGE_DOC.getElementById('apply-btn');
     if (btn && btn.disabled) return;
@@ -191,7 +281,11 @@
             toast('配置已写入，但未拿到新版本号 —— 请刷新页面后再继续操作', 'err');
             return;
           }
-          toast('已成功载入配置文件', 'ok');
+          if (restored) {
+            toast('已恢复备份并重载内核；页面表单未变，如需按该配置继续改请刷新页面', 'ok');
+          } else {
+            toast('已成功载入配置文件', 'ok');
+          }
           // 只在**这份配置里真有 adblock 规则集**时才去盯它 —— 否则用户没勾广告拦截，30 秒后会
           // 莫名收到一条「广告清单还没拉下来（ruleCount = 0）」的红字。
           if (cfg.hasAdblock) checkAdblock(secret);
@@ -319,6 +413,37 @@
     btn.hidden = false;
     btn.textContent = '载入配置文件';
     btn.addEventListener('click', function () { apply(cfg, url); });
+
+    var backupBtn = PAGE_DOC.getElementById('backup-btn');
+    if (backupBtn) {
+      backupBtn.hidden = false;
+      backupBtn.addEventListener('click', function () { downloadCurrentConfig(cfg, url); });
+    }
+    var restoreBtn = PAGE_DOC.getElementById('restore-btn');
+    var restoreFile = PAGE_DOC.getElementById('restore-file');
+    if (restoreBtn && restoreFile) {
+      restoreBtn.hidden = false;
+      restoreBtn.addEventListener('click', function () { restoreFile.click(); });
+      restoreFile.addEventListener('change', function () {
+        var file = restoreFile.files && restoreFile.files[0];
+        if (!file) return;
+        if (file.size > 10485760) {
+          toast('备份文件超过 10 MiB，拒绝恢复', 'err');
+          restoreFile.value = '';
+          return;
+        }
+        var reader = new root.FileReader();
+        reader.onload = function () {
+          restoreFromText(cfg, url, String(reader.result || ''));
+          restoreFile.value = '';
+        };
+        reader.onerror = function () {
+          toast('读取备份文件失败', 'err');
+          restoreFile.value = '';
+        };
+        reader.readAsText(file);
+      });
+    }
   }
 
   function showApplyTip(text) {

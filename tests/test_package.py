@@ -295,8 +295,10 @@ def main():
     check("style: '" not in view_src,
           'LuCI 三页的静态内联样式已收敛到共享 CSS 类')
     index_src = open(os.path.join(ROOT, 'generator', 'index.html'), encoding='utf-8').read()
-    check('style="' not in index_src and '恢复备份配置' in index_src,
-          '生成器 index.html 不再包含内联样式，恢复按钮文案为「恢复备份配置」')
+    check('style="' not in index_src and '恢复备份配置' in index_src
+          and 'class="btn btn-primary" id="apply-btn"' in index_src
+          and 'class="btn btn-primary" id="download-btn"' not in index_src,
+          '生成器 index.html 无内联样式，恢复按钮文案统一，载入为唯一主按钮')
     check('resolve_verified()' in subcgi and '_rh6=$(resolve_host_all' in subcgi
           and '_pin="[$_pin]"' in subcgi,
           '订阅解析 A 优先、AAAA 回退，并为 IPv6 固定连接目标')

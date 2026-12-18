@@ -2783,7 +2783,7 @@ uninstall_all() {
     ui_step "2/4 删除核心"
     rm -f "$BIN" "$BIN.bak"
     rm -f /tmp/mtun-xd.log* /tmp/mtun-xd.done 2>/dev/null
-    rm -rf /tmp/mtun-xd.self.* /tmp/mtun-xd.install.lock /tmp/mtun-xd.pkg-only 2>/dev/null
+    rm -rf /tmp/mtun-xd.self.* /tmp/mtun-xd.install.lock /tmp/mtun-xd-apply.lock /tmp/mtun-xd.pkg-only 2>/dev/null
     ui_ok "核心已删除"
 
     ui_step "3/4 卸载面板与配置工具"

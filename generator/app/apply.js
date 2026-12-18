@@ -76,6 +76,41 @@
   }
 
   /**
+   * 读取当前 config.yaml 的 revision。写盘时带上它，服务端做乐观锁：
+   * 页面打开后配置被别的标签页/面板/CLI 改过，载入会得到 409，不会静默覆盖。
+   * 接口不支持（旧 CGI 返回 405 等）时调用方不显示写盘按钮，避免退回无保护写入。
+   */
+  function fetchRevision(url, secret) {
+    var AC = root.AbortController;
+    var ac = AC ? new AC() : null;
+    var timer = ac ? root.setTimeout(function () { ac.abort(); }, 8000) : null;
+    return root.fetch(url + '?rev=1', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { 'Authorization': 'Bearer ' + secret },
+      signal: ac ? ac.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (text) {
+        if (timer) root.clearTimeout(timer);
+        if (!r.ok) {
+          var e = new Error('revision HTTP ' + r.status);
+          e.status = r.status;
+          throw e;
+        }
+        var rev = String(text || '').trim();
+        if (!rev) throw new Error('empty revision');
+        return rev;
+      }, function (e) {
+        if (timer) root.clearTimeout(timer);
+        throw e;
+      });
+    }, function (e) {
+      if (timer) root.clearTimeout(timer);
+      throw e;
+    });
+  }
+
+  /**
    * 写盘。密码只用面板里那一把（见 secret.js）：一台面板管一台，不试别的、也不弹框问，
    * 密码不对就直接报错。
    */
@@ -114,7 +149,9 @@
       // A-1′：写盘要跑 mihomo -t（最长 25s）再重载，必须给超时；否则慢机上页面永远停在「正在载入…」
       var ac = root.AbortController ? new root.AbortController() : null;
       var timer = ac ? root.setTimeout(function () { ac.abort(); }, 60000) : null;
-      root.fetch(cfg.url, {
+      var url = cfg.url;
+      if (cfg.revision) url += '?rev=' + encodeURIComponent(cfg.revision);
+      root.fetch(url, {
         method: 'POST',
         // 带 Authorization 就不是简单请求，浏览器会先发 OPTIONS 预检；CGI 那边已把
         // Authorization 列进 Allow-Headers，否则会被拦掉。
@@ -128,7 +165,7 @@
         // 超时要一直管到 body 读完：CGI 是一次性输出，但「头到了、body 卡住」也该有上限
         return r.text().then(function (text) {
           if (timer) root.clearTimeout(timer);
-          return { ok: r.ok, status: r.status, text: text };
+        return { ok: r.ok, status: r.status, text: text };
         });
       }).then(function (res) {
         done();
@@ -146,6 +183,14 @@
             toast('配置已写入，但未获取到内核重载结果 —— 请在路由器上确认是否已生效', 'err');
             return;
           }
+          // 服务端在成功回包末尾带 rev=<新 revision>；下次载入用它。
+          var rv = /(?:^|\s)rev=([^\s]+)/.exec(res.text || '');
+          if (rv && rv[1]) {
+            cfg.revision = rv[1];
+          } else {
+            toast('配置已写入，但未拿到新版本号 —— 请刷新页面后再继续操作', 'err');
+            return;
+          }
           toast('已成功载入配置文件', 'ok');
           // 只在**这份配置里真有 adblock 规则集**时才去盯它 —— 否则用户没勾广告拦截，30 秒后会
           // 莫名收到一条「广告清单还没拉下来（ruleCount = 0）」的红字。
@@ -155,6 +200,14 @@
 
         if (res.status === 401 || res.status === 403) {
           toast('载入失败：面板密码不对（' + res.status + '）—— 请在 mihomo 面板中核对密码', 'err');
+          return;
+        }
+        if (res.status === 409) {
+          toast('载入失败：配置已被其他操作修改 —— 请刷新页面后重新载入', 'err');
+          return;
+        }
+        if (res.status === 423) {
+          toast('载入失败：另一个配置写入正在进行 —— 请稍后重试', 'err');
           return;
         }
 
@@ -268,6 +321,15 @@
     btn.addEventListener('click', function () { apply(cfg, url); });
   }
 
+  function showApplyTip(text) {
+    var btn = PAGE_DOC.getElementById('apply-btn');
+    if (!btn) return;
+    var tip = PAGE_DOC.createElement('span');
+    tip.style.cssText = 'font-size:13px; line-height:1.6; color:#8a93a0;';
+    tip.textContent = text;
+    btn.parentNode.insertBefore(tip, btn);
+  }
+
   function boot() {
     if (!root.fetch) return;
 
@@ -308,7 +370,21 @@
 
     // 先探测写盘接口是否可达，再决定是否显示按钮：信箱已移除，无法访问时点击无效，故不显示（并附原因）。
     var cfg = { secret: secret };
-    findCgi(d.base).then(function (url) { install(cfg, url); });
+    findCgi(d.base).then(function (url) {
+      if (!url) { install(cfg, url); return; }
+      fetchRevision(url, secret).then(function (rev) {
+        cfg.revision = rev;
+        install(cfg, url);
+      }, function (e) {
+        if (e && (e.status === 401 || e.status === 403)) {
+          showApplyTip('面板密码校验失败，无法启用并发保护 —— 请重新登录面板后再试');
+        } else if (e && e.status === 405) {
+          showApplyTip('写盘接口版本过旧，未启用并发保护 —— 请刷新页面或重新安装配置工具');
+        } else {
+          showApplyTip('无法读取当前配置版本，未启用并发保护 —— 请刷新页面后重试');
+        }
+      });
+    });
   }
 
   // 给登录门用：它那个「输错就换」的紧急开关要通过这里走（端口探测那套只写一份）。

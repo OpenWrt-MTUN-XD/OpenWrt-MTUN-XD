@@ -51,6 +51,9 @@ sh -n package/usr/sbin/mtun-xd
 # 精简 BusyBox / 缺 applet 模拟回归（无需实体机）
 sh tests/test_compat_env.sh
 
+# 载入配置 revision 乐观锁与写锁回归（临时 BASE，不碰 /etc/mihomo）
+sh tests/test_apply_revision.sh
+
 # 可选：静态检查（未安装 shellcheck 时跳过）
 sh tools/check-shell.sh
 

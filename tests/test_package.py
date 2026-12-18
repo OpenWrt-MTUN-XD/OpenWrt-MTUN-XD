@@ -637,6 +637,17 @@ def main():
           '载入配置文件失败会恢复旧配置')
     check('CFG_KEEP_BAK=1' in apply, '恢复失败时保留旧配置备份')
     check('count=10241' in apply and '10485760' in apply, '载入配置文件限制 10 MiB')
+    applyjs = open(os.path.join(ROOT, 'generator', 'app', 'apply.js'), encoding='utf-8').read()
+    check('fetchRevision' in applyjs and "'?rev=1'" in applyjs
+          and "url += '?rev=' + encodeURIComponent(cfg.revision)" in applyjs
+          and 'res.status === 409' in applyjs and 'res.status === 423' in applyjs
+          and 'X-Mtun-Revision' not in applyjs,
+          '配置工具读取 revision 并随写盘提交，409/423 有明确提示')
+    check('current_revision()' in apply and 'GET:rev=1' in apply
+          and 'lock_acquire' in apply and '409 Conflict' in apply
+          and '423 Locked' in apply and 'rev=%s' in apply
+          and 'X-Mtun-Revision' not in apply,
+          'mihomo-apply 用 query 传 revision，带写锁与 JSON 响应版本号')
     check('unzip_usable()' in cli and 'unzip_usable || kit=' in cli
           and 'unzip_usable && have_unzip=1' in gsh,
           'zip/tar 选择先实测 unzip applet，坏链接不会误选 zip')

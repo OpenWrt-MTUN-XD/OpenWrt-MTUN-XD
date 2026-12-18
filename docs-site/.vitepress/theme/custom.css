@@ -536,6 +536,11 @@ body {
   border-bottom: 1px solid var(--vp-c-gutter);
 }
 
+/* 常用规则里的中英双语名称：括号部分不能折到下一行 */
+.vp-doc .nowrap {
+  white-space: nowrap;
+}
+
 .vp-doc div[class*='language-'] {
   border: 1px solid var(--vp-c-divider);
   border-radius: 8px;

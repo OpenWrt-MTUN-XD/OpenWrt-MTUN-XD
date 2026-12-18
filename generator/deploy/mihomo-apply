@@ -23,6 +23,17 @@ CFG_KEEP_BAK=0
 APPLY_LOCK=/tmp/mtun-xd-apply.lock
 LOCKED=0
 
+# PID 会被复用：崩溃残留的锁若撞上同号进程，只 kill -0 会一直判「正在写入」，
+# 页面永远 423（提示还说「请稍后重试」）。所以再核对 cmdline 是不是本 CGI，
+# 不是就按陈旧锁接管；没有 /proc 时退回原语义（保守认为仍被占用）。
+lock_owner_alive() {
+    local pid=$1
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    [ -r "/proc/$pid/cmdline" ] || return 0
+    tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'mihomo-apply'
+}
+
 lock_acquire() {
     local old
     if mkdir "$APPLY_LOCK" 2>/dev/null; then
@@ -31,7 +42,7 @@ lock_acquire() {
         return 0
     fi
     old=$(cat "$APPLY_LOCK/pid" 2>/dev/null)
-    if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
+    if lock_owner_alive "$old"; then
         return 1
     fi
     rm -rf "$APPLY_LOCK"
@@ -112,7 +123,7 @@ fail() {
 [ "$REQUEST_METHOD" = 'OPTIONS' ] && fail '204 No Content' ''
 case "$REQUEST_METHOD:${QUERY_STRING:-}" in
   GET:rev=1|POST:*) ;;
-  *) fail '405 Method Not Allowed' 'only POST' ;;
+  *) fail '405 Method Not Allowed' 'only POST or GET ?rev=1' ;;
 esac
 
 # ── 认证 ────────────────────────────────────────────────────────

@@ -39,7 +39,7 @@
   }
 
   /**
-   * 同源那条的探测只认 405：写盘 CGI 对任何非 POST 都回 `405 only POST`，是这条路真通到
+   * 同源那条的探测只认 405：写盘 CGI 对普通 GET 回 `405`，是这条路真通到
    * 写盘口的铁证。注意：不能用「有响应就算」的松判据 —— 页面开在 :9090 时同源打的是内核
    * 自己的 API，它对 /cgi-bin/mihomo-apply 回 404，必须排掉才能落到协议默认口那条。
    */
@@ -165,7 +165,7 @@
         // 超时要一直管到 body 读完：CGI 是一次性输出，但「头到了、body 卡住」也该有上限
         return r.text().then(function (text) {
           if (timer) root.clearTimeout(timer);
-        return { ok: r.ok, status: r.status, text: text };
+          return { ok: r.ok, status: r.status, text: text };
         });
       }).then(function (res) {
         done();

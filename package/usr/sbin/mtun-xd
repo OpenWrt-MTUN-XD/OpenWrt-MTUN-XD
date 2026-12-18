@@ -1440,7 +1440,7 @@ doctor() {
         _wrn "残留：$HAPROXY_CFG 没有状态登记（卸载不完整）"; left=$((left + 1))
     fi
     tmp_hit=''
-    for p in /tmp/mtun-xd-install.* /tmp/mtun-xd.install.sh /tmp/mihomo-sub.*; do
+    for p in /tmp/mtun-xd-install.* /tmp/mtun-xd.install.sh /tmp/mihomo-sub.* /tmp/mtun-xd-apply.lock; do
         [ -e "$p" ] && tmp_hit="${tmp_hit:+$tmp_hit }$p"
     done
     if [ -n "$tmp_hit" ]; then

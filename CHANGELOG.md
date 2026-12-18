@@ -6,9 +6,9 @@
 
 - `mihomo-apply` 新增 GET `?rev=1`（Bearer 鉴权）读取当前 `config.yaml` 的 revision（加盐哈希）；POST 通过 `?rev=<revision>` 带上页面打开时的版本
 - revision 不一致返回 `409 Conflict`，写入前会二次核对，避免两个标签页或面板/CLI 修改后旧页面静默覆盖
-- 新增 `/tmp/mtun-xd-apply.lock` 写锁：并发写返回 `423 Locked`，陈旧锁按 PID 自动接管；卸载时清理
+- 新增 `/tmp/mtun-xd-apply.lock` 写锁：并发写返回 `423 Locked`；陈旧锁按 PID + cmdline 归属接管（防崩溃残留撞上复用 PID 导致永久 423）；卸载时清理，`doctor` 残留检查纳入该锁
 - 配置工具启动时读取 revision，载入成功后用回包 `rev=<新版本>` 更新；409/423 给出明确提示；旧 CGI 不支持 revision 时不显示写盘按钮
-- 新增 `tests/test_apply_revision.sh`（15 项，临时 BASE 服务端回归）与 `apply-revision.test.mjs`（4 项，客户端单测）；打包自检总数 246
+- 新增 `tests/test_apply_revision.sh`（服务端回归：有 `/proc` 的环境 17 项，含 PID 复用接管）与 `apply-revision.test.mjs`（4 项，客户端单测）；打包自检总数 246
 - uhttpd 不传自定义请求头，revision 因此走 query/响应 body，不走 `X-Mtun-Revision` header
 
 ## 2027.01.15

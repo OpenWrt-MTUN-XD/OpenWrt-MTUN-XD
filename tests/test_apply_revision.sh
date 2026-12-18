@@ -63,8 +63,11 @@ printf '' | REQUEST_METHOD=POST QUERY_STRING="rev=$REV2" HTTP_AUTHORIZATION='Bea
 case "$(cat "$TMP/current.out")" in *'Status: 400 Bad Request'*) ok '当前 revision 通过版本校验' ;; *) bad '当前 revision 未通过版本校验' ;; esac
 [ ! -e "$LOCK" ] && ok '当前 revision 失败路径释放写锁' || bad '当前 revision 失败路径写锁残留'
 
-# 写锁被存活进程占用：423，不碰配置
-sleep 20 &
+# 持有者路径必须含 mihomo-apply，否则会被按 PID 复用接管（见下一用例）
+mkdir -p "$TMP/hold"
+printf '#!/bin/sh\nsleep 20\n' > "$TMP/hold/mihomo-apply"
+chmod +x "$TMP/hold/mihomo-apply"
+"$TMP/hold/mihomo-apply" &
 LOCK_HOLDER=$!
 mkdir -p "$LOCK"
 echo "$LOCK_HOLDER" > "$LOCK/pid"
@@ -81,6 +84,20 @@ echo 999999 > "$LOCK/pid"
 printf '' | REQUEST_METHOD=POST QUERY_STRING="rev=$REV2" HTTP_AUTHORIZATION='Bearer testsecret' sh "$CSCRIPT" >"$TMP/stale-lock.out" 2>&1
 case "$(cat "$TMP/stale-lock.out")" in *'Status: 400 Bad Request'*) ok '陈旧写锁可自动接管' ;; *) bad '陈旧写锁阻塞了写入' ;; esac
 [ ! -e "$LOCK" ] && ok '陈旧锁接管后已释放' || bad '陈旧锁接管后残留'
+
+# PID 复用：锁里的 PID 还活着，但 cmdline 不是本 CGI -> 必须接管，不能永久 423
+if [ -r "/proc/$$/cmdline" ]; then
+    sleep 20 &
+    REUSED=$!
+    mkdir -p "$LOCK"
+    echo "$REUSED" > "$LOCK/pid"
+    printf '' | REQUEST_METHOD=POST QUERY_STRING="rev=$REV2" HTTP_AUTHORIZATION='Bearer testsecret' sh "$CSCRIPT" >"$TMP/reused.out" 2>&1
+    case "$(cat "$TMP/reused.out")" in *'Status: 400 Bad Request'*) ok 'PID 复用不阻塞写入' ;; *) bad 'PID 复用导致永久 423' ;; esac
+    [ ! -e "$LOCK" ] && ok 'PID 复用接管后锁已释放' || bad 'PID 复用接管后锁残留'
+    kill "$REUSED" 2>/dev/null
+else
+    printf '  - 跳过 PID 复用用例（当前环境无 /proc）\n'
+fi
 
 echo ""
 if [ "$FAIL" -gt 0 ]; then

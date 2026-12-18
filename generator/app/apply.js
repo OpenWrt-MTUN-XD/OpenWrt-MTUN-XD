@@ -285,7 +285,7 @@
             // 恢复成功后 revision 已是恢复后配置的版本。页面表单仍是恢复前的旧内容，
             // 再点「载入配置文件」会带新 rev 通过校验，把刚恢复的配置覆盖掉 —— 标记过期，apply() 拦截。
             cfg.staleForm = true;
-            toast('已恢复备份并重载内核；页面表单仍是旧内容，请勿直接载入；刷新会清空表单，继续手改请编辑备份 YAML 后再恢复', 'warn');
+            toast('恢复成功：备份已生效并重载内核。旧表单已锁定；继续手改请编辑备份 YAML 后再恢复。', 'ok');
           } else {
             toast('已成功载入配置文件', 'ok');
           }
@@ -365,7 +365,7 @@
     var btn = PAGE_DOC.getElementById('apply-btn');
     if (btn && btn.disabled) return;
     if (cfg.staleForm) {
-      toast('当前表单是恢复前的旧内容，不能直接载入 —— 请刷新页面后重新导入节点，或编辑备份 YAML 后再恢复', 'err');
+      toast('当前表单是恢复前的旧内容，不能直接载入 —— 刷新会清空表单，请重新导入节点；或编辑备份 YAML 后再恢复', 'err');
       return;
     }
     var yaml = (root.MH && root.MH.ui && root.MH.ui.getGenerated)

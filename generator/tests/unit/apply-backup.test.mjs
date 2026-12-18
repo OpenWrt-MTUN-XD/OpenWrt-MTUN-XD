@@ -160,7 +160,7 @@ describe('配置备份与恢复（客户端）', () => {
     expect(posts(app.calls)[0].url).toContain('?rev=rev-1')
     expect(posts(app.calls)[0].body).toBe(text)
     expect(app.confirms.some((m) => m.includes('恢复会用备份文件覆盖'))).toBe(true)
-    expect(app.toasts.some((t) => t.msg.includes('已恢复备份并重载内核'))).toBe(true)
+    expect(app.toasts.some((t) => t.msg.includes('恢复成功') && t.msg.includes('旧表单已锁定'))).toBe(true)
   })
 
   test('超过 10 MiB 或非 YAML 备份不发写盘请求', async () => {
@@ -188,12 +188,12 @@ describe('配置备份与恢复（客户端）', () => {
     app.els['restore-file'].listeners.change()
     await wait()
     expect(posts(app.calls).length).toBe(1)
-    expect(app.toasts.some((t) => t.msg.includes('请勿直接载入') && t.msg.includes('刷新会清空表单'))).toBe(true)
+    expect(app.toasts.some((t) => t.msg.includes('恢复成功') && t.msg.includes('旧表单已锁定') && t.kind === 'ok')).toBe(true)
 
     app.els['apply-btn'].click()
     await wait()
     expect(posts(app.calls).length).toBe(1)
-    expect(app.toasts.some((t) => t.msg.includes('不能直接载入'))).toBe(true)
+    expect(app.toasts.some((t) => t.msg.includes('不能直接载入') && t.msg.includes('刷新会清空表单'))).toBe(true)
 
     const before = app.calls.filter((c) => c.method === 'GET' && c.url.includes('dump=1')).length
     await app.els['backup-btn'].click()

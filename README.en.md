@@ -63,6 +63,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 
 - **Dashboard** — embedded MetaCubeXD, follows the LuCI light/dark theme.
 - **Validated apply** — configs are checked with `mihomo -t` before writing; failures roll back and keep a backup.
+- **Config backup and restore** — export the live `config.yaml` (contains node credentials; keep it private), edit locally, then restore it through the same validation, rollback and revision protection.
 - **Single entry point** — LuCI, dashboard and config tool all behind port 80.
 - **Maintenance centre** — update core, dashboard and suite independently, in the background, with logs.
 - **Routing and groups** — precise routing, per-device egress, automatic multi-node load balancing.
@@ -134,7 +135,7 @@ need network access. `config.yaml` is never overwritten.
 
 > We recommend changing the default password immediately after your first login.
 
-Open the config tool, import nodes, generate a config, then click **Load config**.
+Open the config tool, import nodes, generate a config, then click **Load config**. To edit YAML manually, click **Backup current config**, edit the file, then click **Restore backup config**.
 
 ### Security
 

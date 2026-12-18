@@ -46,6 +46,7 @@ find /tmp -maxdepth 1 -name 'mtun-xd*' -o -name 'mihomo-sub*'
 - `/www/cgi-bin/mihomo-sub`
 - `/etc/mtun-xd.*`
 - `/tmp/mtun-xd.*`
+- `/tmp/mtun-xd-apply.lock`
 - `/tmp/mihomo-sub.*`
 - `/etc/init.d` 与 `/etc/rc.d` 的相关项
 - uhttpd、nginx、HAProxy 的相关挂载

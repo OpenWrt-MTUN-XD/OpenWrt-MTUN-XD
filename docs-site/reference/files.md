@@ -21,6 +21,7 @@
 | 路径 | 说明 |
 | --- | --- |
 | `/tmp/mtun-xd.*` | 安装、校验与日志 |
+| `/tmp/mtun-xd-apply.lock` | 配置写盘锁（并发写互斥，卸载清理） |
 | `/tmp/mihomo-sub.*` | 订阅临时文件 |
 | `/tmp/mihomo-sub-err.*` | 订阅错误输出 |
 

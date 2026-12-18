@@ -1,11 +1,12 @@
 /**
  * 文档与源码一致性检查。
  *
- * 拦三类「文档写错、用户照着做会踩空」的问题：
+ * 拦四类「文档写错、用户照着做会踩空」的问题：
  *   1. 代理组名缺双引号 —— 生成器用 yq() 序列化组名，输出恒为双引号标量
  *      （`- name: "独享🌐出口"`）；文档写成裸值，与真实配置对不上。
  *   2. 文档里的 GEOSITE / GEOIP 分类在源码中不存在 —— 等于描述了没实现的行为。
  *   3. 节点导入页列出的分享链接前缀与 parsers.js 的解析表不一致。
+ *   4. 配置预览区按钮文案未全部写进 guide/config-tool.md —— 新增/改名按钮时文档会漏同步。
  *
  * 只读 docs-site/*.md 与 generator/app 下的源码，不依赖构建产物。
  */
@@ -74,11 +75,22 @@ const extra = [...docSchemes].filter((s) => !codeSchemes.has(s));
 if (missing.length) fail(`guide/import.md 未列出：${missing.join(', ')}`);
 if (extra.length) fail(`guide/import.md 列了源码不支持的：${extra.join(', ')}`);
 
+// 4. 配置预览区按钮文案必须全部写进 guide/config-tool.md —— 新增或改名按钮时防止文档漏同步。
+const indexHtml = readFileSync(join(ROOT, 'generator', 'index.html'), 'utf8');
+const buttonLabels = [];
+for (const m of indexHtml.matchAll(/id="(?:download|copy|apply|backup|restore)-btn"[^>]*>([^<]+)</g)) {
+  buttonLabels.push(m[1].trim());
+}
+if (buttonLabels.length !== 5) fail(`generator/index.html 配置预览按钮数量异常：${buttonLabels.length}（预期 5）`);
+const configToolMd = readFileSync(join(DOCS, 'guide', 'config-tool.md'), 'utf8');
+const missingLabels = buttonLabels.filter((label) => !configToolMd.includes(label));
+if (missingLabels.length) fail(`guide/config-tool.md 未写配置预览按钮：${missingLabels.join('、')}`);
+
 if (errors.length) {
   console.error('文档一致性检查未通过：');
   for (const e of errors) console.error('  ✘ ' + e);
   process.exit(1);
 }
 console.log(
-  `文档一致性检查通过：${mdFiles.length} 个 md，${codeTargets.size} 个规则分类，${codeSchemes.size} 个链接前缀`
+  `文档一致性检查通过：${mdFiles.length} 个 md，${codeTargets.size} 个规则分类，${codeSchemes.size} 个链接前缀，${buttonLabels.length} 个操作按钮`
 );

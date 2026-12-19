@@ -494,8 +494,8 @@ input[type="number"].field-input { max-width: 120px; }
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
-/* 智能选择成员框显示时，说明已经留出上方空行：分隔线上方收紧到约 14px（与上方留白相当） */
-.rules-split.pool-visible { margin-top: 4px; }
+/* 默认出口 / 智能选择成员提示显示时，说明已经留出上方空行：分隔线上方收紧到约 14px */
+.rules-split.role-hint-visible { margin-top: 4px; }
 /* 分隔线移到 .rules-split 上，各栏标题不再各画一条 */
 #rules-card .rules-split .group-title {
   margin: 0; padding: 0; border: 0;
@@ -867,6 +867,8 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
 /* 出口策略和成员说明的最后一句话贴底对齐 */
 #strategy-field #strategy-hint { margin-top: auto; }
 #auto-pool-field > p.hint { margin-top: auto; padding-top: 12px; }
+/* 默认出口说明：留出顶部空行，避免单列时紧贴下拉框 */
+#default-node-field .hint { padding-top: 12px; }
 
 /* 当前不可用的策略行固定显示但灰掉，避免误以为可以勾 */
 #strategy-field .strat-row.disabled { opacity: .55; }

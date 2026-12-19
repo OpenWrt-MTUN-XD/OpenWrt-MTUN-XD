@@ -11,7 +11,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-mtun-xd
-PKG_VERSION:=2027.01.20
+PKG_VERSION:=2027.01.21
 PKG_RELEASE:=1
 
 PKG_LICENSE:=MIT

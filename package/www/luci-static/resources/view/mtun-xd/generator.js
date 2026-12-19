@@ -48,7 +48,7 @@ return view.extend({
 			}).then(function (src) {
 				var frame = E('iframe', {
 					src: src,
-					class: 'mh-iframe',
+					class: 'mh-iframe mh-config-iframe',
 				});
 
 				// 生成器自己的浅色 / 深色跟着同一份选择走（同源，直接改它 <html> 上的 data-theme）；

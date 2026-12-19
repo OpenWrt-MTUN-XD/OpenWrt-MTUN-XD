@@ -2025,11 +2025,11 @@
   }
 
   // ── 步骤切换 ────────────────────────────────────────────────
-  // 节点导入/参数设置的滚动容器带 scrollbar-gutter；状态条按实际槽宽右缩，和卡片右边对齐。
-  // 预览步骤槽宽为 0，状态条保持满宽。
+  // 节点导入/参数设置滚动容器两侧对称预留滚动条槽（both-edges）；状态条/步骤导航
+  // 按单侧槽宽左右同步收窄，和卡片边界对齐且整体居中。预览步骤槽宽为 0，保持满宽。
   function syncStepGutter() {
     var active = doc.querySelector('.step.active');
-    var w = active ? Math.max(0, active.offsetWidth - active.clientWidth) : 0;
+    var w = active ? Math.max(0, (active.offsetWidth - active.clientWidth) / 2) : 0;
     doc.documentElement.style.setProperty('--step-gutter', w + 'px');
   }
 

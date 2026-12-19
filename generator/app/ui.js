@@ -2029,6 +2029,14 @@
   }
 
   // ── 步骤切换 ────────────────────────────────────────────────
+  // 节点导入/参数设置的滚动容器带 scrollbar-gutter；状态条按实际槽宽右缩，和卡片右边对齐。
+  // 预览步骤槽宽为 0，状态条保持满宽。
+  function syncStepGutter() {
+    var active = doc.querySelector('.step.active');
+    var w = active ? Math.max(0, active.offsetWidth - active.clientWidth) : 0;
+    doc.documentElement.style.setProperty('--step-gutter', w + 'px');
+  }
+
   function showStep(index) {
     var sections = doc.querySelectorAll('.step');
     for (var i = 0; i < sections.length; i++) {
@@ -2038,6 +2046,7 @@
     for (var j = 0; j < btns.length; j++) {
       btns[j].setAttribute('aria-current', parseInt(btns[j].dataset.step, 10) === index ? 'true' : 'false');
     }
+    syncStepGutter();
     root.scrollTo({ top: 0, behavior: 'smooth' });
     // 设置页之前藏着的时候量不到宽度，切过来以后补一次
     root.requestAnimationFrame(function () {
@@ -2353,6 +2362,7 @@
     // 视口宽度变了，「Loyalsoldier」那行字的右端也跟着变 —— 重新贴一次节点框的右边
     on(root, 'resize', function () {
       if (!$('auto-pool-field').hidden) alignPoolWidth();
+      syncStepGutter();
     });
     bindInput('keep-alive-idle', 'keepAliveIdle');
     bindInput('keep-alive-interval', 'keepAliveInterval');

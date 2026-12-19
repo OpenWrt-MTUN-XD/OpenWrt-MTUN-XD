@@ -139,10 +139,7 @@ body:not(.headerless) .app {
 .topbar .statusbar {
   flex: 1 1 auto; min-width: 0; margin: 0;
   position: static;
-  grid-template-columns: minmax(0, 1fr) auto;
 }
-.topbar #status-text { grid-column: 1; text-align: left; }
-.topbar .status-right { grid-column: 2; justify-self: end; }
 /* 步骤之间用箭头分隔（不再用 1/2/3 序号） */
 .step-arrow { color: var(--muted); font-size: 15px; font-weight: 600; margin: 0 4px; user-select: none; }
 
@@ -1081,20 +1078,6 @@ body.no-nodes .step[data-step="0"] .node-empty {
   box-shadow: 0 1px 4px rgba(31, 45, 61, .03);
   margin-top: 0;
 }
-/* 状态栏：左侧加个小圆点指示器 —— 元素是 <span id="status-text">，toast() 会把
-   className 改写成 status-msg，所以这里只能按 id 选，按 class 选不中 */
-#status-text::before {
-  content: '';
-  display: inline-block;
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--ok);
-  margin-right: 8px;
-  vertical-align: middle;
-}
-#status-text.err::before { background: var(--danger); }
-#status-text.warn::before { background: var(--warn); }
-#status-text.info::before { background: var(--info); }
-
 /* 预览框：左上角加个小色点 + 边框更精致 */
 .preview-wrap {
   border-radius: var(--radius-sm);

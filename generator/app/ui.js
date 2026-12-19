@@ -784,10 +784,6 @@
       basic.dataset.hadNodes = state.nodes.length ? '1' : '0';
     }
 
-    var badge = $('step-badge-0');
-    badge.textContent = String(state.nodes.length);
-    badge.classList.toggle('show', state.nodes.length > 0);
-
     if (!state.nodes.length) {
       var empty = doc.createElement('div');
       empty.className = 'node-empty';

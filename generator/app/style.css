@@ -494,6 +494,8 @@ input[type="number"].field-input { max-width: 120px; }
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
+/* 智能选择成员框显示时，说明已经留出上方空行：分隔线上方收紧到约 14px（与上方留白相当） */
+.rules-split.pool-visible { margin-top: 4px; }
 /* 分隔线移到 .rules-split 上，各栏标题不再各画一条 */
 #rules-card .rules-split .group-title {
   margin: 0; padding: 0; border: 0;

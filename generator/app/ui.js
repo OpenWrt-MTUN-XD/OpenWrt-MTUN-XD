@@ -966,6 +966,8 @@
       }
     }
     if (rulesGrid) rulesGrid.classList.toggle('has-strategy', !showDefault && !!(strategyBox && !strategyBox.hidden));
+    // 成员框可见时，说明到「自定义规则」分隔线收紧（见 style.css .rules-split.pool-visible）
+    if (rulesGrid) rulesGrid.classList.toggle('pool-visible', !poolBox.hidden && showDefault);
     // 排到「常用规则」后面时改成「小节标题 + 一个带备注的勾选框」，跟旁边那一列同构
     if (box.hidden) return;
     // 成员框必须填：即使组里只剩 1 个（smartOn 为假）也要把节点列出来，否则框里是空的

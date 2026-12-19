@@ -1924,7 +1924,7 @@
       // 留着是为了将来若有人改掉早退，也不会说出「0 个节点均已存在」这种话。
       toast(nodes.length
         ? ('未新增节点，解析出的 ' + nodes.length + ' 个节点均已存在。' + note)
-        : ('没有解析出可用节点。' + note));
+        : ('没有解析出可用节点。' + note), 'warn');
     } else if (added < nodes.length) {
       toast('已成功导入 ' + added + ' 个节点，跳过 ' + (nodes.length - added) + ' 个重复节点。' + note, 'ok');
     } else {
@@ -2527,7 +2527,7 @@
       }
       var added = addRules($('rule-target').value);
       $('rule-target').value = '';
-      if (!added) toast('这 ' + targets.length + ' 条已存在于列表中');
+      if (!added) toast('这 ' + targets.length + ' 条已存在于列表中', 'warn');
     }
     on($('rule-add'), 'click', addRule);
     // 常用 → AI：勾上就加一条 GeoSite 规则，出口取当前选中的（1 个节点 / 负载均衡 / 直连）

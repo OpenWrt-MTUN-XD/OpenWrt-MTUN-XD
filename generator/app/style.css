@@ -620,7 +620,6 @@ input[type="number"].field-input { max-width: 120px; }
   grid-column: 2; min-width: 0; text-align: center; font-weight: 600;
   overflow-wrap: anywhere;
 }
-/* 原 #6b7c93 对 header 底只有 3.28:1，换到 5.46:1（深色那套对比度不变） */
 .status-msg { font-weight: 600; }
 .status-msg.wait, .status-msg.info { color: var(--status-wait); }
 .status-msg.ok { color: var(--status-ok); }

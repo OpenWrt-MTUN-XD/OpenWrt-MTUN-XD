@@ -371,7 +371,7 @@
     }
     var yaml = (root.MH && root.MH.ui && root.MH.ui.getGenerated)
       ? root.MH.ui.getGenerated() : '';
-    if (!yaml) { toast('还没有可载入的配置，先生成一次', 'err'); return; }
+    if (!yaml) { toast('请先导入节点生成配置', 'err'); return; }
     // url 是开页面时探好的（探不通压根不显示按钮）；万一那之后口子没了，writeFile 的报错会说出原因。
     if (!url) { toast('无法连接写盘接口', 'err'); return; }
 

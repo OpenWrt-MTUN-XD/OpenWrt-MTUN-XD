@@ -159,7 +159,6 @@ body:not(.headerless) .app {
   scrollbar-width: none; -ms-overflow-style: none;
 }
 .node-list-frame > .node-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
-}
 
 /* 每一步底部的「下一步」—— 三步向导得有个往前走的地方，
    只靠顶部那三颗药丸，导入完屏幕上没有任何前进引导。 */
@@ -794,7 +793,7 @@ body.headerless #status-version { display: none; }
 #file-btn { padding: 4px 9px; font-size: 12px; }
 
 
-/* 参数设置：内部滚动 + 内嵌自定义滚动条；卡片保持全宽、右侧圆角不被遮挡 */
+/* 参数设置：内部滚动、滚动条隐藏；卡片保持全宽、右侧圆角不被遮挡 */
 .step[data-step="1"].active {
   display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
   overflow: hidden; position: relative;

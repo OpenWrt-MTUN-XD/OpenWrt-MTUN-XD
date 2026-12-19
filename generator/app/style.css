@@ -660,9 +660,30 @@ body:not(.headerless) #status-version { margin-left: 10px; margin-right: 8px; }
 }
 
 /* 窄屏单列：取消桌面横向对齐用的顶部内边距，让两处间隔回到普通字段的 22px */
-@media (max-width: 520px) {
+@media (max-width: 527px) {
   #node-role-grid #strategy-field { padding-top: 10px; }
   #node-role-grid #auto-pool-field { padding-top: 4px; }
+}
+
+/* 中等宽度双列（528–795px）：成员框横跨整行、间距与其他字段一致（22px）；
+   ≥796px 自动排成三列，成员框回到同一行，不再跨行。 */
+@media (min-width: 528px) and (max-width: 795px) {
+  #node-role-grid #auto-pool-field { grid-column: 1 / -1; padding-top: 4px; }
+}
+
+/* 双列 / 三列：默认出口的备注贴底，和右侧策略、成员框的备注对齐（同 5 列桌面） */
+@media (min-width: 528px) and (max-width: 959px) {
+  #node-role-grid > .field:nth-child(1) .hint { margin-top: auto; }
+}
+
+/* 直接打开（无 LuCI iframe）时 .app 左右各 16px padding 会让列数切换点右移：
+   528–560 仍单列、796–827 仍双列，补上同样的间距 / 跨行规则。 */
+@media (max-width: 560px) {
+  body:not(.headerless) #node-role-grid #strategy-field { padding-top: 10px; }
+  body:not(.headerless) #node-role-grid #auto-pool-field { padding-top: 4px; }
+}
+@media (min-width: 796px) and (max-width: 827px) {
+  body:not(.headerless) #node-role-grid #auto-pool-field { grid-column: 1 / -1; padding-top: 4px; }
 }
 
 @media (min-width: 768px) {

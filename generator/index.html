@@ -33,6 +33,14 @@
 
 <div class="app">
 
+  <footer class="statusbar">
+    <span id="status-text">就绪</span>
+    <span class="status-right">
+      <span id="preview-size" class="status-size"></span>
+      <span id="status-version"></span>
+    </span>
+  </footer>
+
   <nav class="steps" aria-label="步骤">
     <button class="step-btn" data-step="0">节点导入<b class="step-badge" id="step-badge-0">0</b></button>
     <span class="step-arrow" aria-hidden="true">→</span>
@@ -457,13 +465,6 @@
     </div>
   </section>
 
-  <footer class="statusbar">
-    <span id="status-text">就绪</span>
-    <span class="status-right">
-      <span id="preview-size" class="status-size"></span>
-      <span id="status-version"></span>
-    </span>
-  </footer>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

@@ -582,10 +582,10 @@ body.preview-step .app {
 /* ── 状态栏 ─────────────────────────────────────────── */
 .statusbar {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px;
-  margin-top: 8px; padding: 9px 14px; border-radius: var(--radius);
+  margin: 0 0 15px; padding: 9px 14px; border-radius: var(--radius);
   background: var(--statusbar); color: var(--statusbar-fg); font-size: 12.5px;
-  /* 常驻底部：三步都看得见，位置固定 */
-  position: sticky; bottom: 0; margin-top: auto; z-index: 6;
+  /* 常驻顶部：三步都看得见，位置固定 */
+  position: sticky; top: 0; z-index: 7;
 }
 #status-text {
   grid-column: 2; min-width: 0; text-align: center; font-weight: 600;
@@ -1018,14 +1018,14 @@ body.no-nodes .step[data-step="0"] .node-empty {
   box-shadow: 0 1px 4px rgba(31, 45, 61, .08);
 }
 
-/* 配置预览：最后一张卡到状态栏合计 15px（卡 8 + 状态栏 7） */
+/* 配置预览：最后一张卡底部留 8px（状态栏已移到顶部） */
 .step[data-step="2"] > .card:last-child { margin-bottom: 8px; }
 
 /* 状态栏：左侧加个小圆点指示器 */
 .statusbar {
   border: 1px solid var(--border);
-  box-shadow: 0 -1px 4px rgba(31, 45, 61, .03);
-  margin-top: 7px;
+  box-shadow: 0 1px 4px rgba(31, 45, 61, .03);
+  margin-top: 0;
 }
 /* 状态栏：左侧加个小圆点指示器 —— 元素是 <span id="status-text">，toast() 会把
    className 改写成 status-msg，所以这里只能按 id 选，按 class 选不中 */

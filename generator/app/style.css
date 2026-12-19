@@ -903,12 +903,6 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
   color: var(--accent-text);
   box-shadow: 0 1px 3px rgba(47, 128, 237, .15);
 }
-.step-btn[aria-current="true"]::before {
-  content: '';
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--accent);
-  margin-right: 4px;
-}
 .step-btn:not([aria-current="true"]):hover {
   background: var(--card-2);
   border-color: var(--accent);

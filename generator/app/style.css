@@ -605,7 +605,7 @@ input[type="number"].field-input { max-width: 120px; }
 /* 直接打开（不在 LuCI 里）时，版本号再往右靠一点、和「配置大小」拉开点：
    嵌在 LuCI 时版本号本来就不显示，这条不会影响宿主里的观感。 */
 body:not(.headerless) .statusbar { padding-left: 6px; padding-right: 6px; }
-body:not(.headerless) #status-version { margin-left: 10px; }
+body:not(.headerless) #status-version { margin-left: 10px; margin-right: 8px; }
 
 /* ── toast ──────────────────────────────────────────── */
 .toast {

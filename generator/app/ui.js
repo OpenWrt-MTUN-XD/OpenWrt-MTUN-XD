@@ -2034,8 +2034,6 @@
     for (var i = 0; i < sections.length; i++) {
       sections[i].classList.toggle('active', parseInt(sections[i].dataset.step, 10) === index);
     }
-    // 预览步骤锁住整页高度，滚动条留在预览框内，上方按钮（载入/备份/恢复）不会被滚走。
-    doc.body.classList.toggle('preview-step', index === 2);
     var btns = doc.querySelectorAll('.step-btn');
     for (var j = 0; j < btns.length; j++) {
       btns[j].setAttribute('aria-current', parseInt(btns[j].dataset.step, 10) === index ? 'true' : 'false');

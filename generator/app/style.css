@@ -788,18 +788,32 @@ body.headerless #status-version { display: none; }
 #file-btn { padding: 4px 9px; font-size: 12px; }
 
 
-/* 参数设置：规则方案按内容高度，基础/进阶设置按正常间距依次排列 */
+/* 参数设置：内部滚动 + 内嵌自定义滚动条；卡片保持全宽、右侧圆角不被遮挡 */
 .step[data-step="1"].active {
   display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
-  overflow-y: auto; scrollbar-gutter: stable;
+  overflow: hidden; position: relative;
 }
-.step[data-step="0"].active > *,
-.step[data-step="1"].active > * {
+.step[data-step="0"].active > * {
   margin-right: calc(0px - var(--step-gutter, 0px));
 }
-.step[data-step="1"].active > #rules-card { flex: 0 0 auto; margin-bottom: 15px; }
-.step[data-step="1"].active > #basic-panel { flex: 0 0 auto; }
-.step[data-step="1"].active > #adv-panel { flex: 0 0 auto; margin-top: 0; margin-bottom: 8px; }
+.step-scroll {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none;
+}
+.step-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.step-scroll > #rules-card { flex: 0 0 auto; margin-bottom: 15px; }
+.step-scroll > #basic-panel { flex: 0 0 auto; }
+.step-scroll > #adv-panel { flex: 0 0 auto; margin-top: 0; margin-bottom: 8px; }
+.step-scrollbar {
+  position: absolute; top: 10px; bottom: 10px; right: 5px; width: 6px;
+  z-index: 5; border-radius: 999px; touch-action: none;
+}
+.step-scrollbar-thumb {
+  position: absolute; left: 0; top: 0; width: 100%; height: 40px;
+  border-radius: 999px; background: var(--border-strong);
+  cursor: grab; touch-action: none; transition: background .15s;
+}
+.step-scrollbar-thumb:hover { background: var(--accent); }
 
 
 /* 未导入节点时：顶部四项铺满四列；导入节点后恢复五列。 */

@@ -537,7 +537,13 @@ input[type="number"].field-input { max-width: 120px; }
 /* ── 预览 ───────────────────────────────────────────── */
 .preview-wrap {
   border-radius: 8px; background: var(--preview-bg); border: 1px solid var(--border); margin-top: 10px;
-  max-height: 62vh; overflow: auto;
+  max-height: 62vh; overflow: auto; overscroll-behavior: contain;
+}
+/* 预览步骤：页面不再整体滚动，去掉 .app 的 min-height 撑高，剩余高度交给预览框内部滚动。
+   这样长配置的拉动条在框内，按钮行一直留在视口里，任何位置都能直接点「载入配置文件」。 */
+body.preview-step { overflow: hidden; }
+body.preview-step .app {
+  height: 100vh; height: 100dvh; min-height: 0; overflow: hidden;
 }
 .preview {
   margin: 0; padding: 10px 0; font-family: var(--mono); font-size: 12.5px;

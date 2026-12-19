@@ -145,13 +145,21 @@ body:not(.headerless) .app {
    列表原来的 max-height（最多三排）在这页放开，高度交给布局。 */
 .step[data-step="0"].active {
   display: flex; flex-direction: column; flex: 1; min-height: 0;
-  overflow-y: auto; scrollbar-gutter: stable;
+  overflow: hidden; position: relative;
 }
-.step[data-step="0"].active > #list-card {
+.step-scroll > #list-card {
   flex: 1; display: flex; flex-direction: column; min-height: 0; margin-bottom: 0;
 }
-.step[data-step="0"].active > #list-card > .node-list {
-  flex: 1; min-height: 90px; max-height: none;
+.node-list-frame {
+  position: relative; display: flex; flex-direction: column;
+  flex: 1 1 auto; min-height: 90px;
+}
+.node-list-frame > .node-list {
+  flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto;
+  scrollbar-width: none; -ms-overflow-style: none;
+}
+.node-list-frame > .node-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.node-list-frame .step-scrollbar { top: 7px; bottom: 7px; }
 }
 
 /* 每一步底部的「下一步」—— 三步向导得有个往前走的地方，
@@ -542,11 +550,8 @@ input[type="number"].field-input { max-width: 120px; }
   border-radius: 8px; background: var(--preview-bg); border: 1px solid var(--border); margin-top: 10px;
   max-height: 62vh; overflow: auto; overscroll-behavior: contain;
 }
-/* 视口高度已由 .app 固定：状态条和步骤导航常驻，节点导入/参数设置在各自区域内滚动。 */
-.step { scrollbar-width: thin; }
-.step::-webkit-scrollbar { width: 8px; height: 8px; }
-.step::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
-.step::-webkit-scrollbar-track { background: transparent; }
+.preview-frame { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+.preview-frame .step-scrollbar { top: 8px; bottom: 8px; }
 .preview {
   margin: 0; padding: 10px 0; font-family: var(--mono); font-size: 12.5px;
   line-height: 1.55; color: var(--preview-fg); white-space: normal; tab-size: 2;
@@ -777,11 +782,12 @@ body.headerless #status-version { display: none; }
 /* 预览框原来被 max-height:62vh 卡住，下面才空出一条 —— 预览页放开它 */
 .step[data-step="2"] .preview-wrap { max-height: none; }
 
-/* 长配置：细滚动条 + 长行横向滚动（YAML 的行不能折，折了就不是原文了） */
-.preview-wrap { scrollbar-width: thin; }
-.preview-wrap::-webkit-scrollbar { width: 8px; height: 8px; }
-.preview-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
-.preview-wrap::-webkit-scrollbar-track { background: transparent; }
+/* 长配置：滚动条由 step-scrollbar 内嵌绘制，原生滚动条隐藏，长行横向滚动仍保留 */
+.preview-wrap {
+  flex: 1 1 auto; min-height: 0; min-width: 0;
+  scrollbar-width: none; -ms-overflow-style: none;
+}
+.preview-wrap::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 
 /* 选择文件按钮收小一点 */
@@ -792,9 +798,6 @@ body.headerless #status-version { display: none; }
 .step[data-step="1"].active {
   display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
   overflow: hidden; position: relative;
-}
-.step[data-step="0"].active > * {
-  margin-right: calc(0px - var(--step-gutter, 0px));
 }
 .step-scroll {
   display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
@@ -883,9 +886,7 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
 .step[data-step="0"] .card:first-of-type .hint.sub-toggle {
   margin: 0;
 }
-.step[data-step="0"].active > #list-card > .node-list {
-  min-height: 48px;
-}
+.node-list-frame { min-height: 48px; }
 .step[data-step="0"] .node-empty {
   /* 总高不变，只把文字向下挪 8px */
   padding: 30px 8px 6px;

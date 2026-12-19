@@ -51,6 +51,8 @@
 
   <section class="step" data-step="0">
 
+    <div class="step-scroll" id="step-scroll-0">
+
     <div class="card">
       <label class="field-label field-label--flush" for="file-input">上传文件</label>
       <input type="file" id="file-input" accept=".txt,.yaml,.yml,.json,.conf,.list,.sub,.base64" hidden>
@@ -95,10 +97,20 @@
         </div>
         <button class="btn btn-clear" id="clear-nodes" type="button" hidden>清空</button>
       </div>
-      <div class="node-list" id="node-list"></div>
+      <div class="node-list-frame">
+        <div class="node-list" id="node-list"></div>
+        <div class="step-scrollbar" id="node-list-scrollbar" hidden>
+          <div class="step-scrollbar-thumb" id="node-list-scrollbar-thumb"></div>
+        </div>
+      </div>
     </div>
 
     <div class="step-foot">
+    </div>
+
+    </div>
+    <div class="step-scrollbar" id="step0-scrollbar" hidden>
+      <div class="step-scrollbar-thumb" id="step0-scrollbar-thumb"></div>
     </div>
 
   </section>
@@ -466,8 +478,13 @@
         <input type="file" id="restore-file" accept=".yaml,.yml,text/plain" hidden>
       </div>
       <div class="error-box" id="error-box" role="alert" hidden></div>
-      <div class="preview-wrap">
-        <pre class="preview" id="preview"><span class="preview-empty">导入节点后，将自动生成并显示 YAML 配置。</span></pre>
+      <div class="preview-frame">
+        <div class="preview-wrap" id="preview-wrap">
+          <pre class="preview" id="preview"><span class="preview-empty">导入节点后，将自动生成并显示 YAML 配置。</span></pre>
+        </div>
+        <div class="step-scrollbar preview-scrollbar" id="preview-scrollbar" hidden>
+          <div class="step-scrollbar-thumb" id="preview-scrollbar-thumb"></div>
+        </div>
       </div>
     </div>
   </section>

@@ -2025,17 +2025,17 @@
   }
 
   // ── 步骤切换 ────────────────────────────────────────────────
-  // 节点导入/参数设置右侧预留滚动条槽；卡片用负右边距覆盖槽宽，滚动条落在内容栏内，
-  // 同时卡片/状态条/导航保持宿主全宽。预览步骤槽宽为 0，卡片保持满宽。
-  function syncStepGutter() {
-    var active = doc.querySelector('.step.active');
-    var w = active ? Math.max(0, active.offsetWidth - active.clientWidth) : 0;
-    doc.documentElement.style.setProperty('--step-gutter', w + 'px');
-  }
+  // 内嵌自定义滚动条：原生滚动条隐藏，细滚动条画在滚动区域右侧 padding 内，不盖边框/圆角；
+  // 滚轮/触摸保持原生，另支持拖动滑块与点击轨迹。四处滚动区共用同一套逻辑。
+  var insetScrollbars = [
+    ['step-scroll-0', 'step0-scrollbar', 'step0-scrollbar-thumb'],
+    ['node-list', 'node-list-scrollbar', 'node-list-scrollbar-thumb'],
+    ['step-scroll-1', 'step1-scrollbar', 'step1-scrollbar-thumb'],
+    ['preview-wrap', 'preview-scrollbar', 'preview-scrollbar-thumb']
+  ];
 
-  // 参数设置：自定义内嵌滚动条（画在卡片右侧 padding 内，不盖边框/圆角，支持拖动）。
-  function syncStep1Scrollbar() {
-    var sc = $('step-scroll-1'), bar = $('step1-scrollbar'), thumb = $('step1-scrollbar-thumb');
+  function syncInsetScrollbar(pair) {
+    var sc = $(pair[0]), bar = $(pair[1]), thumb = $(pair[2]);
     if (!sc || !bar || !thumb) return;
     var view = sc.clientHeight, total = sc.scrollHeight, max = total - view;
     if (view <= 0 || max <= 1) { bar.hidden = true; return; }
@@ -2047,6 +2047,54 @@
     thumb.style.transform = 'translateY(' + top + 'px)';
   }
 
+  function syncInsetScrollbars() {
+    for (var si = 0; si < insetScrollbars.length; si++) syncInsetScrollbar(insetScrollbars[si]);
+  }
+
+  function bindInsetScrollbar(pair) {
+    var sc = $(pair[0]), bar = $(pair[1]), thumb = $(pair[2]);
+    if (!sc || !bar || !thumb) return;
+    var sync = function () { syncInsetScrollbar(pair); };
+    on(sc, 'scroll', sync);
+    on(thumb, 'pointerdown', function (ev) {
+      ev.preventDefault();
+      var trackH = bar.clientHeight;
+      var thumbH = thumb.getBoundingClientRect().height;
+      var max = sc.scrollHeight - sc.clientHeight;
+      if (max <= 0 || trackH <= thumbH) return;
+      var startY = ev.clientY, startTop = sc.scrollTop;
+      function move(e) { sc.scrollTop = startTop + (e.clientY - startY) * max / (trackH - thumbH); }
+      function up() {
+        doc.removeEventListener('pointermove', move);
+        doc.removeEventListener('pointerup', up);
+        doc.removeEventListener('pointercancel', up);
+      }
+      doc.addEventListener('pointermove', move);
+      doc.addEventListener('pointerup', up);
+      doc.addEventListener('pointercancel', up);
+    });
+    on(bar, 'pointerdown', function (ev) {
+      if (ev.target === thumb) return;
+      var r = bar.getBoundingClientRect();
+      var thumbH = thumb.getBoundingClientRect().height;
+      var max = sc.scrollHeight - sc.clientHeight;
+      var usable = r.height - thumbH;
+      if (max <= 0 || usable <= 0) return;
+      var ratio = Math.max(0, Math.min(1, (ev.clientY - r.top - thumbH / 2) / usable));
+      sc.scrollTop = ratio * max;
+    });
+    if (root.ResizeObserver) {
+      var ro = new root.ResizeObserver(sync);
+      ro.observe(sc);
+      for (var ci = 0; ci < sc.children.length; ci++) ro.observe(sc.children[ci]);
+    }
+    if (root.MutationObserver) {
+      var mo = new root.MutationObserver(function () { root.requestAnimationFrame(sync); });
+      mo.observe(sc, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+    }
+    sync();
+  }
+
   function showStep(index) {
     var sections = doc.querySelectorAll('.step');
     for (var i = 0; i < sections.length; i++) {
@@ -2056,13 +2104,12 @@
     for (var j = 0; j < btns.length; j++) {
       btns[j].setAttribute('aria-current', parseInt(btns[j].dataset.step, 10) === index ? 'true' : 'false');
     }
-    syncStepGutter();
-    syncStep1Scrollbar();
+    syncInsetScrollbars();
     root.scrollTo({ top: 0, behavior: 'smooth' });
     // 设置页之前藏着的时候量不到宽度，切过来以后补一次
     root.requestAnimationFrame(function () {
       if (!$('auto-pool-field').hidden) alignPoolWidth();
-      syncStep1Scrollbar();
+      syncInsetScrollbars();
     });
   }
 
@@ -2374,8 +2421,7 @@
     // 视口宽度变了，「Loyalsoldier」那行字的右端也跟着变 —— 重新贴一次节点框的右边
     on(root, 'resize', function () {
       if (!$('auto-pool-field').hidden) alignPoolWidth();
-      syncStepGutter();
-      syncStep1Scrollbar();
+      syncInsetScrollbars();
     });
     bindInput('keep-alive-idle', 'keepAliveIdle');
     bindInput('keep-alive-interval', 'keepAliveInterval');
@@ -2663,46 +2709,8 @@
       }
     });
 
-    // 参数设置：内嵌自定义滚动条（滚动 / 拖动 / 轨迹点击 / 内容高度变化同步）
-    var sc1 = $('step-scroll-1'), bar1 = $('step1-scrollbar'), thumb1 = $('step1-scrollbar-thumb');
-    if (sc1 && bar1 && thumb1) {
-      on(sc1, 'scroll', syncStep1Scrollbar);
-      on($('basic-panel'), 'toggle', syncStep1Scrollbar);
-      on($('adv-panel'), 'toggle', syncStep1Scrollbar);
-      on(thumb1, 'pointerdown', function (ev) {
-        ev.preventDefault();
-        var trackH = bar1.clientHeight;
-        var thumbH = thumb1.getBoundingClientRect().height;
-        var max = sc1.scrollHeight - sc1.clientHeight;
-        if (max <= 0 || trackH <= thumbH) return;
-        var startY = ev.clientY, startTop = sc1.scrollTop;
-        function move(e) { sc1.scrollTop = startTop + (e.clientY - startY) * max / (trackH - thumbH); }
-        function up() {
-          doc.removeEventListener('pointermove', move);
-          doc.removeEventListener('pointerup', up);
-          doc.removeEventListener('pointercancel', up);
-        }
-        doc.addEventListener('pointermove', move);
-        doc.addEventListener('pointerup', up);
-        doc.addEventListener('pointercancel', up);
-      });
-      on(bar1, 'pointerdown', function (ev) {
-        if (ev.target === thumb1) return;
-        var r = bar1.getBoundingClientRect();
-        var thumbH = thumb1.getBoundingClientRect().height;
-        var max = sc1.scrollHeight - sc1.clientHeight;
-        var usable = r.height - thumbH;
-        if (max <= 0 || usable <= 0) return;
-        var ratio = Math.max(0, Math.min(1, (ev.clientY - r.top - thumbH / 2) / usable));
-        sc1.scrollTop = ratio * max;
-      });
-      if (root.ResizeObserver) {
-        var ro1 = new root.ResizeObserver(function () { syncStep1Scrollbar(); });
-        ro1.observe(sc1);
-        for (var ci = 0; ci < sc1.children.length; ci++) ro1.observe(sc1.children[ci]);
-      }
-      syncStep1Scrollbar();
-    }
+    // 所有内嵌滚动区共用同一套自定义滚动条（滚动 / 拖动 / 轨迹点击 / 内容变化同步）
+    for (var si = 0; si < insetScrollbars.length; si++) bindInsetScrollbar(insetScrollbars[si]);
   }
 
   function copyText(text) {

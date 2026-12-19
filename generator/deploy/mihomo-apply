@@ -179,7 +179,7 @@ api_try() {
   p=$(printf '%s' "$(api_addr_norm)" | sed 's/.*://')
   [ -n "$p" ] || p=9090
   # ⚠️ 候选会有重复（默认端口下 127.0.0.1:$p 和 :9090 是同一条），拿 $seen 去一遍：
-  #    每个连不上的地址都要烧满 -m 20，重复一条就多等 20 秒。
+  #    连接另给 --connect-timeout 3：被防火墙丢包的候选只等 3 秒，不再每个烧满 -m 20。
   for c in "$(api_addr_norm)" \
            "127.0.0.1:$p" \
            $(lan_ips | sed "s|\$|:$p|") \
@@ -189,7 +189,7 @@ api_try() {
     case " $seen " in *" $c "*) continue ;; esac
     seen="$seen $c"
     case "$c" in 0.0.0.0:*|'[::]':*|'::':*|'*':*|:*) continue ;; esac
-    if curl -sf -m 20 -X PUT "http://$c/configs?force=true" \
+    if curl -sf --connect-timeout 3 -m 20 -X PUT "http://$c/configs?force=true" \
          -H "Authorization: Bearer $secret" \
          -H 'Content-Type: application/json' \
          -d '{"path":"","payload":""}' >/dev/null 2>&1; then

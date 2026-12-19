@@ -236,9 +236,10 @@
     }
 
     function post(secret) {
-      // A-1′：写盘要跑 mihomo -t（最长 25s）再重载，必须给超时；否则慢机上页面永远停在「正在载入…」
+      // A-1′：写盘要跑 mihomo -t（最长 25s）、候选探测和重载；给 90s 上限覆盖正常慢路径。
+      // ⚠️ uhttpd 默认 script_timeout 60s 会先终止 CGI：超时/中断提示必须说明结果未知、刷新确认。
       var ac = root.AbortController ? new root.AbortController() : null;
-      var timer = ac ? root.setTimeout(function () { ac.abort(); }, 60000) : null;
+      var timer = ac ? root.setTimeout(function () { ac.abort(); }, 90000) : null;
       var url = cfg.url;
       if (cfg.revision) url += '?rev=' + encodeURIComponent(cfg.revision);
       root.fetch(url, {
@@ -315,10 +316,10 @@
         done();
         if (timer) root.clearTimeout(timer);
         if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))) {
-          toast('未在 60 秒内收到写盘回执 —— 请在路由器上检查 /etc/mihomo/config.yaml 是否已更新', 'err');
+          toast('未在 90 秒内收到写盘回执 —— 写盘可能仍在执行，请刷新页面确认配置是否已生效，不要连续重复点击', 'err');
           return;
         }
-        toast('载入失败：连不上写盘接口', 'err');
+        toast('载入请求中断或连接失败 —— 写盘结果未知，请刷新页面确认配置是否已生效', 'err');
       });
     }
 

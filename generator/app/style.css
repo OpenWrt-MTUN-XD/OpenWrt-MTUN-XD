@@ -652,8 +652,8 @@ body:not(.headerless) #status-version { margin-left: 10px; margin-right: 8px; }
   #node-role-grid > .field:nth-child(1) .field-label { margin-top: -4px; margin-bottom: 8px; }
   /* 左边那格也做成「备注贴底」，这样行被策略格撑高时两句备注还是一条线 */
   #node-role-grid > .field:nth-child(1) { display: flex; flex-direction: column; }
-  /* 下拉 37 + 间距 17 + 备注 19 = 73px，跟另外两块一样高 */
-  #node-role-grid > .field:nth-child(1) .hint { margin-top: 17px; }
+  /* 备注贴底，跟策略格 / 成员框（说明带 12px 顶部留白）的底边对齐 */
+  #node-role-grid > .field:nth-child(1) .hint { margin-top: auto; }
   #node-role-grid > .field:nth-child(2) { grid-column: 2; }
   /* 节点框从第 3 列（代理模式）一直伸到最右；右边由 JS 贴到 Loyalsoldier 文字末尾 */
   #node-role-grid > .field:nth-child(3) { grid-column: 3 / span 3; }
@@ -864,7 +864,7 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
 
 /* 出口策略和成员说明的最后一句话贴底对齐 */
 #strategy-field #strategy-hint { margin-top: auto; }
-#auto-pool-field > p.hint { margin-top: auto; }
+#auto-pool-field > p.hint { margin-top: auto; padding-top: 12px; }
 
 /* 当前不可用的策略行固定显示但灰掉，避免误以为可以勾 */
 #strategy-field .strat-row.disabled { opacity: .55; }

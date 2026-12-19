@@ -159,7 +159,6 @@ body:not(.headerless) .app {
   scrollbar-width: none; -ms-overflow-style: none;
 }
 .node-list-frame > .node-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.node-list-frame .step-scrollbar { top: 7px; bottom: 7px; }
 }
 
 /* 每一步底部的「下一步」—— 三步向导得有个往前走的地方，
@@ -551,7 +550,6 @@ input[type="number"].field-input { max-width: 120px; }
   max-height: 62vh; overflow: auto; overscroll-behavior: contain;
 }
 .preview-frame { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
-.preview-frame .step-scrollbar { top: 8px; bottom: 8px; }
 .preview {
   margin: 0; padding: 10px 0; font-family: var(--mono); font-size: 12.5px;
   line-height: 1.55; color: var(--preview-fg); white-space: normal; tab-size: 2;
@@ -782,7 +780,7 @@ body.headerless #status-version { display: none; }
 /* 预览框原来被 max-height:62vh 卡住，下面才空出一条 —— 预览页放开它 */
 .step[data-step="2"] .preview-wrap { max-height: none; }
 
-/* 长配置：滚动条由 step-scrollbar 内嵌绘制，原生滚动条隐藏，长行横向滚动仍保留 */
+/* 长配置：滚动条隐藏，长行横向滚动仍保留 */
 .preview-wrap {
   flex: 1 1 auto; min-height: 0; min-width: 0;
   scrollbar-width: none; -ms-overflow-style: none;
@@ -807,18 +805,6 @@ body.headerless #status-version { display: none; }
 .step-scroll > #rules-card { flex: 0 0 auto; margin-bottom: 15px; }
 .step-scroll > #basic-panel { flex: 0 0 auto; }
 .step-scroll > #adv-panel { flex: 0 0 auto; margin-top: 0; margin-bottom: 8px; }
-.step-scrollbar {
-  position: absolute; top: 10px; bottom: 10px; right: 5px; width: 6px;
-  z-index: 5; border-radius: 999px; touch-action: none;
-}
-.step-scrollbar-thumb {
-  position: absolute; left: 0; top: 0; width: 100%; height: 40px;
-  border-radius: 999px; background: var(--border-strong);
-  cursor: grab; touch-action: none; transition: background .15s;
-}
-.step-scrollbar-thumb:hover { background: var(--accent); }
-
-
 /* 未导入节点时：顶部四项铺满四列；导入节点后恢复五列。 */
 @media (min-width: 960px) {
   body.no-nodes #rules-card #role-grid {

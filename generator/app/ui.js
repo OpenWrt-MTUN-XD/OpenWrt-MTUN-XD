@@ -2025,76 +2025,6 @@
   }
 
   // ── 步骤切换 ────────────────────────────────────────────────
-  // 内嵌自定义滚动条：原生滚动条隐藏，细滚动条画在滚动区域右侧 padding 内，不盖边框/圆角；
-  // 滚轮/触摸保持原生，另支持拖动滑块与点击轨迹。四处滚动区共用同一套逻辑。
-  var insetScrollbars = [
-    ['step-scroll-0', 'step0-scrollbar', 'step0-scrollbar-thumb'],
-    ['node-list', 'node-list-scrollbar', 'node-list-scrollbar-thumb'],
-    ['step-scroll-1', 'step1-scrollbar', 'step1-scrollbar-thumb'],
-    ['preview-wrap', 'preview-scrollbar', 'preview-scrollbar-thumb']
-  ];
-
-  function syncInsetScrollbar(pair) {
-    var sc = $(pair[0]), bar = $(pair[1]), thumb = $(pair[2]);
-    if (!sc || !bar || !thumb) return;
-    var view = sc.clientHeight, total = sc.scrollHeight, max = total - view;
-    if (view <= 0 || max <= 1) { bar.hidden = true; return; }
-    bar.hidden = false;
-    var trackH = bar.clientHeight;
-    var h = Math.min(trackH, Math.max(24, Math.round(trackH * view / total)));
-    var top = Math.round((trackH - h) * (sc.scrollTop / max));
-    thumb.style.height = h + 'px';
-    thumb.style.transform = 'translateY(' + top + 'px)';
-  }
-
-  function syncInsetScrollbars() {
-    for (var si = 0; si < insetScrollbars.length; si++) syncInsetScrollbar(insetScrollbars[si]);
-  }
-
-  function bindInsetScrollbar(pair) {
-    var sc = $(pair[0]), bar = $(pair[1]), thumb = $(pair[2]);
-    if (!sc || !bar || !thumb) return;
-    var sync = function () { syncInsetScrollbar(pair); };
-    on(sc, 'scroll', sync);
-    on(thumb, 'pointerdown', function (ev) {
-      ev.preventDefault();
-      var trackH = bar.clientHeight;
-      var thumbH = thumb.getBoundingClientRect().height;
-      var max = sc.scrollHeight - sc.clientHeight;
-      if (max <= 0 || trackH <= thumbH) return;
-      var startY = ev.clientY, startTop = sc.scrollTop;
-      function move(e) { sc.scrollTop = startTop + (e.clientY - startY) * max / (trackH - thumbH); }
-      function up() {
-        doc.removeEventListener('pointermove', move);
-        doc.removeEventListener('pointerup', up);
-        doc.removeEventListener('pointercancel', up);
-      }
-      doc.addEventListener('pointermove', move);
-      doc.addEventListener('pointerup', up);
-      doc.addEventListener('pointercancel', up);
-    });
-    on(bar, 'pointerdown', function (ev) {
-      if (ev.target === thumb) return;
-      var r = bar.getBoundingClientRect();
-      var thumbH = thumb.getBoundingClientRect().height;
-      var max = sc.scrollHeight - sc.clientHeight;
-      var usable = r.height - thumbH;
-      if (max <= 0 || usable <= 0) return;
-      var ratio = Math.max(0, Math.min(1, (ev.clientY - r.top - thumbH / 2) / usable));
-      sc.scrollTop = ratio * max;
-    });
-    if (root.ResizeObserver) {
-      var ro = new root.ResizeObserver(sync);
-      ro.observe(sc);
-      for (var ci = 0; ci < sc.children.length; ci++) ro.observe(sc.children[ci]);
-    }
-    if (root.MutationObserver) {
-      var mo = new root.MutationObserver(function () { root.requestAnimationFrame(sync); });
-      mo.observe(sc, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
-    }
-    sync();
-  }
-
   function showStep(index) {
     var sections = doc.querySelectorAll('.step');
     for (var i = 0; i < sections.length; i++) {
@@ -2104,12 +2034,10 @@
     for (var j = 0; j < btns.length; j++) {
       btns[j].setAttribute('aria-current', parseInt(btns[j].dataset.step, 10) === index ? 'true' : 'false');
     }
-    syncInsetScrollbars();
     root.scrollTo({ top: 0, behavior: 'smooth' });
     // 设置页之前藏着的时候量不到宽度，切过来以后补一次
     root.requestAnimationFrame(function () {
       if (!$('auto-pool-field').hidden) alignPoolWidth();
-      syncInsetScrollbars();
     });
   }
 
@@ -2421,7 +2349,6 @@
     // 视口宽度变了，「Loyalsoldier」那行字的右端也跟着变 —— 重新贴一次节点框的右边
     on(root, 'resize', function () {
       if (!$('auto-pool-field').hidden) alignPoolWidth();
-      syncInsetScrollbars();
     });
     bindInput('keep-alive-idle', 'keepAliveIdle');
     bindInput('keep-alive-interval', 'keepAliveInterval');
@@ -2709,8 +2636,6 @@
       }
     });
 
-    // 所有内嵌滚动区共用同一套自定义滚动条（滚动 / 拖动 / 轨迹点击 / 内容变化同步）
-    for (var si = 0; si < insetScrollbars.length; si++) bindInsetScrollbar(insetScrollbars[si]);
   }
 
   function copyText(text) {

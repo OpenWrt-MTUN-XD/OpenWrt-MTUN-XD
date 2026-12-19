@@ -659,6 +659,12 @@ body:not(.headerless) #status-version { margin-left: 10px; margin-right: 8px; }
   #node-role-grid > .field:nth-child(3) { grid-column: 3 / span 3; }
 }
 
+/* 窄屏单列：取消桌面横向对齐用的顶部内边距，让两处间隔回到普通字段的 22px */
+@media (max-width: 520px) {
+  #node-role-grid #strategy-field { padding-top: 10px; }
+  #node-role-grid #auto-pool-field { padding-top: 4px; }
+}
+
 @media (min-width: 768px) {
   #dns-card .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

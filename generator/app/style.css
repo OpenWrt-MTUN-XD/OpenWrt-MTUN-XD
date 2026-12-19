@@ -11,8 +11,14 @@
   --border: #e2e6ec;
   --border-strong: #cfd6e0;
   --header: #1f2d3d;
-  --accent: #2f80ed;
-  --accent-dark: #1e6fd9;
+  --accent: #1b66bd;
+  --accent-dark: #155fa8;
+  --btn-primary: #1b66bd;
+  --btn-primary-hover: #155fa8;
+  --btn-primary-fg: #ffffff;
+  --accent-shadow-soft: rgba(27, 102, 189, .15);
+  --accent-shadow: rgba(27, 102, 189, .20);
+  --accent-shadow-strong: rgba(27, 102, 189, .30);
   --accent-soft: #e8f1fd;
   --accent-text: #1e40af;
   --text: #2c3e50;
@@ -35,7 +41,7 @@
   --preview-punct: #7c6f91;      /* 标点：灰紫 */
   --preview-null: #64748b;       /* 空值：灰 */
   --preview-lineno: #55637a;     /* 行号：对 #f7f9fc 约 4.6:1（opacity .9） */
-  --preview-hover: rgba(47, 128, 237, .07);   /* 悬停行 */
+  --preview-hover: rgba(27, 102, 189, .07);   /* 悬停行 */
   --shadow: 0 1px 3px rgba(31, 45, 61, .04), 0 4px 16px rgba(31, 45, 61, .04);
   /* 底部状态条：浅色下别再是那条深蓝 —— 跟卡片一个调子（2026-10-26 用户提的） */
   --statusbar: #eef2f7;
@@ -64,6 +70,9 @@ html[data-theme="dark"] {
   --accent: #4d94f0;
   --accent-dark: #3b82e0;
   --accent-soft: #1d2b3f;
+  --accent-shadow-soft: rgba(77, 148, 240, .15);
+  --accent-shadow: rgba(77, 148, 240, .20);
+  --accent-shadow-strong: rgba(77, 148, 240, .30);
   --text: #dde3ec;
   --muted: #8b96a7;
   --danger: #F56C6C;
@@ -385,9 +394,9 @@ input[type="number"].field-input { max-width: 120px; }
 .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn-primary {
-  background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
+  background: var(--btn-primary); border-color: var(--btn-primary); color: var(--btn-primary-fg); font-weight: 600;
 }
-.btn-primary:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--btn-primary-hover); border-color: var(--btn-primary-hover); color: var(--btn-primary-fg); }
 .btn-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: center; margin: 0 0 12px; }
 /* 空的「配置大小」行不占高度：否则它自带的 12px 下边距会把按钮下面撑大 */
 .hint:empty { display: none; }
@@ -969,7 +978,7 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-text);
-  box-shadow: 0 1px 3px rgba(47, 128, 237, .15);
+  box-shadow: 0 1px 3px var(--accent-shadow-soft);
 }
 .step-btn:not([aria-current="true"]):hover {
   background: var(--card-2);
@@ -1051,10 +1060,10 @@ body.no-nodes .step[data-step="0"] .node-empty {
   font-weight: 500;
 }
 .btn-primary {
-  box-shadow: 0 1px 3px rgba(47, 128, 237, .2);
+  box-shadow: 0 1px 3px var(--accent-shadow);
 }
 .btn-primary:hover:not(:disabled) {
-  box-shadow: 0 2px 6px rgba(47, 128, 237, .3);
+  box-shadow: 0 2px 6px var(--accent-shadow-strong);
   transform: translateY(-1px);
 }
 

@@ -182,9 +182,13 @@ return baseclass.extend({
 				'--mh-busy:#409EFF;--mh-busy-bg:rgba(64,158,255,.16);' +
 				'--mh-err:#F56C6C;--mh-err-bg:rgba(245,108,108,.16);' +
 				'--mh-warn:#E6A23C;--mh-warn-bg:rgba(230,162,60,.16);' +
+				'--mh-btn-primary:#1b66bd;--mh-btn-start:#1b66bd;--mh-btn-stop:#c03f3d;--mh-btn-fg:#ffffff;' +
+				'--mh-btn-core-1:#1b66bd;--mh-btn-core-2:#155fa8;' +
+				'--mh-btn-ui-1:#6b3fc0;--mh-btn-ui-2:#5a32a8;' +
+				'--mh-btn-console-1:#9a5f00;--mh-btn-console-2:#7d4a00;' +
 				'--mh-iframe-bg:#0d1014;}' +
 				':root[data-mh-theme="light"]{--mh-bg:#f4f6f9;--mh-card:#ffffff;--mh-border:#e5eaf0;' +
-				'--mh-text:#1f2937;--mh-muted:#6b7280;--mh-accent:#16a34a;--mh-pre-bg:#f7f8fa;' +
+				'--mh-text:#1f2937;--mh-muted:#6b7280;--mh-accent:#1b66bd;--mh-pre-bg:#f7f8fa;' +
 				'--mh-card-core:#2f80ed;--mh-card-core2:#56b8ff;--mh-card-ui:#8b5cf6;--mh-card-ui2:#c084fc;' +
 				'--mh-card-console:#d97706;--mh-card-console2:#f4b942;--mh-page-glow:rgba(47,128,237,.08);' +
 				'--mh-empty-art:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 120 88\'%3E%3Crect x=\'20\' y=\'8\' width=\'58\' height=\'68\' rx=\'10\' fill=\'%23eaf3ff\' stroke=\'%2393c5fd\' stroke-width=\'2\'/%3E%3Crect x=\'32\' y=\'24\' width=\'34\' height=\'4\' rx=\'2\' fill=\'%2360a5fa\'/%3E%3Crect x=\'32\' y=\'35\' width=\'26\' height=\'4\' rx=\'2\' fill=\'%2393c5fd\'/%3E%3Crect x=\'32\' y=\'46\' width=\'30\' height=\'4\' rx=\'2\' fill=\'%2393c5fd\'/%3E%3Ccircle cx=\'86\' cy=\'62\' r=\'19\' fill=\'%23ffffff\' stroke=\'%232f80ed\' stroke-width=\'3\'/%3E%3Cpath d=\'M86 51v12l8 5\' fill=\'none\' stroke=\'%232f80ed\' stroke-width=\'3\' stroke-linecap=\'round\'/%3E%3C/svg%3E");' +

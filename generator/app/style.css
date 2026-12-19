@@ -396,7 +396,7 @@ input[type="number"].field-input { max-width: 120px; }
 .node-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .node-item { white-space: nowrap; }
 .node-sep { color: var(--muted); }
-.node-empty { padding: 57px 8px 24px; text-align: center; color: var(--muted); font-size: 15px; }
+.node-empty { padding: 57px 8px 24px; text-align: center; color: var(--preview-comment); font-size: 15px; }
 
 /* ── 智能选择成员 ───────────────────────────────────── */
 /* 跟「节点列表」一模一样的显示（一串、· 隔开），区别只有两点：
@@ -583,7 +583,7 @@ input[type="number"].field-input { max-width: 120px; }
 /* 没导入节点时的占位：居中、字号大一点，别像一行小灰字贴在左上角 */
 .preview-empty {
   display: flex; align-items: center; justify-content: center;
-  height: 100%; min-height: 200px; padding: 20px;
+  height: 100%; padding: 20px;
   font-family: var(--font); font-size: 14.5px; text-align: center;
   color: var(--preview-comment);
 }

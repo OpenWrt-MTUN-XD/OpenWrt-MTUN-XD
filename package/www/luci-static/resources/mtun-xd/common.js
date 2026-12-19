@@ -202,9 +202,6 @@ return baseclass.extend({
 			shared.textContent =
 				'.mh-column{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}' +
 				'.mh-iframe{display:block;width:100%;flex:1 1 auto;min-height:320px;border:0;background:var(--mh-iframe-bg);}' +
-				// 配置工具页两侧各扩 16px（同维护中心 .mh-page）：给 iframe 内 both-edges 滚动条槽留空间，
-				// 内容边界仍与宿主 container / 维护中心对齐。
-				'.mh-iframe.mh-config-iframe{width:calc(100% + 32px);margin-left:-16px;margin-right:-16px;}' +
 				'.mh-hint-box{display:none;padding:28px 32px;line-height:1.9;}' +
 				'.mh-hint-box.is-open{display:block;}' +
 				'.mh-hint-box h3{margin:0 0 6px;}' +

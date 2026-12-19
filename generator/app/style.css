@@ -374,10 +374,12 @@ input[type="number"].field-input { max-width: 120px; }
   background: var(--card-2); padding: 5px 10px;
   font-size: 13px; line-height: 21px;
   max-height: 74px; overflow-y: auto;   /* 正好 3 整排（21×3 + 上下内边距 + 边框），别把第三排切一半 */
+  scrollbar-width: none; -ms-overflow-style: none;
   /* ⚠️ 别加 word-break: keep-all —— 实测它让整串中文**不换行**、超出部分被裁掉
      （2026-10-17 15 个 🌍…🌍 长名字时撞到）。名字本身靠 .node-item 的 nowrap 不断行，
      项与项之间的「 · 」自然换行就够了。 */
 }
+.node-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .node-item { white-space: nowrap; }
 .node-sep { color: var(--muted); }
 .node-empty { padding: 57px 8px 24px; text-align: center; color: var(--muted); font-size: 15px; }

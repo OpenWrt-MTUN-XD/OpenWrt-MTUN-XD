@@ -171,7 +171,7 @@
   var smartWasOn = false;   // 上一帧「智能选择」是否生效（用于关闭时还原默认出口）
   var toastTimer = null;
   function toast(msg, kind) {
-    // 提示直接写进底部状态栏：它是 sticky 的，三步里位置完全一样，
+    // 提示直接写进状态栏：顶栏是 sticky 的，三步里位置完全一样，
     // 不用再靠 position:fixed 在不同高度的页面上对位置。
     var st = $('status-text');
     if (st) {
@@ -2023,7 +2023,7 @@
       theme = (root.MHTheme && (root.MHTheme.hint() || root.MHTheme.system())) || 'light';
     }
     doc.documentElement.setAttribute('data-theme', theme);
-    // 明暗由宿主（LuCI 的 ?theme=）/ 系统决定，页面上没有切换按钮；版本号在状态栏右下角，见 init()。
+    // 明暗由宿主（LuCI 的 ?theme=）/ 系统决定，页面上没有切换按钮；版本号在状态栏右侧，见 init()。
   }
 
   // ── 步骤切换 ────────────────────────────────────────────────
@@ -2680,7 +2680,7 @@
   // ── 启动 ────────────────────────────────────────────────────
   function init() {
     MH.loadSettings(state);
-    // 版本号只出现在状态栏右下角；连点它 3 下能换工具密码，见 bindSecretRotate
+    // 版本号只出现在状态栏右侧；连点它 3 下能换工具密码，见 bindSecretRotate
     $('status-version').textContent = MH.APP_VERSION;
     applyTheme();
     bindEvents();

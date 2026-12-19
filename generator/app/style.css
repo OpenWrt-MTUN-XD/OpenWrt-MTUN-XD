@@ -117,7 +117,7 @@ body:not(.headerless) .app {
 /* ── 顶栏（2026-10-29 整个删掉）─────────────────────────
    标题「mihomo-config.yaml」、TG 群链接、明暗切换这三样以前占 70px 高。
    套件里这三样都由宿主（LuCI）负责，页面上再显示一遍只是白占地方：
-   明暗走 MXTheme 的 ?theme= / 系统，版本号在状态栏右下角。
+   明暗走 MXTheme 的 ?theme= / 系统，版本号在状态栏右侧。
    ⚠️ 「连点换工具密码」的手势跟着挪到状态栏的版本号上了，见 app/ui.js。 */
 
 /* ── 步骤导航 ───────────────────────────────────────── */
@@ -583,7 +583,7 @@ input[type="number"].field-input { max-width: 120px; }
 /* 没导入节点时的占位：居中、字号大一点，别像一行小灰字贴在左上角 */
 .preview-empty {
   display: flex; align-items: center; justify-content: center;
-  min-height: 200px; padding: 0 20px;
+  height: 100%; min-height: 200px; padding: 20px;
   font-family: var(--font); font-size: 14.5px; text-align: center;
   color: var(--preview-comment);
 }
@@ -806,7 +806,7 @@ body.headerless #status-version { display: none; }
 .step[data-step="2"] .card-head { margin-bottom: 2px; }
 .step[data-step="2"] .card-head h2 { margin-bottom: 0; }
 .step[data-step="2"] .preview-wrap { margin-top: 2px; }
-/* 预览卡片里那行状态文案统一搬到底部状态栏，不再占一行 */
+/* 预览卡片里那行状态文案统一搬进状态栏，不再占一行 */
 
 /* 预览页三处间距统一收到 2px（标题上 / 标题下 / 按钮下） */
 .step[data-step="2"] .card-head { padding-top: 2px; margin-top: 2px; margin-bottom: 2px; }
@@ -942,7 +942,7 @@ body.no-nodes #rules-card .rules-empty-hint { display: block; }
   box-shadow: 0 2px 8px rgba(31, 45, 61, .06), 0 12px 32px rgba(31, 45, 61, .04);
 }
 
-/* 步骤导航：进度感更强（药丸 + 小圆点指示器） */
+/* 步骤导航：进度感更强（药丸） */
 .steps {
   gap: 10px;
 }
@@ -1072,7 +1072,6 @@ body.no-nodes .step[data-step="0"] .node-empty {
 /* 配置预览：最后一张卡底部留 8px（状态栏已移到顶部） */
 .step[data-step="2"] > .card:last-child { margin-bottom: 8px; }
 
-/* 状态栏：左侧加个小圆点指示器 */
 .statusbar {
   border: 1px solid var(--border);
   box-shadow: 0 1px 4px rgba(31, 45, 61, .03);

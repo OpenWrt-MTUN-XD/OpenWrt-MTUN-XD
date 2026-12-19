@@ -40,6 +40,12 @@
   --statusbar: #eef2f7;
   --statusbar-fg: #475569;
   --statusbar-muted: #64748b;
+  /* 状态栏状态色（Element UI 风格）：等待蓝 / 成功绿 / 失败红 / 警告橙 / 未配置灰 */
+  --status-wait: #409EFF;
+  --status-ok: #67C23A;
+  --status-err: #F56C6C;
+  --status-warn: #E6A23C;
+  --status-idle: #909399;
   --radius: 12px;
   --radius-sm: 8px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
@@ -616,10 +622,11 @@ input[type="number"].field-input { max-width: 120px; }
 }
 /* 原 #6b7c93 对 header 底只有 3.28:1，换到 5.46:1（深色那套对比度不变） */
 .status-msg { font-weight: 600; }
-.status-msg.ok { color: var(--ok); }
-.status-msg.err { color: var(--danger); }
-.status-msg.warn { color: var(--warn); }
-.status-msg.info { color: var(--info); }
+.status-msg.wait, .status-msg.info { color: var(--status-wait); }
+.status-msg.ok { color: var(--status-ok); }
+.status-msg.err { color: var(--status-err); }
+.status-msg.warn { color: var(--status-warn); }
+.status-msg.idle { color: var(--status-idle); }
 .status-right {
   display: flex; grid-column: 3; justify-self: end;
   gap: 14px; color: var(--statusbar-muted);

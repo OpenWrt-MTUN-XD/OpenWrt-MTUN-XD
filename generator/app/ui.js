@@ -15,6 +15,7 @@
   var state = MH.defaultState();
   var generated = '';
   var statusBase = '就绪';   // 状态栏那行「就绪 / 已生成 · 摘要」，提示条过期后恢复成它
+  var statusBaseKind = 'idle';   // 基础状态对应的 Element 状态色 class
   var MAX_SUB_BYTES = 10 * 1024 * 1024;
 
   // 自定义规则那一格的「出口」草稿：['DIRECT'] 或一串节点名；一个节点 = 直接走它，≥2 个 = 生成
@@ -166,7 +167,13 @@
   function on(el, ev, fn) { if (el) el.addEventListener(ev, fn); }
 
   // ── 通用小工具 ──────────────────────────────────────────────
-  function setStatus(text) { $('status-text').textContent = text; }
+  function statusClass(kind) { return 'status-msg' + (kind ? ' ' + kind : ''); }
+  function setStatus(text, kind) {
+    var st = $('status-text');
+    if (!st) return;
+    st.textContent = text;
+    st.className = statusClass(kind);
+  }
 
   var smartWasOn = false;   // 上一帧「智能选择」是否生效（用于关闭时还原默认出口）
   var toastTimer = null;
@@ -176,11 +183,11 @@
     var st = $('status-text');
     if (st) {
       st.textContent = msg;
-      st.className = 'status-msg' + (kind ? ' ' + kind : '');
+      st.className = statusClass(kind);
       if (toastTimer) root.clearTimeout(toastTimer);
       toastTimer = root.setTimeout(function () {
         st.textContent = statusBase;
-        st.className = '';
+        st.className = statusClass(statusBaseKind);
       }, kind === 'err' ? 6000 : 2600);
       return;
     }
@@ -1610,8 +1617,8 @@
     if (!state.nodes.length) {
       generated = '';
       renderPreviewEmpty('导入节点后，将自动生成并显示 YAML 配置。');
-      statusBase = '等待配置';
-      setStatus(statusBase);
+      statusBase = '等待配置'; statusBaseKind = 'wait';
+      setStatus(statusBase, statusBaseKind);
       $('preview-size').textContent = '';
       errBox.hidden = true;
       setPreviewActions(false);
@@ -1627,10 +1634,10 @@
       // 失败时必须把预览也清掉。只写错误框的话，屏幕上会留着上一次成功生成
       // 的 YAML 和"N 行 / X KB"，用户会对着那份跟当前设置已经无关的配置干活。
       renderPreviewEmpty('配置生成失败，请修正下方错误后重试。');
-      statusBase = '生成失败'; setStatus(statusBase);
+      statusBase = '生成失败'; statusBaseKind = 'err'; setStatus(statusBase, statusBaseKind);
       $('preview-size').textContent = '';
       setPreviewActions(false);
-      setStatus('生成失败：' + e.message);
+      setStatus('生成失败：' + e.message, statusBaseKind);
       // 报错的是被收起来的「进阶参数」里的字段（DNS / 端口）→ 自动展开，别让人对着一段
       // 红字找不到是哪个框。
       var adv = $('adv-panel');
@@ -1657,10 +1664,10 @@
     var summary = '节点 ' + state.nodes.length + ' 个 · ' +
       MH.MODES[state.mode].label +
       ' · 配置项 ' + written + ' 条';
-    statusBase = '配置已生成 · ' + summary;
+    statusBase = '配置已生成 · ' + summary; statusBaseKind = 'ok';
     $('preview-size').textContent = lines + ' 行 / ' + formatBytes(utf8Bytes(text));
     // 状态栏只说「生成好了」—— 模式在「规则方案」下拉和预览页顶部都写着，别重复三遍
-    setStatus(statusBase);
+    setStatus(statusBase, statusBaseKind);
     return true;
   }
 

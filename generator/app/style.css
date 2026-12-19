@@ -101,7 +101,8 @@ body {
 /* 竖排 flex + 满屏高：下面「导入节点」那页要吃掉剩余高度（跟预览那块一个感觉），
    否则节点少的时候底下空一大片。box-sizing 已是 border-box，min-height 含 padding。 */
 .app {
-  max-width: 1088px; margin: 0 auto; padding: 8px 0 0;
+  max-width: calc(1088px + var(--step-gutter, 0px) + var(--step-gutter, 0px));
+  margin: 0 auto; padding: 8px 0 0;
   display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0;
   overflow: hidden; box-sizing: border-box;
 }
@@ -109,7 +110,8 @@ body {
 /* 独立打开（不经 LuCI iframe，body 没有 headerless）时没有宿主内边距兜着，
    沿用原来的 1120/16：内容仍是 1088，左右各留 16，窄屏不贴边。 */
 body:not(.headerless) .app {
-  max-width: 1120px; padding: 8px 16px 0;
+  max-width: calc(1120px + var(--step-gutter, 0px) + var(--step-gutter, 0px));
+  padding: 8px 16px 0;
 }
 
 /* ── 顶栏（2026-10-29 整个删掉）─────────────────────────

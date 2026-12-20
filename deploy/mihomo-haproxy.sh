@@ -411,23 +411,27 @@ defaults
 
 frontend lan_http
 $binds
-    # 先规范化 URI，防止 //、/./、/../、%63 等变体绕过下面的入口 ACL。
+    # 先解码 unreserved，再合并斜杠/剥离点段；顺序反了会让 %2e 绕过入口 ACL。
+    http-request normalize-uri percent-decode-unreserved
     http-request normalize-uri path-merge-slashes
     http-request normalize-uri path-strip-dot
     http-request normalize-uri path-strip-dotdot
-    http-request normalize-uri percent-decode-unreserved
     acl is_mihomo path_beg /ui /version /logs /traffic /memory /configs /proxies /group /rules /connections /providers /cache /dns /storage /restart /upgrade
     # 配置工具只允许两个入口：面板绿点（/ui/）与 LuCI iframe（/cgi-bin/luci/）。
     # 其他任何直开、跨站 iframe、拼参数/拼 Referer 或直接取资源的请求一律 403。
+    # 同源 = Referer 的 scheme://host 严格等于本次请求的 scheme + Host（lower；Host 带端口按带端口比）。
+    http-request set-var-fmt(txn.req_origin) http://%[req.hdr(Host),lower] if !{ ssl_fc }
+    http-request set-var-fmt(txn.req_origin) https://%[req.hdr(Host),lower] if { ssl_fc }
+    http-request set-var(txn.ref_path) req.hdr(Referer),lower,'regsub("^[^:/]+://[^/?#]+","")'
+    acl ref_same_origin req.hdr(Referer),lower,'regsub("^([^:/]+://[^/?#]+).*","\1")',strcmp(txn.req_origin) eq 0
+    acl ref_path_ui var(txn.ref_path) -m beg /ui/
+    acl ref_path_config var(txn.ref_path) -m beg /ui/config/
+    acl ref_path_luci var(txn.ref_path) -m beg /cgi-bin/luci/
     acl config_area path_reg ^/ui/config(/|$)
     acl config_doc path /ui/config /ui/config/ /ui/config/index.html
     acl config_panel_asset path /ui/config/theme.js /ui/config/btn.js
     acl config_cross_site hdr(Sec-Fetch-Site) -m str cross-site
     acl config_dest_doc hdr(Sec-Fetch-Dest) -m str document
-    acl config_dest_iframe hdr(Sec-Fetch-Dest) -m str iframe
-    acl config_ref_panel hdr_sub(Referer) /ui/
-    acl config_ref_luci hdr_sub(Referer) /cgi-bin/luci/
-    acl config_ref_self hdr_sub(Referer) /ui/config/
     acl config_entry_panel urlp(panel_entry) -m str 1
     acl config_entry_luci urlp(noframe) -m str 1
     acl config_cookie req.cook(mtun_xd_config_entry) -m str 1
@@ -436,18 +440,22 @@ $binds
     http-request deny deny_status 403 if config_encoded
     # 明确跨站的配置工具请求一律 403（面板有 SW 时导航可能不带 Sec-Fetch，故不强制其存在）。
     http-request deny deny_status 403 if config_area config_cross_site
-    # 非文档资源（脚本/样式/工具文件）：只认已打开的配置页自引用 Referer，
-    # 或面板页面正在加载的 theme.js / btn.js（浏览器无法在直开时伪造 Referer）。
-    http-request deny deny_status 403 if config_area !config_doc !config_ref_self !config_panel_asset
-    http-request deny deny_status 403 if config_area !config_doc config_panel_asset !config_ref_panel
-    # 文档只允许两条可信路径：
-    #   · 面板绿点：Referer /ui/ + panel_entry=1 + 入口 cookie；
-    #   · LuCI：Referer /cgi-bin/luci/（iframe 需 noframe=1；顶栏直链 document 拒绝；探活 fetch 放行）。
-    http-request deny deny_status 403 if config_doc !config_ref_panel !config_ref_luci
-    http-request deny deny_status 403 if config_doc config_ref_panel !config_entry_panel
-    http-request deny deny_status 403 if config_doc config_ref_panel !config_cookie
-    http-request deny deny_status 403 if config_doc config_ref_luci config_dest_doc
-    http-request deny deny_status 403 if config_doc config_ref_luci config_dest_iframe !config_entry_luci
+    # 非文档资源（脚本/样式/工具文件）：同源 + 已打开的配置页自引用（/ui/config/），
+    # 或同源面板页（以 /ui/ 开头但不是 /ui/config/）正在加载 theme.js / btn.js。
+    http-request deny deny_status 403 if config_area !config_doc !ref_same_origin
+    http-request deny deny_status 403 if config_area !config_doc !config_panel_asset !ref_path_config
+    http-request deny deny_status 403 if config_area !config_doc config_panel_asset !ref_path_ui
+    http-request deny deny_status 403 if config_area !config_doc config_panel_asset ref_path_config
+    # 文档：同源 + 面板页（/ui/ 且非 /ui/config/）或 LuCI（/cgi-bin/luci/）。
+    http-request deny deny_status 403 if config_doc !ref_same_origin
+    http-request deny deny_status 403 if config_doc !ref_path_luci !ref_path_ui
+    http-request deny deny_status 403 if config_doc !ref_path_luci ref_path_config
+    # 面板文档：绿点参数 + 入口 cookie。
+    http-request deny deny_status 403 if config_doc ref_path_ui !ref_path_config !config_entry_panel
+    http-request deny deny_status 403 if config_doc ref_path_ui !ref_path_config !config_cookie
+    # LuCI 文档：一律 noframe=1（含探活请求）；顶层直链 document 拒绝。
+    http-request deny deny_status 403 if config_doc ref_path_luci !config_entry_luci
+    http-request deny deny_status 403 if config_doc ref_path_luci config_dest_doc
     use_backend mihomo if is_mihomo
     default_backend luci
 

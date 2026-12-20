@@ -77,13 +77,13 @@ return view.extend({
 					E('div', {}, ['浏览器无法访问 ', E('code', {}, 'http://' + String(window.location.hostname) + ':' + String(port) + '/ui/config/'), '（端口未放行，或不在内网）。'])
 				]);
 
-				// 注意：跨域 iframe 连不上也会触发 load → 只能主动探活（探活用不带 hash 的地址）；
+				// 注意：跨域 iframe 连不上也会触发 load → 只能主动探活（探活带 noframe=1，与 iframe 共用入口校验）；
 				// 同源那条读得到状态码，内核没起来时 uhttpd 回 502/504，no-cors 会当成"通"。
 				var probe = function () {
 					if (viaHttp) {
 						// 同源也要有超时：内核半死（uhttpd 等后端）时这一页会一直挂着，连提示都不出
 						return Promise.race([
-							fetch(base, { cache: 'no-store' }).then(function (r) { return r.ok; },
+							fetch(base + '?noframe=1', { cache: 'no-store' }).then(function (r) { return r.ok; },
 								function () { return false; }),
 							new Promise(function (r) { setTimeout(function () { r(false); }, 2500); }),
 						]);

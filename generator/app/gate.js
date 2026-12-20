@@ -410,8 +410,9 @@
     Promise.all([probing, hashReady]).then(function (r) {
       var isMihomo = r[0];
       if (!isMihomo) {
-        // 不是 mihomo 发的页面（本地静态服务器 / file://）—— 没部署东西，直接放行。
-        open();
+        // 仅 file:// 本地静态预览放行；HTTP 下探路失败或非 mihomo 一律拒绝。
+        if (root.location && root.location.protocol === 'file:') { open(); return; }
+        deny();
         return;
       }
 
@@ -434,7 +435,9 @@
       // ② 直接打开 /ui/config/（包括本机记过工具密码/面板密码）→ 不提供登录。
       deny();
     }, function () {
-      open();   // 探路都炸了（fetch 不可用之类）→ 放行，别把整个工具锁死
+      // 探路失败/异常保持关闭（fail-closed）；仅 file:// 本地预览除外。
+      if (root.location && root.location.protocol === 'file:') { open(); return; }
+      deny();
     });
   }
 

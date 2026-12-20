@@ -63,9 +63,12 @@ install.sh
 
 ```text
 LuCI「配置工具」页 → iframe（noframe=1 + #tool=，Referer /cgi-bin/luci/）→ 可信入口
+LuCI 页面探活      → fetch(base + '?noframe=1')（同源 /cgi-bin/luci/ Referer）→ 放行
 面板左下角绿点      → Referer /ui/ + panel_entry=1 + 入口 cookie + 面板密码 → 可信入口
 其他任何 /ui/config* → HAProxy 返回 HTTP 403（直开、#tool、直取资源、路径/编码变体；页面门禁兜底）
 ```
+
+入口判定用 Referer 的 `scheme://host` 与请求 `Host` 做严格同源比较（大小写不敏感；Host 带端口时按带端口比较），不使用子串匹配。LuCI 的 iframe 与探活请求都带 `noframe=1`。页面探路失败或非 mihomo 的 HTTP 页面保持关闭（fail-closed），仅 `file://` 本地预览放行。
 
 ### 机场订阅一次性拉取
 

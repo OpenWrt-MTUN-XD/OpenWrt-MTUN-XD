@@ -110,7 +110,7 @@
     if (reason === 'dns-fail') return '无法解析订阅域名，或解析结果不可信';
     if (reason === 'direct-unavailable') return '直连不可用（WAN 接口缺失或无法绑定），请检查路由器默认路由';
     if (reason === 'html') return '订阅站返回网页而不是订阅内容：可能需要 IP 白名单、登录或浏览器验证，请向机场索取直连订阅地址';
-    if (reason === 'forbidden') return '订阅站返回 403：CDN/WAF 拦截或 token 失效。需要浏览器验证的订阅，本工具拉不到，请向机场索取直连订阅地址';
+    if (reason === 'forbidden') return '订阅站返回 403：CDN/WAF 拦截或 token 失效，需要浏览器验证的订阅，本工具拉不到，请向机场索取直连订阅地址';
     if (reason === 'no-curl') return '路由器没有 curl，请先安装 curl 和 ca-bundle';
     if (status === 401) return '还没从面板登录';
     if (status === 403) return msg || '订阅接口拒绝访问';

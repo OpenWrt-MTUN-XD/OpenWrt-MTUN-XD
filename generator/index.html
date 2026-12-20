@@ -228,7 +228,7 @@
             <button type="button" class="btn" id="rule-add">添加</button>
           </div>
           <div class="chips" id="rule-list"></div>
-          <p class="hint" id="rule-type-hint">域名生成 <code>DOMAIN</code>（精确）；<code>*.example.com</code> 或 <code>.example.com</code> 生成 <code>DOMAIN-SUFFIX</code>（含子域）。公网 IP 生成 <code>IP-CIDR</code><span id="ipv6-rule-hint"> / <code>IP-CIDR6</code></span>（按目标）；
+          <p class="hint" id="rule-type-hint">域名生成 <code>DOMAIN</code>（精确）；<code>*.example.com</code> 或 <code>.example.com</code> 生成 <code>DOMAIN-SUFFIX</code>（含子域），公网 IP 生成 <code>IP-CIDR</code><span id="ipv6-rule-hint"> / <code>IP-CIDR6</code></span>（按目标）；
             内网 IP 自动生成 <code>SRC-IP-CIDR</code>（按来源，即这台设备怎么走）</p>
           <p class="hint">选 2 个以上节点：这几个节点分摊负载；默认每个网站独立用一个节点，要叠加带宽就勾上面的「叠加轮询」</p>
         </div>
@@ -263,7 +263,7 @@
             <input class="field-input" id="secret" type="text" autocomplete="off" spellcheck="false">
             <button class="btn" id="secret-gen" type="button" title="生成一串随机密码">随机</button>
           </div>
-          <p class="hint">默认 <code>123456</code>。可以点「随机」换一个。空格、引号、反斜杠会被忽略（写盘链路不做转义）</p>
+          <p class="hint">默认 <code>123456</code>，可以点「随机」换一个，空格、引号、反斜杠会被忽略（写盘链路不做转义）</p>
         </div>
         <div class="field">
           <label class="field-label" for="port">UI 端口</label>
@@ -384,7 +384,7 @@
         <div class="field">
           <label class="field-label">DNS 模式</label>
           <div class="check"><input type="checkbox" id="redir-host"> 使用 redir-host</div>
-          <p class="hint">默认 <code>fake-ip</code>。勾选使用 <code>redir-host</code></p>
+          <p class="hint">默认 <code>fake-ip</code>，勾选使用 <code>redir-host</code></p>
         </div>
         <div class="field">
           <label class="field-label" for="dns-listen">监听地址</label>

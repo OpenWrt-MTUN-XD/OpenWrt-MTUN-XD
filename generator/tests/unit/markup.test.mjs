@@ -34,12 +34,12 @@ describe('index.html 结构', () => {
     expect(html).not.toContain('id="keep-alive-interval"');
   });
 
-  test('界面备注统一不带句末句号', () => {
+  test('界面备注统一不使用句号', () => {
     const hintRe = /<([a-z0-9]+)\b[^>]*\bclass="(?:[^"]*\s)?hint(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/\1>/g;
     const hintTexts = [...html.matchAll(hintRe)]
       .map((m) => m[2].replace(/<[^>]+>/g, '').trim())
       .filter(Boolean);
     expect(hintTexts.length).toBeGreaterThanOrEqual(25);
-    expect(hintTexts.filter((t) => t.endsWith('。'))).toEqual([]);
+    expect(hintTexts.filter((t) => t.includes('。'))).toEqual([]);
   });
 });

@@ -411,6 +411,14 @@ defaults
 frontend lan_http
 $binds
     acl is_mihomo path_beg /ui /version /logs /traffic /memory /configs /proxies /group /rules /connections /providers /cache /dns /storage /restart /upgrade
+    # 配置工具只允许信任入口（面板绿点 / LuCI iframe）打开：
+    # 直接访问 /ui/config/ 或 /ui/config/index.html 由 HAProxy 返回真正的 HTTP 403。
+    acl config_doc path /ui/config /ui/config/ /ui/config/index.html
+    acl config_ui_ref hdr_sub(Referer) /ui/
+    acl config_luci_ref hdr_sub(Referer) /cgi-bin/luci/
+    acl config_cross_site hdr(Sec-Fetch-Site) -m str cross-site
+    http-request deny deny_status 403 if config_doc !config_ui_ref !config_luci_ref
+    http-request deny deny_status 403 if config_doc config_cross_site
     use_backend mihomo if is_mihomo
     default_backend luci
 

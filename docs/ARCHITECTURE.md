@@ -64,7 +64,7 @@ install.sh
 ```text
 LuCI「配置工具」页 → iframe（noframe=1 + #tool=）→ 可信入口
 面板左下角绿点      → sessionStorage 标记 + 面板密码 → 可信入口
-直接打开 /ui/config/ → 不提供登录，拦截
+直接打开 /ui/config/ → HAProxy 返回 HTTP 403（HAProxy 适配；页面门禁兜底）
 ```
 
 ### 机场订阅一次性拉取

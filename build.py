@@ -54,7 +54,9 @@ def _generator_version():
         pass
     return ''
 
-VERSION = _generator_version() or '8.9.11'
+VERSION = _generator_version()
+if not VERSION:
+    raise SystemExit('✘ 无法从 generator/app/state.js 读取 APP_VERSION')
 ARCH = 'all'          # 无架构依赖：面板是静态文件、核心装的时候按 CPU 现挑
 DESC = 'Mihomo 管理套件：面板 + 核心 + 配置工具，装进 LuCI（服务 → MTUN-XD）'
 URL = 'https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD'
@@ -452,7 +454,7 @@ def changelog_section(ver):
         text = io.open(path, encoding='utf-8').read()
     except OSError:
         return ''
-    # 标题可能带后缀（`## 2026.11.05（未发布）`）：只按版本号精确匹配会把整节吞掉
+    # 标题可能带后缀（`## 1.1.0（未发布）`）：只按版本号精确匹配会把整节吞掉
     m = re.search(r'^## %s[^\n]*\n(.*?)(?=^## |^# |\Z)' % re.escape(ver), text, re.M | re.S)
     return m.group(1).strip() if m else ''
 
@@ -862,33 +864,25 @@ def pkg_version(fn):
 
 
 def ver_key(v):
-    """排序键：旧日期 (0, y, m, d, ...) 永远早于 SemVer (1, x, y, z, ...)。
-
-    兼容旧日期版本、-rN 打包修订与 SemVer 预发布；build metadata (+...) 不参与排序。
-    """
+    """SemVer 排序键：支持 -rN 打包修订与预发布；build metadata (+...) 不参与排序。"""
     s = str(v or '').strip()
     if s[:1] in ('v', 'V'):
         s = s[1:]
     s = re.sub(r'-r\d+$', '', s)      # 固件集成包 -rN 是打包修订，不参与优先级
     s = s.split('+', 1)[0]             # build metadata 不参与优先级
-    md = re.match(r'^(\d{4})\.(\d{1,2})\.(\d{1,2})$', s)
-    if md:
-        y, mo, d = (int(x) for x in md.groups())
-        if 1 <= mo <= 12 and 1 <= d <= 31:
-            return (0, y, mo, d, 1, ())
-    m = re.match(r'^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$', s)
+    m = re.match(r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(.+))?$', s)
     if not m:
         return None
     core = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     pre = m.group(4)
     if pre is None:
-        return (1,) + core + (1, ())
+        return core + (1, ())
     ids = []
     for part in pre.split('.'):
         if not part:
             return None
         ids.append((0, int(part)) if part.isdigit() else (1, part))
-    return (1,) + core + (0, tuple(ids))
+    return core + (0, tuple(ids))
 
 
 def keep_pkgs(names, current=None):

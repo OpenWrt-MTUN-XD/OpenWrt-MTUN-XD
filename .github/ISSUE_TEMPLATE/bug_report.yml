@@ -22,7 +22,7 @@ body:
     attributes:
       label: 套件版本
       description: '`mtun-xd version` 的输出'
-      placeholder: 2026.12.16
+      placeholder: 1.0.1
     validations:
       required: true
 

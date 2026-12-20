@@ -5,7 +5,7 @@
 #   mtun-xd status       当前内核 / 面板 / 工具
 #   mtun-xd core --bg    升级内核（按 CPU 档位测算，无法启动则自动回滚）
 #   mtun-xd ui   --bg    升级面板（metacubexd 官方最新）
-#   mtun-xd update-panel  只换面板（核心 / 配置工具不碰；老机器恢复官方原版也走它）
+#   mtun-xd update-panel  只换面板（核心 / 配置工具不碰）
 #   mtun-xd tool --bg    重装 / 升级配置工具（从它自己那边拉）
 #   mtun-xd console --bg 升级控制台本体 + 配置工具（捆绑一次；核心 / 面板不碰）
 #   mtun-xd seed-panel   重写面板的 config.js（后端自动填）
@@ -885,25 +885,6 @@ upgrade_core() {   # 换成最新（带回滚）
 }
 
 # ── 面板 ──────────────────────────────────────────────────────────────────
-# 旧版本（≤ 8.8.4）替换过面板入口 chunk 里的测速链接常量。装过旧版本的机器版本号没变，
-# 光看「已是最新」会跳过下载、点重置还是旧值 ⇒ 认一眼：入口 chunk 里有 hicloud，或
-# 有 cp.cloudflare 且没有 gstatic（官方只有 gstatic），就是被改过 → 重下一份官方原版。
-# ⚠️ 只重下官方产物，不改内容、不碰 localStorage —— 跟「干涉面板」是两回事。
-panel_patched() {
-    local ent
-    [ -f "$UI/index.html" ] || return 1
-    ent=$(grep -o 'src="\./_nuxt/[^"?]*\.js"' "$UI/index.html" | head -1 | cut -d'"' -f2)
-    [ -n "$ent" ] && [ -f "$UI/$ent" ] || return 1
-    if grep -qF 'connectivitycheck.platform.hicloud.com/generate_204' "$UI/$ent"; then
-        return 0
-    fi
-    if grep -qF 'cp.cloudflare.com/generate_204' "$UI/$ent" && \
-       ! grep -qF 'www.gstatic.com/generate_204' "$UI/$ent"; then
-        return 0
-    fi
-    return 1
-}
-
 # 面板换完把两条 CGI 链接重新指过去，返回 0 = 都通，1 = 至少一条没挂上。
 # ⚠️ 只看 `[ -x ]` 不够：旧链接还指着上一版文件时它一样是「可执行」的，页面看着正常、
 #    点「载入配置文件」却打到不存在的脚本上。必须核对链接**目标本身**（readlink）。
@@ -946,7 +927,7 @@ ensure_panel_tool() {
 }
 
 upgrade_ui() {
-    local ver pv path restore=0 had_cfg=0 got want
+    local ver pv path had_cfg=0 got want
     # ⚠️ 先把 config.js 按本地现状铺一遍：它只依赖本地文件，跟"能不能问到面板新版本"无关。
     #    放在联网查询前面是因为 latest_tag 失败会直接 return 1，把后面那趟铺一起跳过
     #    （否则会留下"包文件/版本号都是新的、config.js 还是旧的" ⇒ 面板照旧闪登录界面）。
@@ -962,23 +943,14 @@ upgrade_ui() {
     # ⚠️ GitHub 的 tag 带 v（v1.273.1），面板里读出来的不带（1.273.1）→ 比之前先把 v 抹掉。
     # 跳之前照样跑一遍 seed_panel_cfg：那些修补（后端地址）是幂等的。
     if [ -f "$UI/index.html" ] && [ -n "$pv" ] && [ "${pv#v}" = "${ver#v}" ]; then
-        # 版本一样、但面板文件被老版本改过 → 重下一份官方原版盖回去。
-        if panel_patched; then
-            restore=1
-        else
-            seed_panel_cfg
-            ensure_panel_tool
-            say "✔ 面板：已是 ${ver#v}"
-            return 0
-        fi
+        seed_panel_cfg
+        ensure_panel_tool
+        say "✔ 面板：已是 ${ver#v}"
+        return 0
     fi
     # ⚠️ 「当前 → 最新」只在真不一样时才打（一样的上面已经 return 了）；
     #    两边都把 v 抹掉 —— 别出现 1.273.1 → v1.273.1。
-    if [ "$restore" = 1 ]; then
-        say "→ 面板：恢复官方原版"
-    else
-        say "→ 面板：拉取 ${ver#v}"
-    fi
+    say "→ 面板：拉取 ${ver#v}"
     need_kb "$TMP" 10000 "面板" && need_kb "$BASE" 20000 "面板" || return 1
     path="MetaCubeX/metacubexd/releases/download/$ver/compressed-dist.tgz"
     want=$(release_asset_sha MetaCubeX/metacubexd "$ver" compressed-dist.tgz 2>/dev/null) || want=''
@@ -1016,7 +988,7 @@ upgrade_ui() {
     fi
     # ⚠️ tag 写错会一直错：包内容和现有面板同版本时不要再换一遍。
     #    这条是唯一提示：上游标记 / 包内实为 / 已校验压进一行，不再单独告警。
-    if [ "$restore" != 1 ] && [ -n "$pv" ] && [ "${got#v}" = "${pv#v}" ]; then
+    if [ -n "$pv" ] && [ "${got#v}" = "${pv#v}" ]; then
         say "✔ 面板：已装 ${got#v}（上游标记 ${ver#v}，SHA-256 已校验；内容相同，未替换）"
         seed_panel_cfg
         ensure_panel_tool

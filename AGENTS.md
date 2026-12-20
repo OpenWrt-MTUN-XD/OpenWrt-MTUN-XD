@@ -96,8 +96,9 @@ git diff --check
 - **改脚本 / 样式 / 文档可以直接推**：推送本身不触发发版 —— release 工作流只有在 `APP_VERSION` 变化时才会真正发布（版本没变时 `prepare` 判 `release=false` 直接跳过）。
 - **只有用户明确说「发版 / 发」时才更新 `APP_VERSION`**。「顺手改版本号」才是发版的唯一触发点。
 - **版本号采用 SemVer**：`vMAJOR.MINOR.PATCH`（Git tag / Release / 界面），`APP_VERSION` 带 `v`，`PKG_VERSION`、包版本与程序内部版本不带 `v`。开发测试可用 `-alpha.N` / `-beta.N` / `-rc.N` 预发布标识，优先级低于同核心正式版。发布版本不使用 `+build metadata`：`APP_VERSION` 含 `+` 会被 `build.py` 拒绝（比较器仍容错忽略 `+...`）。
-- **套件与配置工具共用一个版本号**：配置工具不再单独设版本，`mtun-xd status` 只显示一行 `MTUN-XD：vX.Y.Z`。正式版本号不得包含日期，构建日期与提交 SHA 分开记录；历史日期 tag 已清理，当前只保留 SemVer tag，已发布 tag 永不改写。
+- **套件与配置工具共用一个版本号**：配置工具不再单独设版本，`mtun-xd status` 只显示一行 `MTUN-XD：vX.Y.Z`。正式版本号不得包含日期，构建日期与提交 SHA 分开记录；当前只保留 SemVer tag，已发布 tag 永不改写。
 - **GitHub Release 标题统一为 `MTUN-XD vX.Y.Z`**。已发布的 Git tag 永不覆盖、不修改；有问题就发布新版本。
+- **不恢复 1.0.0 前的版本兼容**：旧日期→SemVer 首次迁移只保留 `install.sh` 的安装迁移路径（v1.0.1 行为）；版本比较、版本保留、旧界面/旧 console 桥接、旧面板修补均按当前 SemVer 实现，不再新增旧日期或 8.x 分支。`tests/test_package.py` 有对应残留护栏。
 - **source release commit 与 CI bot 的 `dist: vX.Y.Z` 提交是两次提交**：本地 release commit 只含版本、CHANGELOG、源码、文档与测试，**不带 `dist/`**；CI 全部闸门通过后另行提交 `dist: vX.Y.Z`（含 `dist/` 与 `install.sh`）。不要把两者合成一次提交，也不要本地预生成 bot 的 dist 提交。
 - **CGI 抽检**：`mihomo-apply` 不在 ipk/apk 内（由生成器 kit 安装），包检只能查 `usr/sbin/mtun-xd`；装完必须在真机 `/www/cgi-bin/mihomo-apply` 抽查一次 —— 无 `docker` / `CONTAINER` / `pidof` / `'/mihomo/'`，且判活委托 `mtun-xd core-state`。
 - 提交前确认没有把版本号顺手改掉（`git diff generator/app/state.js` 应为空，除非本次就是发版）。

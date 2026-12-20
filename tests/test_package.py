@@ -710,50 +710,22 @@ def main():
 
     # dist 的保留策略：当前版 + 上一版，两种外壳都要留
     names = [
-        '%s-8.9.36.apk' % NAME, '%s_8.9.36_all.ipk' % NAME,
-        '%s-8.9.35.apk' % NAME, '%s_8.9.35_all.ipk' % NAME,
-        '%s-8.9.34.apk' % NAME, '%s_8.9.34_all.ipk' % NAME,
+        '%s-1.2.4.apk' % NAME, '%s_1.2.4_all.ipk' % NAME,
+        '%s-1.2.3.apk' % NAME, '%s_1.2.3_all.ipk' % NAME,
+        '%s-1.2.2.apk' % NAME, '%s_1.2.2_all.ipk' % NAME,
         'install.sh', 'latest.txt',
     ]
-    kept = build_mod.keep_pkgs(names, '8.9.36')
-    want = {'%s-8.9.36.apk' % NAME, '%s_8.9.36_all.ipk' % NAME,
-            '%s-8.9.35.apk' % NAME, '%s_8.9.35_all.ipk' % NAME}
+    kept = build_mod.keep_pkgs(names, '1.2.4')
+    want = {'%s-1.2.4.apk' % NAME, '%s_1.2.4_all.ipk' % NAME,
+            '%s-1.2.3.apk' % NAME, '%s_1.2.3_all.ipk' % NAME}
     check(kept == want, 'dist 只留当前版 + 上一版', ','.join(sorted(kept)))
-    check(build_mod.keep_pkgs(['%s-8.9.36.apk' % NAME], '8.9.36') == {'%s-8.9.36.apk' % NAME},
+    check(build_mod.keep_pkgs(['%s-1.2.4.apk' % NAME], '1.2.4') == {'%s-1.2.4.apk' % NAME},
           '还没有上一版时只留当前')
 
-    # 旧日期版本属于上一命名空间：1.0.0 必须把 2027.01.28 当上一版保留，不能误删
-    names_old = [
-        '%s-2027.01.27.apk' % NAME, '%s_2027.01.27_all.ipk' % NAME,
-        '%s-2027.01.28.apk' % NAME, '%s_2027.01.28_all.ipk' % NAME,
-        '%s-1.0.0.apk' % NAME, '%s_1.0.0_all.ipk' % NAME,
-    ]
-    kept_old = build_mod.keep_pkgs(names_old, '1.0.0')
-    want_old = {'%s-1.0.0.apk' % NAME, '%s_1.0.0_all.ipk' % NAME,
-                '%s-2027.01.28.apk' % NAME, '%s_2027.01.28_all.ipk' % NAME}
-    check(kept_old == want_old,
-          '1.0.0 保留上一版 2027.01.28 两种包并淘汰 2027.01.27', ','.join(sorted(kept_old)))
-    td_old = tempfile.mkdtemp(prefix='mtun-dist-old-')
-    try:
-        for n in names_old:
-            open(os.path.join(td_old, n), 'wb').close()
-        saved_ver = build_mod.VERSION
-        build_mod.VERSION = '1.0.0'
-        try:
-            prev_100 = build_mod.previous_version(td_old)
-        finally:
-            build_mod.VERSION = saved_ver
-        check(prev_100 == '2027.01.28',
-              'previous_version(1.0.0) 返回 2027.01.28', prev_100)
-        build_mod.tidy_pkgs(td_old, kept_old)
-        left_old = {n for n in os.listdir(td_old) if n.endswith(('.apk', '.ipk'))}
-        check(left_old == want_old,
-              '1.0.0 发布清理保留上一版 2027.01.28 的两种包', ','.join(sorted(left_old)))
-    finally:
-        shutil.rmtree(td_old, ignore_errors=True)
     td_prev = tempfile.mkdtemp(prefix='mtun-dist-prev-')
     try:
-        for n in names_old + ['%s-%s.apk' % (NAME, ver), '%s_%s_all.ipk' % (NAME, ver)]:
+        for n in ('%s-1.0.0.apk' % NAME, '%s_1.0.0_all.ipk' % NAME,
+                  '%s-%s.apk' % (NAME, ver), '%s_%s_all.ipk' % (NAME, ver)):
             open(os.path.join(td_prev, n), 'wb').close()
         prev_cur = build_mod.previous_version(td_prev)
         check(prev_cur == '1.0.0',
@@ -783,6 +755,34 @@ def main():
     up_js_path = os.path.join(ROOT, 'package/www/luci-static/resources/view/mtun-xd/upgrade.js')
     up_js = open(up_js_path, encoding='utf-8').read() if os.path.exists(up_js_path) else ''
     check("'MTUN-XD': 'console'" in up_js, '维护中心读取 MTUN-XD 版本行')
+
+    # ── 1.0.0 之前的代码 / 历史残留清理 ─────────────────────────────────────
+    build_src = open(os.path.join(ROOT, 'build.py'), encoding='utf-8').read()
+    changelog_src = open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8').read()
+    kit_src = open(os.path.join(ROOT, 'generator/deploy/generator.sh'), encoding='utf-8').read()
+    template_src = open(os.path.join(ROOT, '.github/ISSUE_TEMPLATE/bug_report.yml'),
+                        encoding='utf-8').read()
+    check(not os.path.exists(os.path.join(ROOT, 'r2.json')),
+          '旧 GitHub 审计快照 r2.json 已从仓库移除')
+    changelog_heads = re.findall(r'^## (.+)$', changelog_src, re.M)
+    check('1.0.0' in changelog_heads and all(
+              build_mod.SEMVER_RE.match(h) and build_mod.ver_key(h) >= build_mod.ver_key('1.0.0')
+              for h in changelog_heads),
+          'CHANGELOG 仅保留 1.0.0 起的 SemVer 版本段落')
+    check('8.9.11' not in build_src and 'VERSION = _generator_version()' in build_src and
+          '无法从 generator/app/state.js 读取 APP_VERSION' in build_src,
+          'build.py 移除 8.9.11 兜底，APP_VERSION 缺失时明确报错')
+    check('panel_patched' not in sbin_src and '8.8.4' not in sbin_src,
+          '移除 ≤8.8.4 面板测速链接修补与恢复分支')
+    check("'控制台': 'console'" not in up_js and 'isLegacyDate' not in up_js and
+          '|控制台' not in up_js,
+          '维护中心移除旧「控制台」状态行与旧日期比较分支')
+    check('SI="$BASE/install.sh"' not in kit_src and 'console) upgrade_console' not in kit_src and
+          'function isdate' not in kit_src,
+          'generator.sh 移除旧套件 install.sh 回退与旧日期比较分支')
+    suite_block = template_src.split('id: suite-version', 1)[-1].split('- type:', 1)[0]
+    check(bool(re.search(r'placeholder: \d+\.\d+\.\d+', suite_block)),
+          'Issue 模板套件版本占位符改为 SemVer')
 
     # ── 终端输出排版：标题/结论前不允许自带空行（交互输出用真终端验证过，这里做静态兜底）──
     check("printf '\\n▶" not in sbin_src and "printf '\\n▶" not in inst_src,
@@ -833,10 +833,8 @@ def main():
           'SemVer 预发布排序：alpha < beta < rc < 正式版')
     check(build_mod.ver_key('1.0.0-r1') == build_mod.ver_key('1.0.0'),
           '-rN 打包修订不参与版本优先级')
-    check(build_mod.ver_key('2027.01.28-r1') == build_mod.ver_key('2027.01.28'),
-          '旧日期 -rN 同样归一')
-    check(build_mod.ver_key('2027.01.27') < build_mod.ver_key('2027.01.28') < build_mod.ver_key('1.0.0-alpha.1'),
-          '旧日期始终早于 SemVer，且旧日期之间保持日期顺序')
+    check(build_mod.ver_key('2027.01.28') is None,
+          '旧日期命名不再参与 SemVer 排序')
     check(build_mod.ver_key('1.0.0+exp.sha-123') == build_mod.ver_key('1.0.0'),
           '+build metadata 不参与版本优先级')
     check(build_mod.apk_pkg_version('1.0.0-alpha.2') == '1.0.0_alpha2' and
@@ -867,9 +865,9 @@ def main():
     elif not norm_fn or not base_fn:
         check(False, '版本归一行为断言未执行：无法提取 norm_ver / ver_base，不能计为通过')
     else:
-        vs = ['v1.0.0', '1.0.0-r1', '2027.01.28-r1', '1.0.0-beta.1-r1',
+        vs = ['v1.0.0', '1.0.0-r1', '1.0.0-beta.1-r1',
               '1.0.0_beta1', '1.0.0_beta1-r2', '1.0.0_alpha2', '1.0.0_rc1']
-        ws = ['1.0.0', '1.0.0', '2027.01.28', '1.0.0-beta.1',
+        ws = ['1.0.0', '1.0.0', '1.0.0-beta.1',
               '1.0.0-beta.1', '1.0.0-beta.1', '1.0.0-alpha.2', '1.0.0-rc.1']
         outs = {}
         sh_env = dict(os.environ, PATH=os.path.dirname(sh_bin) + os.pathsep + os.environ.get('PATH', ''))

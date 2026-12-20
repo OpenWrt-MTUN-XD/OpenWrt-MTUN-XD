@@ -24,8 +24,6 @@ BASE='https://mtun-xd.wxcircle.top'
 U="$BASE/mihomo-deploy.zip"
 # ⚠️ 没有 unzip 的机器走这份（tar 一定有）。同一份内容，只是外壳不同。
 UT="$BASE/mihomo-deploy.tar.gz"
-# ⚠️ 老套件没有 console 子命令时，自己去拉一份 install.sh（见 self_upgrade_suite）
-SI="$BASE/install.sh"
 # ⚠️ 下载地址可以被覆盖：套件（MTUN-XD）直接把自己下好的包用 `MIHOMO_KIT_FILE`
 #    指过来（不走这里），也支持用 `MIHOMO_KIT_URL` / `MIHOMO_KIT_TAR_URL` 换地址。
 U="${MIHOMO_KIT_URL:-$U}"
@@ -390,15 +388,13 @@ gen_tool_password(){
     fi
 }
 
-# ── 老机器上「工具升级」顺手把控制台也升上来 ────────────────────────────────
-# 新界面有「控制台升级」，但旧界面上那个按钮还叫「工具升级」—— 不在这儿接一把，那台永远停在
-# 旧界面：点一次只换了 kit，包本身没动。判据：套件装着、且它报的版本跟 kit 的版本不一样。
+# ── kit 比已装套件新时，顺手把控制台也升上来 ──────────────────────────────
+# 套件装着、且它报的版本比 kit 旧时，复用套件的 console 子命令完成升级。
 # ⚠️ MIHOMO_KIT_NO_SELFUPGRADE=1 是递归闸：install.sh 收尾会再调 tool → generator，那一趟不能
 #    再触发一次升级。
 # ⚠️ MTUN_XD_LOCKED=1：锁在我们手上，子进程别再抢。
 BRIDGED=0
 # ver_gt <a> <b>：a 比 b 新返回 0。
-#   · 旧日期（20xx.yy.zz）永远早于任意 SemVer；旧日期之间按年月日比
 #   · SemVer：去前导 v、尾部 -rN、忽略 +metadata；按 major/minor/patch 与预发布优先级比较
 ver_gt() {
     awk -v A="$1" -v B="$2" '
@@ -408,13 +404,6 @@ ver_gt() {
         p = index(s, "+")
         if (p > 0) s = substr(s, 1, p - 1)
         return s
-    }
-    function isdate(s,    d) {
-        if (s !~ /^20[0-9][0-9]\.[0-9][0-9]?\.[0-9][0-9]?$/) return 0
-        split(s, d, ".")
-        if (d[2] + 0 < 1 || d[2] + 0 > 12) return 0
-        if (d[3] + 0 < 1 || d[3] + 0 > 31) return 0
-        return 1
     }
     function precmp(pa, pb,    na, nb, i, xa, xb, ia, ib) {
         na = split(pa, ia, ".")
@@ -440,19 +429,6 @@ ver_gt() {
     }
     BEGIN {
         a = norm(A); b = norm(B)
-        da = isdate(a); db = isdate(b)
-        if (da || db) {
-            if (da && !db) exit 1
-            if (!da && db) exit 0
-            na = split(a, xa, "."); nb = split(b, xb, ".")
-            for (i = 1; i <= 3; i++) {
-                va = (i <= na) ? xa[i] + 0 : 0
-                vb = (i <= nb) ? xb[i] + 0 : 0
-                if (va > vb) exit 0
-                if (va < vb) exit 1
-            }
-            exit 1
-        }
         if (a !~ /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/ ||
             b !~ /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/) exit 1
         pa = index(a, "-"); pb = index(b, "-")
@@ -477,38 +453,16 @@ ver_gt() {
 self_upgrade_suite(){
     [ -x /usr/sbin/mtun-xd ] || return 0
     [ "${MIHOMO_KIT_NO_SELFUPGRADE:-0}" = 1 ] && return 0
-    local cur kitv tmp
+    local cur kitv
     cur=$(/usr/sbin/mtun-xd version 2>/dev/null)
     kitv=$(awk -F"'" '/APP_VERSION/ {print $2; exit}' "$G/state.js" 2>/dev/null | sed 's/^v//')
     [ -n "$cur" ] && [ -n "$kitv" ] || return 0
     [ "$cur" = "$kitv" ] && return 0
-    # ⚠️ 只升不降：旧日期 kit（2027.01.28）在已装 SemVer 套件（v1.0.0）时属于更旧版本，
-    #    不能因为「版本不一样」就触发「顺手升级」把控制台降级；只有 kit 按 SemVer 规则
-    #    真的更新才动手。
+    # ⚠️ 只升不降：只有 kit 按 SemVer 规则真的更新才动手，不能把控制台降级。
     ver_gt "$kitv" "$cur" || return 0
     echo "→ 控制台：升级到 $kitv"
-    if grep -q 'console) upgrade_console' /usr/sbin/mtun-xd 2>/dev/null; then
-        # 新套件：直接用它的 console（它自己会拉 install.sh，而且会先拷一份再覆盖自己）
-        BRIDGED=1
-        MTUN_XD_LOCKED=1 /usr/sbin/mtun-xd console
-        return 0
-    fi
-    # 老套件没有 console 子命令：自己拉 install.sh 走 pkg 模式。
-    # ⚠️ 放后台、隔两秒再执行：调用本脚本的旧套件进程仍在读取 /usr/sbin/mtun-xd，而 install.sh
-    #    会原地覆盖它 —— 前台跑等于一边读一边被换（老版本没自我拷贝那套）。
-    tmp=$(mktemp /tmp/mihomo-install.XXXXXX 2>/dev/null) || return 0
-    if curl -fsSL --retry 2 --connect-timeout 15 -m 60 --user-agent "Mozilla/5.0" \
-            -o "$tmp" "$SI" 2>/dev/null; then
-        echo "→ 控制台：升级在后台继续（装完刷新页面）"
-        ( sleep 2
-          MIHOMO_KIT_NO_SELFUPGRADE=1 MTUN_XD_LOCKED=1 MTUN_XD_CONSOLE=1 \
-              sh "$tmp" pkg >> /tmp/mtun-xd.log 2>&1
-          rm -f "$tmp"
-        ) >/dev/null 2>&1 &
-    else
-        rm -f "$tmp"
-        echo "⚠️ 控制台：安装脚本下载失败（网络异常）"
-    fi
+    BRIDGED=1
+    MTUN_XD_LOCKED=1 /usr/sbin/mtun-xd console
     return 0
 }
 
@@ -698,7 +652,7 @@ install_gen(){
         /usr/sbin/mtun-xd seed-panel >/dev/null 2>&1 || true
     fi
 
-    # 老界面只有「工具升级」—— 顺手把控制台正文升上来（版本不一致才动）
+    # kit 比已装套件新时，顺手把控制台也升上来（版本不一致才动）
     self_upgrade_suite
 
     # ⚠️ 绿点挂上去时 mount_button 顺手把 index.html 里 `config.js?v=` 也换掉了，所以不用再让用户

@@ -256,7 +256,7 @@ generator/app/state.js
 APP_VERSION
 ```
 
-`APP_VERSION` 采用 SemVer 并带 `v` 前缀（如 `v1.0.0`，预发布如 `v1.1.0-beta.1`），是 **MTUN-XD 套件与配置工具共用的唯一版本号**；配置工具不再单独设版本。`PKG_VERSION`、包版本、`dist/latest.txt` 去掉 `v` 后必须一致，GitHub tag 为 `vX.Y.Z`、Release 标题为 `MTUN-XD vX.Y.Z`。正式版本号不带日期，构建日期与提交 SHA 单独记录；历史日期 tag 已清理，当前仅保留 SemVer tag，已发布 tag 永不覆盖。
+`APP_VERSION` 采用 SemVer 并带 `v` 前缀（如 `v1.0.0`，预发布如 `v1.1.0-beta.1`），是 **MTUN-XD 套件与配置工具共用的唯一版本号**；配置工具不再单独设版本。`PKG_VERSION`、包版本、`dist/latest.txt` 去掉 `v` 后必须一致，GitHub tag 为 `vX.Y.Z`、Release 标题为 `MTUN-XD vX.Y.Z`。正式版本号不带日期，构建日期与提交 SHA 单独记录；当前仅保留 SemVer tag，已发布 tag 永不覆盖。
 
 ## 构建与测试
 

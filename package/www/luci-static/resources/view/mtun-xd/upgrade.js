@@ -415,8 +415,7 @@ return view.extend({
 		return root;
 	},
 
-	// `mtun-xd status` 输出内核 / 面板 / MTUN-XD 三行；旧版还有「控制台」「配置工具」两行，
-	// 这里兼容「MTUN-XD」与旧「控制台」，其余行（监听…）一律忽略。
+	// `mtun-xd status` 输出内核 / 面板 / MTUN-XD 三行；其余行（监听…）一律忽略。
 	refreshStatus: function (els) {
 		var self = this;
 		var setP = function (kind, state, label) {
@@ -424,9 +423,9 @@ return view.extend({
 		};
 		return fs.exec(C.SCRIPT, ['status']).then(function (res) {
 			var txt = ((res && res.stdout) || '').replace(/\s+$/, '');
-			var map = { '内核': 'core', '面板': 'ui', 'MTUN-XD': 'console', '控制台': 'console' };
+			var map = { '内核': 'core', '面板': 'ui', 'MTUN-XD': 'console' };
 			txt.split('\n').forEach(function (line) {
-				var m = /^(内核|面板|MTUN-XD|控制台)：\s*(.*)$/.exec(line);
+				var m = /^(内核|面板|MTUN-XD)：\s*(.*)$/.exec(line);
 				if (!m) return;
 				var el = els[map[m[1]]];
 				if (!el) return;
@@ -487,9 +486,6 @@ return view.extend({
 		var normalizeVer = function (v) {
 			return String(v || '').trim().replace(/^v/i, '').replace(/-r\d+$/, '').split('+')[0];
 		};
-		var isLegacyDate = function (v) {
-			return /^20\d{2}\.(0?[1-9]|1[0-2])\.(0?[1-9]|[12]\d|3[01])$/.test(normalizeVer(v));
-		};
 		var cmpVer = function (a, b) {
 			var pa = verParts(a), pb = verParts(b);
 			if (!pa || !pb) return 0;
@@ -513,16 +509,7 @@ return view.extend({
 		var newer = function (latest, current) {
 			var l = normalizeVer(latest), c = normalizeVer(current);
 			if (!l || !c) return false;
-			// 旧日期版本（如 2027.01.28）与首个 SemVer 版本之间：SemVer 更新。
-			if (isLegacyDate(c) && !isLegacyDate(l)) return true;
-			if (isLegacyDate(l) && !isLegacyDate(c)) return false;
-			if (verParts(l) && verParts(c)) return cmpVer(l, c) > 0;
-			var a = l.split('.').map(function (x) { return parseInt(x, 10) || 0; });
-			var b = c.split('.').map(function (x) { return parseInt(x, 10) || 0; });
-			for (var i = 0; i < Math.max(a.length, b.length); i++) {
-				if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
-			}
-			return false;
+			return !!(verParts(l) && verParts(c)) && cmpVer(l, c) > 0;
 		};
 		var jobs = Object.keys(urls).map(function (kind) {
 			return fetch(urls[kind], { cache: 'no-store' }).then(function (r) {

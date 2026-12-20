@@ -284,10 +284,28 @@ def build_ipk(files):
 
 # ── apk：传到路由器上用 Alpine 的 apk.static 造，再造好拉回来 ────────────
 # 元数据 / 参数只写一份：本机 Linux 那条和 SSH 到路由器那条共用，改一处忘一处就会打出两种包。
+def apk_pkg_version(v=None):
+    """APK 元数据版本映射：SemVer 的 -alpha.N/-beta.N/-rc.N → Alpine 的 _alphaN/_betaN/_rcN。
+
+    apk-tools 不接受 `1.0.0-beta.1` 这种 `-` 预发布写法；文件名 / tag / latest.txt 仍用 SemVer。
+    """
+    ver = (VERSION if v is None else str(v)).strip()
+    if ver[:1] in ('v', 'V'):
+        ver = ver[1:]
+    ver = ver.split('+', 1)[0]
+    core, sep, pre = ver.partition('-')
+    if not sep:
+        return core
+    m = re.match(r'^(alpha|beta|rc)\.(\d+)$', pre)
+    if not m:
+        raise SystemExit('✘ APK 不支持该 SemVer 预发布标识：%s（仅支持 -alpha.N / -beta.N / -rc.N）' % pre)
+    return '%s_%s%s' % (core, m.group(1), m.group(2))
+
+
 def apk_args(out):
     return [
         '-I', 'name:%s' % NAME,
-        '-I', 'version:%s' % VERSION,
+        '-I', 'version:%s' % apk_pkg_version(),
         '-I', 'arch:noarch',
         '-I', 'description:%s' % DESC,
         '-I', 'license:MIT',
@@ -835,25 +853,33 @@ def pkg_version(fn):
 
 
 def ver_key(v):
-    """SemVer 排序键：正式版 > rc > beta > alpha；旧日期版本与 -rN 后缀也能比较。"""
+    """排序键：旧日期 (0, y, m, d, ...) 永远早于 SemVer (1, x, y, z, ...)。
+
+    兼容旧日期版本、-rN 打包修订与 SemVer 预发布；build metadata (+...) 不参与排序。
+    """
     s = str(v or '').strip()
     if s[:1] in ('v', 'V'):
         s = s[1:]
     s = re.sub(r'-r\d+$', '', s)      # 固件集成包 -rN 是打包修订，不参与优先级
     s = s.split('+', 1)[0]             # build metadata 不参与优先级
+    md = re.match(r'^(\d{4})\.(\d{1,2})\.(\d{1,2})$', s)
+    if md:
+        y, mo, d = (int(x) for x in md.groups())
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            return (0, y, mo, d, 1, ())
     m = re.match(r'^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$', s)
     if not m:
         return None
     core = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     pre = m.group(4)
     if pre is None:
-        return core + (1, ())
+        return (1,) + core + (1, ())
     ids = []
     for part in pre.split('.'):
         if not part:
             return None
         ids.append((0, int(part)) if part.isdigit() else (1, part))
-    return core + (0, tuple(ids))
+    return (1,) + core + (0, tuple(ids))
 
 
 def keep_pkgs(names, current=None):

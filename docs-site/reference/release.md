@@ -19,13 +19,25 @@ MTUN-XD 自 `v1.0.0` 起采用 [Semantic Versioning 2.0.0](https://semver.org/la
 | Minor | 次版本 | 向后兼容的新增功能 |
 | Patch | 修订版本 | Bug 修复、优化 |
 
+### APK 预发布版本映射
+
+apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以下方式映射；文件名、Git tag、GitHub Release 与 `dist/latest.txt` 仍使用 SemVer：
+
+| SemVer（tag / 文件名 / latest.txt） | APK 包内部版本 |
+| --- | --- |
+| `1.0.0-alpha.1` | `1.0.0_alpha1` |
+| `1.0.0-beta.1` | `1.0.0_beta1` |
+| `1.0.0-rc.1` | `1.0.0_rc1` |
+
+安装器、`mtun-xd status` 与维护中心读取 APK 包版本时会映射回 SemVer 再比较；IPK 的 `Version` 字段直接使用 SemVer。APK 仅支持 `-alpha.N`、`-beta.N`、`-rc.N` 这三种预发布标识，其他 SemVer 预发布写法会在构建 APK 时直接报错。以上映射用于 `build.py` 发布的独立 APK；OpenWrt 固件集成编译（`openwrt/Makefile`）沿用 `PKG_VERSION`，预发布版本需按目标 SDK 的包版本语法单独验证。
+
 ### 版本规则
 
 - 版本号唯一来源是 `generator/app/state.js` 的 `APP_VERSION`；`openwrt/Makefile` 的 `PKG_VERSION` 去掉前导 `v` 后必须与之一致。
 - 配置工具不单独设版本号：配置工具状态栏、`mtun-xd status` 的 `MTUN-XD` 行、维护中心与 GitHub Release 都使用同一个 MTUN-XD 版本。
 - 正式版本号不包含日期；构建日期、提交 SHA 与版本号分开记录。
 - 已发布的 Git tag 永不覆盖、不修改；有问题就发布新版本。
-- 历史日期版本（如 `v2027.01.28`）保留原 tag 不动；从旧版本升级到首个 SemVer 版本时，维护中心会正常提示更新。
+- 历史日期版本（如 `v2027.01.28`）保留原 tag 不动；旧包里的维护中心仍运行旧代码，不会自动提示 `v1.0.0`，需手动重新执行一次 `install.sh` 安装 `v1.0.0`；从 `v1.0.0` 起维护中心按 SemVer 规则比较版本。
 - 预发布版本用于开发与公开测试，在 GitHub Release 上标记为 pre-release，不作为正式稳定版。
 
 ## 发布链路

@@ -13,6 +13,8 @@ sh /tmp/mtun-xd-install.sh
 
 配置与内核均无变化时，安装器不重启内核。
 
+从旧日期版本（如 `2027.01.28`）升级到 `v1.0.0` 需手动重新执行一次安装脚本；已安装的旧版维护中心仍运行旧代码，不会自动提示该更新。从 `v1.0.0` 起，维护中心按 SemVer 规则比较版本。
+
 ## 只更新面板
 
 ```sh
@@ -45,4 +47,4 @@ mtun-xd version
 mtun-xd status
 ```
 
-输出三行，依次为内核、面板、MTUN-XD。MTUN-XD 版本取自套件版本（`state.js` 的 `APP_VERSION`，与包版本一致）；配置工具随套件发布，不单独显示版本。面板来自上游 MetaCubeX/metacubexd，版本独立演进，不要求与套件对齐。
+输出三行，依次为内核、面板、MTUN-XD。MTUN-XD 版本优先取包管理器登记的套件版本并去除固件包的 `-rN` 后缀；包登记缺失时回退到 `state.js` 的 `APP_VERSION`。配置工具随套件发布，不单独显示版本。面板来自上游 MetaCubeX/metacubexd，版本独立演进，不要求与套件对齐。

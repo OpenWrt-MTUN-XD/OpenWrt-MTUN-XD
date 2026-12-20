@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = 'luci-app-mtun-xd'
@@ -716,6 +717,30 @@ def main():
     check(build_mod.keep_pkgs(['%s-8.9.36.apk' % NAME], '8.9.36') == {'%s-8.9.36.apk' % NAME},
           '还没有上一版时只留当前')
 
+    # 旧日期版本属于上一命名空间：1.0.0 必须把 2027.01.28 当上一版保留，不能误删
+    names_old = [
+        '%s-2027.01.27.apk' % NAME, '%s_2027.01.27_all.ipk' % NAME,
+        '%s-2027.01.28.apk' % NAME, '%s_2027.01.28_all.ipk' % NAME,
+        '%s-1.0.0.apk' % NAME, '%s_1.0.0_all.ipk' % NAME,
+    ]
+    kept_old = build_mod.keep_pkgs(names_old, '1.0.0')
+    want_old = {'%s-1.0.0.apk' % NAME, '%s_1.0.0_all.ipk' % NAME,
+                '%s-2027.01.28.apk' % NAME, '%s_2027.01.28_all.ipk' % NAME}
+    check(kept_old == want_old,
+          '1.0.0 保留上一版 2027.01.28 两种包并淘汰 2027.01.27', ','.join(sorted(kept_old)))
+    td_old = tempfile.mkdtemp(prefix='mtun-dist-old-')
+    try:
+        for n in names_old:
+            open(os.path.join(td_old, n), 'wb').close()
+        check(build_mod.previous_version(td_old) == '2027.01.28',
+              'previous_version(1.0.0) 返回 2027.01.28', build_mod.previous_version(td_old))
+        build_mod.tidy_pkgs(td_old, kept_old)
+        left_old = {n for n in os.listdir(td_old) if n.endswith(('.apk', '.ipk'))}
+        check(left_old == want_old,
+              '1.0.0 发布清理保留上一版 2027.01.28 的两种包', ','.join(sorted(left_old)))
+    finally:
+        shutil.rmtree(td_old, ignore_errors=True)
+
     # ── CHANGELOG 必须真的写了这一版 ───────────────────────────────────────
     # ⚠️ 必须调 build.py 的生产函数，别在这儿另写一份正则：两边规则一分家，
     #    测试就会在「发版说明要丢整节」的那一刻恰好变绿（比没有断言更糟）。
@@ -777,10 +802,58 @@ def main():
           'SemVer 预发布排序：alpha < beta < rc < 正式版')
     check(build_mod.ver_key('1.0.0-r1') == build_mod.ver_key('1.0.0'),
           '-rN 打包修订不参与版本优先级')
+    check(build_mod.ver_key('2027.01.28-r1') == build_mod.ver_key('2027.01.28'),
+          '旧日期 -rN 同样归一')
+    check(build_mod.ver_key('2027.01.27') < build_mod.ver_key('2027.01.28') < build_mod.ver_key('1.0.0-alpha.1'),
+          '旧日期始终早于 SemVer，且旧日期之间保持日期顺序')
+    check(build_mod.ver_key('1.0.0+exp.sha-123') == build_mod.ver_key('1.0.0'),
+          '+build metadata 不参与版本优先级')
+    check(build_mod.apk_pkg_version('1.0.0-alpha.2') == '1.0.0_alpha2' and
+          build_mod.apk_pkg_version('1.0.0-beta.1') == '1.0.0_beta1' and
+          build_mod.apk_pkg_version('1.0.0-rc.1') == '1.0.0_rc1' and
+          build_mod.apk_pkg_version('1.0.0') == '1.0.0',
+          'APK 包版本映射：SemVer 预发布 → Alpine 后缀')
+    try:
+        build_mod.apk_pkg_version('1.0.0-preview.1')
+        apk_reject_ok = False
+    except SystemExit:
+        apk_reject_ok = True
+    check(apk_reject_ok, 'APK 不支持的 SemVer 预发布标识在构建前被拒绝')
     check(build_mod.release_title() == 'MTUN-XD v%s' % ver,
           'GitHub Release 标题为 MTUN-XD vX.Y.Z', build_mod.release_title())
     check('**版本**：`v%s`' % ver in build_mod.release_body([]),
           'Release 正文使用 vX.Y.Z 版本号')
+
+    # 版本归一：mtun-xd norm_ver 与 install.sh ver_base 必须同口径（含 APK 预发布回读）
+    def _shell_fn(src, name):
+        m = re.search(r'^%s\(\) \{.*?^\}' % re.escape(name), src, re.M | re.S)
+        return m.group(0) if m else ''
+    norm_fn = _shell_fn(sbin_src, 'norm_ver')
+    base_fn = _shell_fn(inst_src, 'ver_base')
+    check(bool(norm_fn) and bool(base_fn), '能取出 mtun-xd norm_ver 与 install.sh ver_base')
+    if sh_bin and norm_fn and base_fn:
+        vs = ['v1.0.0', '1.0.0-r1', '2027.01.28-r1', '1.0.0-beta.1-r1',
+              '1.0.0_beta1', '1.0.0_beta1-r2', '1.0.0_alpha2', '1.0.0_rc1']
+        ws = ['1.0.0', '1.0.0', '2027.01.28', '1.0.0-beta.1',
+              '1.0.0-beta.1', '1.0.0-beta.1', '1.0.0-alpha.2', '1.0.0-rc.1']
+        outs = {}
+        sh_env = dict(os.environ, PATH=os.path.dirname(sh_bin) + os.pathsep + os.environ.get('PATH', ''))
+        for label, fn, fname in (('mtun-xd', norm_fn, 'norm_ver'), ('install.sh', base_fn, 'ver_base')):
+            script = fn + '\nfor x in ' + ' '.join(vs) + '; do printf "%s\\n" "$(' + fname + ' "$x")"; done'
+            r = subprocess.run([sh_bin, '-c', script], env=sh_env, capture_output=True,
+                               encoding='utf-8', errors='replace')
+            outs[label] = (r.stdout or '').splitlines()
+        check(outs.get('mtun-xd') == ws and outs.get('install.sh') == ws,
+              '版本归一行为：v/-rN/APK 预发布回读，两处口径一致',
+              str(outs))
+    else:
+        check(True, '版本归一行为断言（跳过：没有 sh）')
+    check('norm_ver "$v"' in sbin_src and 'norm_ver "$(installed_pkg_ver 2>/dev/null)"' in sbin_src,
+          'mtun-xd 读取包版本后统一走 norm_ver')
+    check('cur=$(ver_base "$(installed_ver)")' in inst_src and
+          'elif [ "$cur" = "$latest" ]' in inst_src and
+          'gotver=$(ver_base "$(installed_ver)")' in inst_src,
+          'install.sh 版本比较统一走 ver_base')
 
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:

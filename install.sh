@@ -247,7 +247,13 @@ installed_ver() {
 
 # 版本号只比「主体部分」：apk 里固件集成包会带 -r1，仓库包不带；
 # 直接字符串比会把「已经装好」判成失败（2026-11 实测）。
-ver_base() { printf '%s' "$1" | sed 's/^v//; s/-r[0-9][0-9]*$//'; }
+# APK 的 _alphaN/_betaN/_rcN 回读为 SemVer 预发布；与 mtun-xd 的 norm_ver 同口径。
+ver_base() {
+    printf '%s' "$1" | sed -e 's/^v//' -e 's/-r[0-9][0-9]*$//' \
+        -e 's/_alpha\([0-9][0-9]*\)$/-alpha.\1/' \
+        -e 's/_beta\([0-9][0-9]*\)$/-beta.\1/' \
+        -e 's/_rc\([0-9][0-9]*\)$/-rc.\1/'
+}
 
 # 装完要验的几样：命令行、LuCI 菜单、LuCI 的三个 view + 它们的公共件 ——
 # 缺 menu 项时该页 404；缺 view / common.js 时相应页面空白或 404。
@@ -308,7 +314,7 @@ fi
 [ -n "$tag" ] || die "套件：最新版本号获取失败（无法连接 GitHub）—— 可手动下载安装包后安装，见 README"
 # 两边都抹掉 v 再比（GitHub 的 tag 带 v，apk/opkg 里装出来的不带）
 latest="${tag#v}"
-cur=$(installed_ver)
+cur=$(ver_base "$(installed_ver)")
 
 # 包文件名按**刚查到的 latest** 拼（不再用脚本里写死的版本，见文件头那段）
 if [ "$PM" = apk ]; then
@@ -506,7 +512,7 @@ if [ "$ONLY_PKG" = 1 ]; then
     rm -rf /tmp/luci-modulecache 2>/dev/null
     # ⚠️ 打实际装上的版本，别打 $latest —— CF 还在发旧包时，apk/opkg 会打一句"没事干"就退了，
     #    那时候打 $latest 就是撒谎。
-    gotver=$(installed_ver)
+    gotver=$(ver_base "$(installed_ver)")
     # ⚠️ pkg 模式不跑 postinst，但界面/主题必须跟上，否则永远停在旧版。三步都幂等：
     #    seed-panel 纯本地；expose ensure 只在没挂好时动；tool 每次都重下一份 kit。
     kitok=1
@@ -585,7 +591,7 @@ if [ -f /etc/init.d/mihomo.apk-new ]; then
 fi
 chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo /etc/init.d/mtun-xd-selfcheck 2>/dev/null
 /etc/init.d/mtun-xd-selfcheck enable >/dev/null 2>&1 || true
-ui_ok "已安装 luci-app-mtun-xd $(installed_ver)"
+ui_ok "已安装 luci-app-mtun-xd $(ver_base "$(installed_ver)")"
 
 # ⚠️ 装完再核对那三项：postinst 里的 setup 若因网络未完成（仅告警、不失败），
 #    此处补执行一次 —— 避免留下「包在、三项全缺」的机器。
@@ -626,7 +632,7 @@ fi
 
 # ⚠️ CF 刚部署完那一小瞬，静态文件可能还是上一版：`apk add` 对"看起来已经装了"的同版本
 #    包会直接说没事干 → 实际装的还是旧版。只在版本不一致时点一句，不给正常安装加噪音。
-gotver=$(installed_ver)
+gotver=$(ver_base "$(installed_ver)")
 if [ -n "$gotver" ] && [ "$(ver_base "$gotver")" != "$(ver_base "$latest")" ]; then
     say "⚠️ 套件：实际版本仍为 $gotver（CDN 可能仍在分发旧包）—— 请等待约一分钟后重新执行"
 fi

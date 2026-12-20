@@ -1211,10 +1211,10 @@ install_tool() {
         #    单独跑 `mtun-xd tool` 不比对：那时套件可能本来就落后于配置工具，比了会误报。
         if [ "${MTUN_XD_CONSOLE:-0}" = 1 ]; then
             local sv tv
-            sv=$(installed_pkg_ver 2>/dev/null)
-            tv=$(sed -n "s/.*APP_VERSION *= *'\(v[^']*\)'.*/\1/p" "$UI/config/state.js" 2>/dev/null | head -1)
-            if [ -n "$sv" ] && [ -n "$tv" ] && [ "v$sv" != "$tv" ]; then
-                say "✘ 配置工具：装到 $tv，套件是 v$sv —— CDN 可能仍在发布中"
+            sv=$(norm_ver "$(installed_pkg_ver 2>/dev/null)")
+            tv=$(norm_ver "$(sed -n "s/.*APP_VERSION *= *'\(v[^']*\)'.*/\1/p" "$UI/config/state.js" 2>/dev/null | head -1)")
+            if [ -n "$sv" ] && [ -n "$tv" ] && [ "$sv" != "$tv" ]; then
+                say "✘ 配置工具：装到 v$tv，套件是 v$sv —— CDN 可能仍在发布中"
                 say "  → 1–2 分钟后重跑 mtun-xd tool 即可对齐"
                 return 1
             fi
@@ -1502,11 +1502,8 @@ show_status() {
     cv=$(installed_pkg_ver)
     tv=$(sed -n "s/.*APP_VERSION *= *'\(v[^']*\)'.*/\1/p" "$UI/config/state.js" 2>/dev/null | head -1)
     if [ -n "$cv" ]; then
-        cv=$(printf '%s' "$cv" | sed 's/-r[0-9][0-9]*$//')
-        case "$cv" in
-            v*) echo "MTUN-XD：$cv" ;;
-            *)  echo "MTUN-XD：v$cv" ;;
-        esac
+        cv=$(norm_ver "$cv")
+        echo "MTUN-XD：v$cv"
     elif [ -n "$tv" ]; then
         echo "MTUN-XD：$tv"
     elif [ -f "$UI/config/index.html" ]; then
@@ -1565,14 +1562,25 @@ install_geodata() {
     return 0
 }
 
+# 版本归一：去前导 v 与固件包 -rN；APK 的 _alphaN/_betaN/_rcN 回读为 SemVer 预发布。
+# install.sh 的 ver_base 必须与这里同口径（tests/test_package.py 对照两处）。
+norm_ver() {
+    printf '%s' "${1:-}" | sed -e 's/^v//' -e 's/-r[0-9][0-9]*$//' \
+        -e 's/_alpha\([0-9][0-9]*\)$/-alpha.\1/' \
+        -e 's/_beta\([0-9][0-9]*\)$/-beta.\1/' \
+        -e 's/_rc\([0-9][0-9]*\)$/-rc.\1/'
+}
+
 # 本机装的是哪一版（LuCI 三个页面右上角那个版本标记问的就是它）。
 # ⚠️ 现问包管理器，别写死 —— apk / opkg 两种机器，而且升级后要跟着变。
-installed_pkg_ver() {  # 
+installed_pkg_ver() {
+    local v
     if command -v apk >/dev/null 2>&1; then
-        apk list -I luci-app-mtun-xd 2>/dev/null             | sed -n 's/^luci-app-mtun-xd-\([^ ]*\) .*/\1/p' | head -1
+        v=$(apk list -I luci-app-mtun-xd 2>/dev/null | sed -n 's/^luci-app-mtun-xd-\([^ ]*\) .*/\1/p' | head -1)
     else
-        opkg info luci-app-mtun-xd 2>/dev/null | sed -n 's/^Version: *//p' | head -1
+        v=$(opkg info luci-app-mtun-xd 2>/dev/null | sed -n 's/^Version: *//p' | head -1)
     fi
+    norm_ver "$v"
 }
 
 # 包在数据库里还挂着吗（文件在 ≠ 包装着：固件升级会把登记刷掉）

@@ -477,14 +477,18 @@ return view.extend({
 			return m ? m[1] : '';
 		};
 		var verParts = function (v) {
-			var s = String(v || '').trim().replace(/^v/i, '');
-			if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(s)) return null;
-			var core = s.split('+')[0].split('-')[0].split('.').map(function (x) { return parseInt(x, 10); });
-			var pre = s.indexOf('-') >= 0 ? s.split('+')[0].split('-').slice(1).join('-').split('.') : null;
+			var s = String(v || '').trim().replace(/^v/i, '').replace(/-r\d+$/, '').split('+')[0];
+			if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(s)) return null;
+			var hyphen = s.indexOf('-');
+			var core = (hyphen >= 0 ? s.slice(0, hyphen) : s).split('.').map(function (x) { return parseInt(x, 10); });
+			var pre = hyphen >= 0 ? s.slice(hyphen + 1).split('.') : null;
 			return { core: core, pre: pre };
 		};
+		var normalizeVer = function (v) {
+			return String(v || '').trim().replace(/^v/i, '').replace(/-r\d+$/, '').split('+')[0];
+		};
 		var isLegacyDate = function (v) {
-			return /^20\d{2}\.(0?[1-9]|1[0-2])\.(0?[1-9]|[12]\d|3[01])$/.test(String(v || '').replace(/^v/i, ''));
+			return /^20\d{2}\.(0?[1-9]|1[0-2])\.(0?[1-9]|[12]\d|3[01])$/.test(normalizeVer(v));
 		};
 		var cmpVer = function (a, b) {
 			var pa = verParts(a), pb = verParts(b);
@@ -507,7 +511,7 @@ return view.extend({
 			return 0;
 		};
 		var newer = function (latest, current) {
-			var l = String(latest || '').replace(/^v/i, ''), c = String(current || '').replace(/^v/i, '');
+			var l = normalizeVer(latest), c = normalizeVer(current);
 			if (!l || !c) return false;
 			// 旧日期版本（如 2027.01.28）与首个 SemVer 版本之间：SemVer 更新。
 			if (isLegacyDate(c) && !isLegacyDate(l)) return true;

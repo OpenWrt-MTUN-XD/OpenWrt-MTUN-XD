@@ -873,6 +873,46 @@ def main():
           'gotver=$(ver_base "$(installed_ver)")' in inst_src,
           'install.sh 版本比较统一走 ver_base')
 
+    # 旧日期→SemVer 首次迁移：opkg 必须显式允许降级；apk 本地包天然降级，走普通 add。
+    legacy_fn = _shell_fn(inst_src, 'legacy_to_semver')
+    opkg_fn = _shell_fn(inst_src, 'opkg_install_pkg')
+    apk_fn = _shell_fn(inst_src, 'apk_install_pkg')
+    check(all([legacy_fn, opkg_fn, apk_fn]), '能取出旧日期迁移判断与包安装命令辅助函数')
+    if not sh_bin:
+        check(False, '旧日期迁移命令选择断言未执行：找不到 sh，不能计为通过')
+    elif not all([legacy_fn, opkg_fn, apk_fn]):
+        check(False, '旧日期迁移命令选择断言未执行：辅助函数抽取失败，不能计为通过')
+    else:
+        cases = [
+            ('2027.01.28', '1.0.1', True),
+            ('2027.01.28-r1', '1.0.1', True),
+            ('1.0.0', '1.0.1', False),
+            ('1.0.0', '1.0.0', False),
+            ('2027.01.28', '2027.01.29', False),
+        ]
+        helper_src = '\n'.join([base_fn, legacy_fn, opkg_fn, apk_fn])
+        rows = '\n'.join('cur=%s; latest=%s; opkg_install_pkg /tmp/pkg; apk_install_pkg /tmp/pkg'
+                         % (c, l) for c, l, _ in cases)
+        script = helper_src + '\npm() { printf "%s\\n" "$*"; }\n' + rows + '\n'
+        mig_env = dict(os.environ, PATH=os.path.dirname(sh_bin) + os.pathsep + os.environ.get('PATH', ''))
+        r = subprocess.run([sh_bin, '-c', script], env=mig_env, capture_output=True,
+                           encoding='utf-8', errors='replace')
+        got_lines = (r.stdout or '').splitlines()
+        want_lines = []
+        for c, l, legacy in cases:
+            want_lines.append('opkg install %s/tmp/pkg' % ('--force-downgrade ' if legacy else ''))
+            want_lines.append('apk add --no-scripts --allow-untrusted %s/tmp/pkg'
+                              % ('' if legacy else '--force-reinstall '))
+        check(got_lines == want_lines, '旧日期→SemVer 迁移命令选择正确（opkg force-downgrade / apk 普通 add）',
+              str(got_lines))
+        check('legacy_to_semver()' in inst_src and
+              'opkg install --force-downgrade' in inst_src and
+              inst_src.count('opkg_install_pkg "$TMP/$FILE"') == 2 and
+              inst_src.count('apk_install_pkg "$TMP/$FILE"') == 1,
+              'opkg 两条安装分支均接入 --force-downgrade 迁移路径，apk 接入迁移 helper')
+        check('安装失败（版本不一致：已装 $(installed_ver)，期望 $latest）' in inst_src,
+              'opkg 安装后立即校验版本，拒绝静默继续半更新')
+
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:
         h1 = hashlib.sha256(open(ipk, 'rb').read()).hexdigest()

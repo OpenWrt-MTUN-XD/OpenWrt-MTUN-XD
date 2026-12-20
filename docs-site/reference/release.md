@@ -63,6 +63,13 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 - 每条只描述一个主要变更；使用简体中文、中文标点，列表末尾不加句号
 - 只记录相对上一正式版本的实际变化，不写内部开发过程、测试过程及未合并的修改
 
+### 旧日期版本迁移
+
+- opkg 按自身版本顺序会把旧日期版本（如 `2027.01.28`）判为高于 `1.0.x`，普通 `opkg install` 会打印 `Not downgrading ...` 并跳过安装
+- 安装器仅在「当前是旧日期版本、目标是 SemVer 版本」时给 `opkg install` 加 `--force-downgrade`；opkg 仍走升级路径，旧包 `prerm` 收到 `upgrade <新版本>`
+- apk 的本地包安装天然允许降级（实测输出 `Downgrading ...`），旧日期→SemVer 走普通 `apk add`，不叠加 `--force-reinstall`
+- 安装完成后立即校验实际包版本；未达到目标版本就失败停止，不继续 setup，避免留下「旧套件 + 新配置工具」的半更新状态
+
 ## 资产
 
 - `luci-app-mtun-xd-<版本>.apk`

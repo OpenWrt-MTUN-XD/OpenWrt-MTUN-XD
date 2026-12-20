@@ -24,11 +24,11 @@ describe('index.html 结构', () => {
     expect(count(/<label\b/g)).toBe(count(/<\/label>/g));
   });
 
-  test('SS UDP over TCP 位于基础设置，保活间隔控件已移除', () => {
+  test('UDP转TCP 位于基础设置，保活间隔控件已移除', () => {
     const basic = html.slice(html.indexOf('id="basic-panel"'), html.indexOf('id="adv-panel"'));
     const adv = html.slice(html.indexOf('id="adv-panel"'));
     expect(basic).toContain('id="ss-uot"');
-    expect(basic).toContain('for="ss-uot">SS UDP over TCP</label>');
+    expect(basic).toContain('for="ss-uot">UDP转TCP</label>');
     expect(basic).toContain('将 Shadowsocks 节点的 UDP 封装进 TCP，需要服务端支持 UOT。');
     expect(adv).not.toContain('id="ss-uot"');
     expect(html).not.toContain('id="keep-alive-interval"');

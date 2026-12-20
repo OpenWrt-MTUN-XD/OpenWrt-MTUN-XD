@@ -730,7 +730,7 @@
       for (var i = 0; i < active.length; i++) {
         // 一律带 ip-version：三种模式的节点文本必须逐字一致。它跟本地 IPv6 开关
         // 不是一回事 —— 官方文档写的是"代理软件出站使用的 ip 版本"。
-        // 第三个参数：界面的「SS UDP over TCP」总开关，只在 ss 渲染分支生效。
+        // 第三个参数：界面的「UDP转TCP」总开关，只在 ss 渲染分支生效。
         L.push.apply(L, MH.proxyToYaml(active[i], true, this.ss_uot));
         if (i < active.length - 1) A('');
       }

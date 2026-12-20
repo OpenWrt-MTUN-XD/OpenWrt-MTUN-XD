@@ -42,4 +42,38 @@ describe('index.html 结构', () => {
     expect(noteTexts.length).toBeGreaterThanOrEqual(30);
     expect(noteTexts.filter((t) => t.includes('。'))).toEqual([]);
   });
+
+  test('页面元信息、动态提示与确认框统一不使用句号', () => {
+    const stripComments = (src) => src
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('\n')
+      .map((ln) => ln.replace(/(^|[^:])\/\/.*$/, '$1'))
+      .filter((ln) => !/^\s*\*/.test(ln))
+      .join('\n');
+    const files = [
+      '../../index.html',
+      '../../app/apply.js',
+      '../../app/embed.js',
+      '../../app/gate.js',
+      '../../app/main.js',
+      '../../app/secret.js',
+      '../../app/state.js',
+      '../../app/subscription.js',
+      '../../app/theme-hint.js',
+      '../../app/ui.js',
+      '../../app/core/engines.js',
+      '../../app/core/parsers.js',
+      '../../app/core/render.js',
+      '../../app/core/util.js',
+      '../../app/core/yaml-load.js',
+      '../../app/core/yaml.js',
+      '../../deploy/btn.js',
+    ];
+    const hits = files.filter((rel) => {
+      const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      return stripComments(src).includes('。');
+    });
+    expect(hits).toEqual([]);
+  });
 });

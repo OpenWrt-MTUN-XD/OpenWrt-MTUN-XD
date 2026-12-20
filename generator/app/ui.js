@@ -1855,7 +1855,7 @@
   // ── 导入 ────────────────────────────────────────────────────
   function importText(text) {
     if (utf8Bytes(text) > MAX_SUB_BYTES) {
-      toast('内容超过 10 MiB 限制，已终止导入。', 'err');
+      toast('内容超过 10 MiB 限制，已终止导入', 'err');
       return false;
     }
     var placeholder = MH.placeholderHint ? MH.placeholderHint(text) : '';
@@ -1881,7 +1881,7 @@
       // 文案别再只说「类型」，否则用户拿着端口写错的 YAML 会被引到错误方向。
       var droppedNodes = MH.yamlDropped ? MH.yamlDropped() : 0;
       if (droppedNodes) {
-        toast(droppedNodes + ' 个节点被跳过（类型不受支持 / 主机或端口不合法 / 缺少必填凭据）。', 'err');
+        toast(droppedNodes + ' 个节点被跳过（类型不受支持 / 主机或端口不合法 / 缺少必填凭据）', 'err');
         return false;
       }
       // 全是 SS-2022 但密钥不对：内核会直接拒载整份配置，所以这类节点只能丢；
@@ -1889,7 +1889,7 @@
       var badKeys = MH.badKeys ? MH.badKeys() : 0;
       if (badKeys) {
         var info = (MH.badKeyInfo && MH.badKeyInfo().length) ? '（' + MH.badKeyInfo().join('；') + '）' : '';
-        toast(badKeys + ' 个 SS-2022 节点的密钥格式或长度不对（需 16/32 字节的 base64），已全部跳过。' + info, 'err');
+        toast(badKeys + ' 个 SS-2022 节点的密钥格式或长度不对（需 16/32 字节的 base64），已全部跳过' + info, 'err');
         return false;
       }
       var hint = MH.formatHint ? MH.formatHint(text) : '';
@@ -1897,7 +1897,7 @@
         toast(hint, 'err');
         return false;
       }
-      toast('未检测到有效节点，请检查分享链接或订阅内容。', 'err');
+      toast('未检测到有效节点，请检查分享链接或订阅内容', 'err');
       return false;
     }
     var added = MH.addNodes(state, nodes);
@@ -1921,12 +1921,12 @@
       // 防御性分支：正常流程在 !nodes.length 时已带原因早退，这里理论上恒 ≥1；
       // 留着是为了将来若有人改掉早退，也不会说出「0 个节点均已存在」这种话。
       toast(nodes.length
-        ? ('未新增节点，解析出的 ' + nodes.length + ' 个节点均已存在。' + note)
-        : ('没有解析出可用节点。' + note), 'warn');
+        ? ('未新增节点，解析出的 ' + nodes.length + ' 个节点均已存在' + note)
+        : ('没有解析出可用节点' + note), 'warn');
     } else if (added < nodes.length) {
-      toast('已成功导入 ' + added + ' 个节点，跳过 ' + (nodes.length - added) + ' 个重复节点。' + note, 'ok');
+      toast('已成功导入 ' + added + ' 个节点，跳过 ' + (nodes.length - added) + ' 个重复节点' + note, 'ok');
     } else {
-      toast('已成功导入 ' + added + ' 个节点。' + note, 'ok');
+      toast('已成功导入 ' + added + ' 个节点' + note, 'ok');
     }
     return true;
   }
@@ -1969,7 +1969,7 @@
     pruneRules();
     renderRuleList();
     afterNodeChange();
-    toast('节点列表已清空。', 'ok');
+    toast('节点列表已清空', 'ok');
   }
 
   /**
@@ -1992,7 +1992,7 @@
     // ⚠️ 先看大小再读：readAsText 是整个读进内存，几 MB 的订阅会把标签页卡死 / OOM，
     //    等读完再判长度就晚了。
     if (file.size > MAX_SUB_BYTES) {
-      toast('文件超过 10 MiB 限制，已终止导入。', 'err');
+      toast('文件超过 10 MiB 限制，已终止导入', 'err');
       return;
     }
     var note = $('file-note');
@@ -2016,7 +2016,7 @@
       }
       finish(text);
     };
-    reader.onerror = function () { toast('文件读取失败，请检查文件后重试。', 'err'); };
+    reader.onerror = function () { toast('文件读取失败，请检查文件后重试', 'err'); };
     reader.readAsText(file, 'utf-8');
   }
 
@@ -2130,7 +2130,7 @@
     //    点一下就把他发出去的工具密码作废了。先问一句（取消 = 什么都不做，参数照样抹掉）。
     var go = true;
     try {
-      if (root.confirm) go = root.confirm('要通过链接更换密码？' + String.fromCharCode(10, 10) + '换完，发出去的旧密码立刻作废。');
+      if (root.confirm) go = root.confirm('要通过链接更换密码？' + String.fromCharCode(10, 10) + '换完，发出去的旧密码立刻作废');
     } catch (e) { go = true; }
     try {
       var clean = q.replace(/[?&]rotate=1(&|$)/g, '&').replace(/^&/, '?').replace(/[?&]$/, '');
@@ -2429,7 +2429,7 @@
     }
     on($('links-add'), 'click', function () {
       var text = $('links-input').value.trim();
-      if (!text) return toast('请先粘贴至少一条节点链接。', 'err');
+      if (!text) return toast('请先粘贴至少一条节点链接', 'err');
       // 失败（超限 / 解析不出来 / 没节点）时**保留**用户粘的内容，别让他白粘一遍
       if (importText(text)) {
         $('links-input').value = '';
@@ -2621,7 +2621,7 @@
 
     // 预览区操作
     on($('copy-btn'), 'click', function () {
-      if (!generated) return toast('当前没有可复制的配置文本。', 'err');
+      if (!generated) return toast('当前没有可复制的配置文本', 'err');
       copyText(generated);
     });
     on($('download-btn'), 'click', function () {
@@ -2648,7 +2648,7 @@
   function copyText(text) {
     if (root.navigator.clipboard && root.navigator.clipboard.writeText) {
       root.navigator.clipboard.writeText(text)
-        .then(function () { toast('已复制配置文本。', 'ok'); })
+        .then(function () { toast('已复制配置文本', 'ok'); })
         .catch(function () { fallbackCopy(text); });
     } else {
       fallbackCopy(text);

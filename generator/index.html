@@ -59,7 +59,7 @@
       <label class="field-label field-label--flush" for="file-input">上传文件</label>
       <input type="file" id="file-input" accept=".txt,.yaml,.yml,.json,.conf,.list,.sub,.base64" hidden>
       <button class="btn" id="file-btn" type="button">选择文件</button>
-      <p class="hint">支持 TXT、YAML、YML、JSON 格式文件，以及节点分享链接和 Base64 订阅内容。</p>
+      <p class="hint">支持 TXT、YAML、YML、JSON 格式文件，以及节点分享链接和 Base64 订阅内容</p>
       <p class="hint" id="file-note"></p>
 
       <div class="form-divider"></div>
@@ -77,12 +77,12 @@
           autocomplete="off" spellcheck="false">
         <button class="btn" id="sub-fetch" type="button">拉取订阅</button>
       </div>
-      <p class="hint" id="sub-note">一次性拉取；地址不会保存，也不会自动更新。</p>
+      <p class="hint" id="sub-note">一次性拉取；地址不会保存，也不会自动更新</p>
 
       <div class="form-divider"></div>
 
       <label class="field-label" for="links-input">粘贴链接</label>
-      <p class="hint">每行一条节点链接；也可以直接粘贴整段订阅内容（Base64 / Clash YAML / sing-box JSON）。</p>
+      <p class="hint">每行一条节点链接；也可以直接粘贴整段订阅内容（Base64 / Clash YAML / sing-box JSON）</p>
 
       <div class="input-row">
         <textarea class="field-input mono" id="links-input" rows="1"
@@ -140,13 +140,13 @@
           <div class="field">
             <label class="field-label" for="global-proxy">代理模式</label>
             <div class="check"><input type="checkbox" id="global-proxy"> 全局代理</div>
-            <p class="hint">所有网络流量均通过代理转发。</p>
+            <p class="hint">所有网络流量均通过代理转发</p>
           </div>
 
           <div class="field">
             <label class="field-label" for="webrtc">WebRTC 防泄露</label>
             <div class="check"><input type="checkbox" id="webrtc"> 启用</div>
-            <p class="hint">WebRTC STUN 请求通过默认出口。</p>
+            <p class="hint">WebRTC STUN 请求通过默认出口</p>
           </div>
           <div class="field">
             <label class="field-label" for="blklist">广告拦截</label>
@@ -166,12 +166,12 @@
           <div class="field">
             <label class="field-label" for="start-ip">起始 IP</label>
             <input class="field-input" id="start-ip" type="text" spellcheck="false" placeholder="2">
-            <p class="hint">设置内网 IP 分组的起始地址。</p>
+            <p class="hint">设置内网 IP 分组的起始地址</p>
           </div>
           <div class="field">
             <label class="field-label" for="ips-per-node">每节点 IP 数</label>
             <input class="field-input" id="ips-per-node" type="number" min="1" step="1" placeholder="1">
-            <p class="hint">顺延范围内的内网 IP 将使用相同的节点。</p>
+            <p class="hint">顺延范围内的内网 IP 将使用相同的节点</p>
           </div>
         </div>
         <div class="grid">
@@ -196,7 +196,7 @@
         <div class="field" id="default-node-field">
           <label class="field-label" for="default-node">默认出口</label>
           <select class="field-input" id="default-node"></select>
-          <p class="hint" id="default-node-hint">未匹配规则的流量将通过此节点转发。</p>
+          <p class="hint" id="default-node-hint">未匹配规则的流量将通过此节点转发</p>
         </div>
         <div class="field" id="strategy-field" hidden>
           <p class="group-title" id="strategy-title">出口策略 · 按组设置</p>
@@ -214,7 +214,7 @@
         <div class="rules-main">
           <h3 class="group-title">自定义规则</h3>
           <p class="card-desc">目标支持域名或 IP。动作可指定代理节点或直连，优先级高于内置规则。</p>
-          <p class="hint rules-empty-hint">导入节点后可添加自定义规则。</p>
+          <p class="hint rules-empty-hint">导入节点后可添加自定义规则</p>
           <div class="input-row">
             <input class="field-input" id="rule-target" type="text" placeholder="example.com 或 10.0.0.0/8" spellcheck="false">
             <div class="ms" id="rule-action">
@@ -229,7 +229,7 @@
           </div>
           <div class="chips" id="rule-list"></div>
           <p class="hint" id="rule-type-hint">域名生成 <code>DOMAIN</code>（精确）；<code>*.example.com</code> 或 <code>.example.com</code> 生成 <code>DOMAIN-SUFFIX</code>（含子域）。公网 IP 生成 <code>IP-CIDR</code><span id="ipv6-rule-hint"> / <code>IP-CIDR6</code></span>（按目标）；
-            内网 IP 自动生成 <code>SRC-IP-CIDR</code>（按来源，即这台设备怎么走）。</p>
+            内网 IP 自动生成 <code>SRC-IP-CIDR</code>（按来源，即这台设备怎么走）</p>
           <p class="hint">选 2 个以上节点：这几个节点分摊负载；默认每个网站独立用一个节点，要叠加带宽就勾上面的「叠加轮询」</p>
         </div>
         <div class="rules-common" id="rules-common">
@@ -263,12 +263,12 @@
             <input class="field-input" id="secret" type="text" autocomplete="off" spellcheck="false">
             <button class="btn" id="secret-gen" type="button" title="生成一串随机密码">随机</button>
           </div>
-          <p class="hint">默认 <code>123456</code>。可以点「随机」换一个。空格、引号、反斜杠会被忽略（写盘链路不做转义）。</p>
+          <p class="hint">默认 <code>123456</code>。可以点「随机」换一个。空格、引号、反斜杠会被忽略（写盘链路不做转义）</p>
         </div>
         <div class="field">
           <label class="field-label" for="port">UI 端口</label>
           <input class="field-input" id="port" type="number" min="1" max="65535" step="1">
-          <p class="hint">控制面板监听端口，默认 9090。</p>
+          <p class="hint">控制面板监听端口，默认 9090</p>
         </div>
         <div class="field">
           <label class="field-label" for="controller-listen">监听地址</label>
@@ -304,7 +304,7 @@
         <div class="field" id="ss-uot-field">
           <label class="field-label" for="ss-uot">UDP转TCP</label>
           <div class="check"><input type="checkbox" id="ss-uot"> 启用</div>
-          <p class="hint">将 Shadowsocks 节点的 UDP 封装进 TCP，需要服务端支持 UOT。</p>
+          <p class="hint">将 Shadowsocks 节点的 UDP 封装进 TCP，需要服务端支持 UOT</p>
         </div>
         <div class="field">
           <label class="field-label" for="unified-delay">统一延迟</label>
@@ -358,33 +358,33 @@
         <div class="field">
           <label class="field-label">自动路由</label>
           <div class="check"><input type="checkbox" id="auto-route"> 启用</div>
-          <p class="hint">自动配置系统路由表，实现流量接管。</p>
+          <p class="hint">自动配置系统路由表，实现流量接管</p>
         </div>
         <div class="field">
           <label class="field-label">自动重定向</label>
           <div class="check"><input type="checkbox" id="auto-redirect"> 启用</div>
-          <p class="hint">将 TCP 流量重定向至 TUN 接口。</p>
+          <p class="hint">将 TCP 流量重定向至 TUN 接口</p>
         </div>
         <div class="field">
           <label class="field-label">自动探测网卡</label>
           <div class="check"><input type="checkbox" id="auto-detect-interface"> 启用</div>
-          <p class="hint">自动检测并选择出口网卡。</p>
+          <p class="hint">自动检测并选择出口网卡</p>
         </div>
         <div class="field">
           <label class="field-label">严格路由</label>
           <div class="check"><input type="checkbox" id="strict-route"> 启用</div>
-          <p class="hint">启用严格路由，防止流量绕过 TUN。</p>
+          <p class="hint">启用严格路由，防止流量绕过 TUN</p>
         </div>
       </div>
     </div>
 
     <div class="card" id="dns-card">
-      <p class="hint" id="dns-region-note" hidden>当前处于回国 / 国内模式，DNS 将使用内置预设，以下自定义设置暂不生效。</p>
+      <p class="hint" id="dns-region-note" hidden>当前处于回国 / 国内模式，DNS 将使用内置预设，以下自定义设置暂不生效</p>
       <div class="grid">
         <div class="field">
           <label class="field-label">DNS 模式</label>
           <div class="check"><input type="checkbox" id="redir-host"> 使用 redir-host</div>
-          <p class="hint">默认 <code>fake-ip</code>。勾选使用 <code>redir-host</code>。</p>
+          <p class="hint">默认 <code>fake-ip</code>。勾选使用 <code>redir-host</code></p>
         </div>
         <div class="field">
           <label class="field-label" for="dns-listen">监听地址</label>

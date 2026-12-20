@@ -29,8 +29,17 @@ describe('index.html 结构', () => {
     const adv = html.slice(html.indexOf('id="adv-panel"'));
     expect(basic).toContain('id="ss-uot"');
     expect(basic).toContain('for="ss-uot">UDP转TCP</label>');
-    expect(basic).toContain('将 Shadowsocks 节点的 UDP 封装进 TCP，需要服务端支持 UOT。');
+    expect(basic).toContain('将 Shadowsocks 节点的 UDP 封装进 TCP，需要服务端支持 UOT');
     expect(adv).not.toContain('id="ss-uot"');
     expect(html).not.toContain('id="keep-alive-interval"');
+  });
+
+  test('界面备注统一不带句末句号', () => {
+    const hintRe = /<([a-z0-9]+)\b[^>]*\bclass="(?:[^"]*\s)?hint(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/\1>/g;
+    const hintTexts = [...html.matchAll(hintRe)]
+      .map((m) => m[2].replace(/<[^>]+>/g, '').trim())
+      .filter(Boolean);
+    expect(hintTexts.length).toBeGreaterThanOrEqual(25);
+    expect(hintTexts.filter((t) => t.endsWith('。'))).toEqual([]);
   });
 });

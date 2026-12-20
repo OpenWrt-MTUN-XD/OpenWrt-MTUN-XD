@@ -2000,7 +2000,7 @@
     function finish(raw) {
       var text = String(raw || '').replace(/^﻿/, '');   // 去掉 BOM
       note.textContent = '已读取 ' + file.name + '（' + formatBytes(utf8Bytes(text)) + '）';
-      if (!importText(text)) note.textContent = '没能从 ' + file.name + ' 导入节点。';
+      if (!importText(text)) note.textContent = '没能从 ' + file.name + ' 导入节点';
     }
     reader.onload = function () {
       var text = String(reader.result || '');

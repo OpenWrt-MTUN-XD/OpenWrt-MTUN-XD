@@ -184,9 +184,9 @@
 
     if (ok && after > before) {
       input.value = '';
-      showNote(routeLabel + '成功，已新增 ' + (after - before) + ' 个节点。');
+      showNote(routeLabel + '成功，已新增 ' + (after - before) + ' 个节点');
     } else if (ok && after === before) {
-      showNote(routeLabel + '，没有新增节点（订阅里这些节点都已存在）。');
+      showNote(routeLabel + '，没有新增节点（订阅里这些节点都已存在）');
     } else {
       var reason = parserReason(text);
       showNote(routeLabel + '，但没有可导入的节点：' + reason);

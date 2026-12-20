@@ -988,6 +988,14 @@ def main():
         _mut('unlisted-file', lambda r, d, p: _write(os.path.join(d, 'stray.txt'), b'stray\n'))
         _mut('sha-entry-missing-file',
              lambda r, d, p: _write(os.path.join(d, 'SHA256SUMS'), ('0' * 64 + '  gone.bin\n').encode(), 'ab'))
+        root_t, dist_t, pkgs_t = _release_fixture(os.path.join(td_gate, 'index-traversal'))
+        _write(os.path.join(root_t, 'outside.apk'), b'outside-fixture\n')
+        with open(os.path.join(dist_t, 'index.html'), 'ab') as f:
+            f.write(b'<a href="../outside.apk">outside</a>\n')
+        rr = run_tool(dist_gate, '--root', root_t, '--version', 'v9.9.9')
+        check(rr.returncode != 0 and '越出 dist' in (rr.stdout or ''),
+              'dist 自洽闸门拒绝：index.html 的 ../ 越界链接（目标存在也拒绝）',
+              (rr.stdout or '')[-160:])
 
         import functools
         import http.server
@@ -1015,6 +1023,15 @@ def main():
         r = _run_cf(dist, dist)
         check(r.returncode == 0 and 'CF 线上对账通过' in (r.stdout or ''),
               'CF 对账工具通过 latest / SHA / 核心包 / install.sh 一致', (r.stdout or '')[-200:])
+
+        root, dist, pkgs = _release_fixture(os.path.join(td_gate, 'cf-r1'))
+        with open(os.path.join(dist, 'SHA256SUMS'), 'a', encoding='ascii', newline='\n') as f:
+            f.write('%s  %s\n' % ('a' * 64, 'luci-app-mtun-xd-9.9.9-r1.apk'))
+            f.write('%s  %s\n' % ('b' * 64, 'luci-app-mtun-xd_9.9.9-r1_all.ipk'))
+        r = _run_cf(dist, dist)
+        check(r.returncode == 0 and 'CF 线上对账通过' in (r.stdout or ''),
+              'CF 对账忽略 manifest 中的 -r1 固件包且不要求其文件存在',
+              (r.stdout or '')[-200:])
 
         root, dist, pkgs = _release_fixture(os.path.join(td_gate, 'cf-latest'))
         serve = os.path.join(td_gate, 'cf-latest-serve')

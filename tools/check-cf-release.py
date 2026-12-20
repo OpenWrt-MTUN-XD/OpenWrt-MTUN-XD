@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CF = 'https://mtun-xd.wxcircle.top'
 PKG_APK_RE = re.compile(r'^luci-app-mtun-xd-(.+)\.apk$')
 PKG_IPK_RE = re.compile(r'^luci-app-mtun-xd_(.+)_all\.ipk$')
-SEMVER_RE = re.compile(r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$')
+SEMVER_RE = re.compile(r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.\d+)?$')
 
 
 def norm_version(v):
@@ -52,7 +52,11 @@ def parse_sums(raw):
 
 
 def core_packages(manifest):
-    """SemVer 核心包（build.py 产出的 APK/IPK；排除日期版本与 -rN 固件包）。"""
+    """SemVer 核心包：只匹配正式版或项目支持的 alpha.N / beta.N / rc.N 预发布。
+
+    日期版本、-r1 固件集成包（luci-app-mtun-xd-<版本>-r1.apk /
+    luci-app-mtun-xd_<版本>-r1_all.ipk）都不纳入 CF 对账的核心包集合。
+    """
     out = []
     for name in manifest:
         m = PKG_APK_RE.match(name) or PKG_IPK_RE.match(name)

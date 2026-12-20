@@ -8,7 +8,8 @@
 
 检查项：
   1. dist/latest.txt == v<version>（默认取 latest.txt 自身）
-  2. dist/index.html 的每个本地链接都存在；当前版本 APK/IPK 必须存在且被引用
+  2. dist/index.html 的每个本地链接都在 dist 目录内且存在（realpath/commonpath 防 ../ 越界）；
+     当前版本 APK/IPK 必须存在且被引用
   3. SHA256SUMS 与 dist 中除自身外的全部常规文件逐字节一致（双向：不缺、不多、不重复）
   4. dist/install.sh 与仓库根 install.sh 字节一致
   5. dist/generator.sh 与 generator/deploy/generator.sh 字节一致
@@ -79,6 +80,8 @@ def check(root, dist=None, version=None):
     else:
         html = read_bytes(index_path).decode('utf-8', 'replace')
         local_links = []
+        unsafe_links = []
+        dist_real = os.path.realpath(dist)
         for raw in LINK_RE.findall(html):
             href = raw.strip()
             if not href or href.startswith(('#', 'http://', 'https://', 'mailto:', 'data:', '//')):
@@ -86,9 +89,23 @@ def check(root, dist=None, version=None):
             rel = href.split('#', 1)[0].split('?', 1)[0]
             while rel.startswith('./'):
                 rel = rel[2:]
-            rel = rel.lstrip('/')
-            if rel:
+            if not rel:
+                continue
+            if rel.startswith('/') or os.path.isabs(rel) or re.match(r'^[A-Za-z]:[\\/]', rel):
+                unsafe_links.append(rel)
+                continue
+            target = os.path.realpath(os.path.join(dist, rel))
+            try:
+                inside = (os.path.normcase(os.path.commonpath([dist_real, target])) ==
+                          os.path.normcase(dist_real))
+            except ValueError:
+                inside = False
+            if not inside:
+                unsafe_links.append(rel)
+            else:
                 local_links.append(rel)
+        if unsafe_links:
+            bad('dist/index.html 存在越出 dist 的本地链接', ','.join(sorted(set(unsafe_links))[:8]))
         uniq = sorted(set(local_links))
         missing_links = [x for x in uniq if not os.path.isfile(os.path.join(dist, x))]
         if missing_links:

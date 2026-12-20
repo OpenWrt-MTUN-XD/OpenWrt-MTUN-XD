@@ -397,23 +397,80 @@ gen_tool_password(){
 #    再触发一次升级。
 # ⚠️ MTUN_XD_LOCKED=1：锁在我们手上，子进程别再抢。
 BRIDGED=0
-# ver_gt <a> <b>：a 比 b 新返回 0（逐段比数字；段数不同按 0 补齐）
+# ver_gt <a> <b>：a 比 b 新返回 0。
+#   · 旧日期（20xx.yy.zz）永远早于任意 SemVer；旧日期之间按年月日比
+#   · SemVer：去前导 v、尾部 -rN、忽略 +metadata；按 major/minor/patch 与预发布优先级比较
 ver_gt() {
-    awk -v a="$1" -v b="$2" 'BEGIN{
-        na = split(a, x, "."); nb = split(b, y, ".");
-        n = (na > nb) ? na : nb;
-        for (i = 1; i <= n; i++) {
-            va = (i <= na) ? x[i] : 0;
-            vb = (i <= nb) ? y[i] : 0;
-            if (va + 0 == va && vb + 0 == vb) {
-                if (va + 0 > vb + 0) exit 0;
-                if (va + 0 < vb + 0) exit 1;
-            } else {
-                if (va > vb) exit 0;
-                if (va < vb) exit 1;
+    awk -v A="$1" -v B="$2" '
+    function norm(s) {
+        sub(/^v/, "", s)
+        sub(/-r[0-9]+$/, "", s)
+        p = index(s, "+")
+        if (p > 0) s = substr(s, 1, p - 1)
+        return s
+    }
+    function isdate(s,    d) {
+        if (s !~ /^20[0-9][0-9]\.[0-9][0-9]?\.[0-9][0-9]?$/) return 0
+        split(s, d, ".")
+        if (d[2] + 0 < 1 || d[2] + 0 > 12) return 0
+        if (d[3] + 0 < 1 || d[3] + 0 > 31) return 0
+        return 1
+    }
+    function precmp(pa, pb,    na, nb, i, xa, xb, ia, ib) {
+        na = split(pa, ia, ".")
+        nb = split(pb, ib, ".")
+        for (i = 1; i <= na || i <= nb; i++) {
+            if (i > na) return -1
+            if (i > nb) return 1
+            xa = ia[i]; xb = ib[i]
+            if (xa ~ /^[0-9]+$/ && xb ~ /^[0-9]+$/) {
+                if (xa + 0 < xb + 0) return -1
+                if (xa + 0 > xb + 0) return 1
+            } else if (xa ~ /^[0-9]+$/) {
+                return -1
+            } else if (xb ~ /^[0-9]+$/) {
+                return 1
+            } else if (xa < xb) {
+                return -1
+            } else if (xa > xb) {
+                return 1
             }
         }
-        exit 1;
+        return 0
+    }
+    BEGIN {
+        a = norm(A); b = norm(B)
+        da = isdate(a); db = isdate(b)
+        if (da || db) {
+            if (da && !db) exit 1
+            if (!da && db) exit 0
+            na = split(a, xa, "."); nb = split(b, xb, ".")
+            for (i = 1; i <= 3; i++) {
+                va = (i <= na) ? xa[i] + 0 : 0
+                vb = (i <= nb) ? xb[i] + 0 : 0
+                if (va > vb) exit 0
+                if (va < vb) exit 1
+            }
+            exit 1
+        }
+        if (a !~ /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/ ||
+            b !~ /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/) exit 1
+        pa = index(a, "-"); pb = index(b, "-")
+        ca = (pa > 0) ? substr(a, 1, pa - 1) : a
+        cb = (pb > 0) ? substr(b, 1, pb - 1) : b
+        na = split(ca, xa, "."); nb = split(cb, xb, ".")
+        for (i = 1; i <= 3; i++) {
+            va = (i <= na) ? xa[i] + 0 : 0
+            vb = (i <= nb) ? xb[i] + 0 : 0
+            if (va > vb) exit 0
+            if (va < vb) exit 1
+        }
+        if (pa <= 0 && pb <= 0) exit 1
+        if (pa <= 0) exit 0
+        if (pb <= 0) exit 1
+        pr = precmp(substr(a, pa + 1), substr(b, pb + 1))
+        if (pr > 0) exit 0
+        exit 1
     }'
 }
 
@@ -425,9 +482,9 @@ self_upgrade_suite(){
     kitv=$(awk -F"'" '/APP_VERSION/ {print $2; exit}' "$G/state.js" 2>/dev/null | sed 's/^v//')
     [ -n "$cur" ] && [ -n "$kitv" ] || return 0
     [ "$cur" = "$kitv" ] && return 0
-    # ⚠️ 只升不降：版本号从 8.9.x 换成日期式（2026.11.1）之后，机器上留着的老人 kit（8.9.67）会被
-    #    判成「版本不一样」，然后「顺手升级」把控制台降级回旧版。这里按段比数字，只有 kit 真的
-    #    更新才动手。
+    # ⚠️ 只升不降：旧日期 kit（2027.01.28）在已装 SemVer 套件（v1.0.0）时属于更旧版本，
+    #    不能因为「版本不一样」就触发「顺手升级」把控制台降级；只有 kit 按 SemVer 规则
+    #    真的更新才动手。
     ver_gt "$kitv" "$cur" || return 0
     echo "→ 控制台：升级到 $kitv"
     if grep -q 'console) upgrade_console' /usr/sbin/mtun-xd 2>/dev/null; then

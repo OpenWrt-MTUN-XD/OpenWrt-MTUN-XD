@@ -1305,6 +1305,13 @@ describe('buildConfig：SS UDP over TCP', () => {
       .toEqual(['SS Legacy', 'SS-Plugin']);
     // ShadowTLS 渲染出来也是 type: ss，但它不是普通 SS 出站，不能跟着加 UOT。
     expect(ps.find((p) => p.name === 'ShadowTLS')['udp-over-tcp']).toBeUndefined();
+    // VMess / VLESS / Trojan / AnyTLS 本身支持 UOT：UDP 已经过 TCP/UOT，
+    // 不能给它们硬加内核不认识的 udp-over-tcp 字段。
+    for (const name of ['VMess-WS', 'VLESS-Reality', 'Trojan-WS', 'AnyTLS']) {
+      const p = ps.find((x) => x.name === name);
+      expect(p.udp, name).toBe(true);
+      expect(p['udp-over-tcp'], name).toBeUndefined();
+    }
   });
 
   test('精准分流和一机一IP 都会搬运 ssUot', () => {

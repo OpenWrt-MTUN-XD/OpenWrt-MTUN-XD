@@ -540,16 +540,7 @@
       I(2, 'cipher: ' + gScalar(String(get(p, 'method', get(p, 'cipher', 'aes-256-gcm'))).toLowerCase()));
       I(2, 'password: ' + yq(get(p, 'password', '')));
       I(2, 'udp: true');
-      // 官网 ss 示例：udp → udp-over-tcp → udp-over-tcp-version → ip-version → plugin。
-      // 不写这两个键，订阅里开了 UDP over TCP 的节点会静默降级。
-      // forceUot：界面「SS UDP over TCP」开关打开时强制写；关掉时仍保留
-      // YAML / 订阅里自带的 udp-over-tcp，不能因为开关没勾就把已有设置吞掉。
-      if (truthy(p.udp_over_tcp) || forceUot) {
-        I(2, 'udp-over-tcp: true');
-      }
-      if (truthy(p.udp_over_tcp_version)) {
-        I(2, 'udp-over-tcp-version: ' + gScalar(p.udp_over_tcp_version));
-      }
+      // udp-over-tcp / udp-over-tcp-version 统一放到节点最后输出（函数末尾）。
       var ssInfo = ssPluginInfo(p.plugin, p.plugin_opts);
       if (ssInfo.name) I(2, 'plugin: ' + gScalar(ssInfo.name));
       if (ssInfo.opts.length) {
@@ -1094,6 +1085,18 @@
         }
       }
       L.splice(idx, 0, '    ip-version: ' + gScalar(get(p, 'ip-version', undefined) || 'dual'));
+    }
+    // SS 的 UDP-over-TCP 放在节点最后一行（ip-version / plugin / 通用字段之后）。
+    // forceUot：界面「SS UDP over TCP」开关打开时强制写；关掉时仍保留
+    // YAML / 订阅里自带的 udp-over-tcp，不能因为开关没勾就把已有设置吞掉。
+    // 有版本号时 version 紧挨在 true 前面，保证 udp-over-tcp: true 始终是最后一行。
+    if (t === 'ss') {
+      if (truthy(p.udp_over_tcp_version)) {
+        I(2, 'udp-over-tcp-version: ' + gScalar(p.udp_over_tcp_version));
+      }
+      if (truthy(p.udp_over_tcp) || forceUot) {
+        I(2, 'udp-over-tcp: true');
+      }
     }
     return L;
   }

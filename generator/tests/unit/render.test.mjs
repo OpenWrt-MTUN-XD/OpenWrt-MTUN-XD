@@ -335,7 +335,7 @@ describe('节点渲染：容易漏掉的官网字段', () => {
     }
   });
 
-  test('ss：udp-over-tcp 排在 udp 之后、plugin / ip-version 之前', () => {
+  test('ss：udp-over-tcp 放在节点最后（ip-version / plugin 之后）', () => {
     const n = {
       type: 'ss', server: 's.example.com', port: 8388, cipher: 'aes-128-gcm',
       password: 'pw', udp_over_tcp: true, udp_over_tcp_version: 2, plugin: 'obfs',
@@ -344,8 +344,27 @@ describe('节点渲染：容易漏掉的官网字段', () => {
     const d = parsed(n);
     expect(d['udp-over-tcp']).toBe(true);
     expect(d['udp-over-tcp-version']).toBe(2);
-    expect(at(n, 'udp')).toBeLessThan(at(n, 'udp-over-tcp'));
-    expect(at(n, 'udp-over-tcp-version')).toBeLessThan(at(n, 'plugin'));
+    const lines = MH.proxyToYaml(Object.assign({ name: 'n' }, n), true);
+    const atDual = (key) => lines.findIndex((l) => l.trim().indexOf(key + ':') === 0);
+    expect(atDual('udp')).toBeLessThan(atDual('ip-version'));
+    expect(atDual('ip-version')).toBeLessThan(atDual('plugin'));
+    expect(atDual('plugin')).toBeLessThan(atDual('udp-over-tcp-version'));
+    expect(atDual('udp-over-tcp-version')).toBeLessThan(atDual('udp-over-tcp'));
+    expect(lines.slice(-2)).toEqual([
+      '    udp-over-tcp-version: 2',
+      '    udp-over-tcp: true',
+    ]);
+  });
+
+  test('ss：无 plugin 时节点以 ip-version → udp-over-tcp 结尾', () => {
+    const n = {
+      type: 'ss', server: 's.example.com', port: 8388, cipher: 'aes-128-gcm',
+      password: 'pw', udp_over_tcp: true,
+    };
+    expect(MH.proxyToYaml(n, true).slice(-2)).toEqual([
+      '    ip-version: dual',
+      '    udp-over-tcp: true',
+    ]);
   });
 
   test('hysteria / hysteria2：name-cert-verify 紧跟 skip-cert-verify', () => {

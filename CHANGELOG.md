@@ -1,5 +1,10 @@
 # 变更记录
 
+## 2027.01.26
+
+- 基础设置中的「SS UDP over TCP」改名为「UDP转TCP」，说明文字、默认开启行为和底层 `udp-over-tcp: true` 输出保持不变
+- 清理已失效的保活间隔旧状态路径，保活间隔继续固定为 `30` 秒
+
 ## 2027.01.25
 
 - 配置工具新增「SS UDP over TCP」选项（基础设置，默认开启）：为普通 Shadowsocks 节点输出 `udp-over-tcp: true`，将 UDP 封装进 TCP，规避原始 UDP 丢包/限速（需服务端支持 UOT）；不支持时可取消勾选，ShadowTLS 与其它已内置 UOT 的协议不受影响

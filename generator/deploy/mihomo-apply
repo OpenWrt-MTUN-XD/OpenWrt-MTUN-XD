@@ -289,7 +289,7 @@ reload_mihomo() {
 #
 # 语义：把分发出去的那把「工具密码」作废（不是面板密码）—— 拿到旧钥匙的人立刻进不来工具，
 # 机主的面板不受影响（面板认 secret，跟工具密码是两个东西）。要动三样：$TOOLFILE
-# （/etc/mihomo-toolpass，明文，给机主看）、$G/toolhash.txt（它的 SHA-256，登录门现取，
+# （/etc/mihomo-toolpass，内部入口用）、$G/toolhash.txt（它的 SHA-256，登录门现取，
 # 单独放文件是为了不受 gate.js 的 ?v= 缓存影响）、gate.js 里那份兜底常量。
 #
 # ⚠️ 不用 reload mihomo —— 门是纯前端的；只认 query，不看 body。

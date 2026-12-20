@@ -336,7 +336,7 @@ tool_hash(){
         h=$(printf '%s' "$1" | openssl dgst -sha256 2>/dev/null | sed 's|.*[ =]||')
         [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
     fi
-        echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 配置工具内部入口无法生成" >&2
+    echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 配置工具内部入口无法生成" >&2
     return 1
 }
 

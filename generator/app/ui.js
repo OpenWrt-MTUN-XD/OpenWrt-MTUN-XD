@@ -2167,7 +2167,7 @@
       if (!m) { say('写盘接口返回无法解析的内容：' + String(text).slice(0, 60), 'err'); return; }
       var fresh = m[1];
       // ⚠️ 换回来的是工具密码（不是面板密码），所以只更新本机记着的那把工具密码（好让这台继续
-      //    过门），面板密码和生成器那格一律不动；别人手里那把旧的当场作废，要发新的去 `sh -s p` 看。
+      //    过门），面板密码和生成器那格一律不动；别人手里那把旧的当场作废。
       try { root.localStorage.setItem('mihomo-gen-tool', fresh); } catch (e) { /* 存不下就算了 */ }
       say('密码已更新（旧密码立即失效，mihomo 面板不受影响）', 'ok');
     }, function (e) {

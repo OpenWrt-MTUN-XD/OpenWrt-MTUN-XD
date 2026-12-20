@@ -1,11 +1,25 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const gate = readFileSync(new URL('../../app/gate.js', import.meta.url), 'utf8')
 const haproxy = readFileSync(new URL('../../../deploy/mihomo-haproxy.sh', import.meta.url), 'utf8')
 const button = readFileSync(new URL('../../deploy/btn.js', import.meta.url), 'utf8')
 const sub = readFileSync(new URL('../../deploy/mihomo-sub', import.meta.url), 'utf8')
 const luciView = readFileSync(new URL('../../../package/www/luci-static/resources/view/mtun-xd/generator.js', import.meta.url), 'utf8')
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
+
+function docsSiteFiles(dir) {
+  const files = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules') continue
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) files.push(...docsSiteFiles(full))
+    else if (/\.(md|json|mjs?|cjs|ts|mts|vue|html?|txt|ya?ml|css|sh)$/i.test(entry.name)) files.push(full)
+  }
+  return files
+}
 
 describe('配置工具入口策略', () => {
   test('直接打开 /ui/config/ 不提供登录，只保留 LuCI iframe 与面板绿点入口', () => {
@@ -79,5 +93,25 @@ describe('配置工具入口策略', () => {
     expect(sub).not.toContain('MIHOMO_SUB_TOOLFILE')
     expect(sub).not.toContain('want_tool')
     expect(sub).toContain('认证复用 mihomo 自己的 secret，不新增钥匙')
+  })
+
+  test('用户可见源码与公开文档不再出现工具密码查询/菜单', () => {
+    const targets = [
+      join(repoRoot, 'generator/deploy/generator.sh'),
+      join(repoRoot, 'README.md'),
+      ...docsSiteFiles(join(repoRoot, 'docs-site'))
+    ]
+    const banned = [/show_tool_password/, /看工具密码/, /工具密码见/, /cat .*mihomo-toolpass/]
+    for (const file of targets) {
+      const text = readFileSync(file, 'utf8')
+      for (const pattern of banned) expect(text).not.toMatch(pattern)
+    }
+  })
+
+  test('配置工具登录页不再使用工具密码文案', () => {
+    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
+    expect(html).not.toContain('placeholder="工具密码"')
+    expect(html).not.toContain('aria-label="工具密码"')
+    expect(html).toContain('placeholder="密码"')
   })
 })

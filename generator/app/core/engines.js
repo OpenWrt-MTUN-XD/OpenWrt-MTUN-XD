@@ -1286,7 +1286,7 @@
       throw new Error('IP 地址不足: 网段可用 ' + info.usable + ' 个, 从 ' +
         ipText(start) + ' 起需要 ' + need + ' 个, 超出网段末尾 ' + ipText(info.last));
     }
-    var cap = '当前网段为 ' + info.net + '，可用 ' + info.usable + ' 台。本次分配共 ' +
+    var cap = '当前网段为 ' + info.net + '，可用 ' + info.usable + ' 台，本次分配共 ' +
       need + ' 台，使用地址范围为 ' + ipRange(start, lastNeeded) + '，具体如下：';
     var parts = [];
     var cur = start;

@@ -478,7 +478,7 @@
         var t0 = PAGE_DOC.createElement('span');
         t0.style.cssText = 'font-size:13px; line-height:1.6; color:#8a93a0;';
         t0.textContent = '还没从面板登录，所以没有「载入配置文件」——'
-          + '到 mihomo 面板登录一次，或点面板左下角的绿点重新进入本页。';
+          + '到 mihomo 面板登录一次，或点面板左下角的绿点重新进入本页';
         b0.parentNode.insertBefore(t0, b0);
       }
       return;
@@ -492,7 +492,7 @@
         var tip = PAGE_DOC.createElement('span');
         tip.style.cssText = 'font-size:13px; line-height:1.6; color:#8a93a0;';
         tip.textContent = '当前是「只下载」权限：可以生成、复制、下载配置；要直接载入路由器，'
-          + '请从 LuCI 的「配置工具」页或面板绿点进入。';
+          + '请从 LuCI 的「配置工具」页或面板绿点进入';
         b.parentNode.insertBefore(tip, b);
       }
       return;

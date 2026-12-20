@@ -792,7 +792,7 @@
     if (!state.nodes.length) {
       var empty = doc.createElement('div');
       empty.className = 'node-empty';
-      empty.textContent = '您还没有节点。上传节点文件、拉取机场订阅或粘贴节点链接。';
+      empty.textContent = '您还没有节点，上传节点文件、拉取机场订阅或粘贴节点链接';
       box.appendChild(empty);
       return;
     }
@@ -1614,7 +1614,7 @@
     renderAdvBadge();
     if (!state.nodes.length) {
       generated = '';
-      renderPreviewEmpty('导入节点后，将自动生成并显示 YAML 配置。');
+      renderPreviewEmpty('导入节点后，将自动生成并显示 YAML 配置');
       statusBase = '等待配置'; statusBaseKind = 'wait';
       setStatus(statusBase, statusBaseKind);
       $('preview-size').textContent = '';
@@ -1631,7 +1631,7 @@
       errBox.textContent = e.message;
       // 失败时必须把预览也清掉。只写错误框的话，屏幕上会留着上一次成功生成
       // 的 YAML 和"N 行 / X KB"，用户会对着那份跟当前设置已经无关的配置干活。
-      renderPreviewEmpty('配置生成失败，请修正下方错误后重试。');
+      renderPreviewEmpty('配置生成失败，请修正下方错误后重试');
       statusBase = '生成失败'; statusBaseKind = 'err'; setStatus(statusBase, statusBaseKind);
       $('preview-size').textContent = '';
       setPreviewActions(false);

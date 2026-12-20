@@ -77,8 +77,8 @@ function load(opts = {}) {
         toast: (msg, kind) => toasts.push({ msg, kind })
       }
     },
-    MHSecret: { read: () => 'test-secret' },
-    MHGate: { run: (fn) => fn(), canLoad: () => true },
+    MHSecret: { read: () => (opts.secret === undefined ? 'test-secret' : opts.secret) },
+    MHGate: { run: (fn) => fn(), canLoad: () => (opts.canLoad === undefined ? true : opts.canLoad) },
     console: { log() {} }
   }
 
@@ -151,5 +151,23 @@ describe('写盘 revision 乐观锁（客户端）', () => {
     expect(app.btn.hidden).toBe(true)
     expect(posts(app.calls).length).toBe(0)
     expect(app.tips.some((t) => String(t.textContent).includes('写盘接口版本过旧'))).toBe(true)
+  })
+
+  test('未登录时不显示任何面板登录或绿点提示', async () => {
+    const app = load({ secret: '' })
+    await wait()
+    expect(app.btn.hidden).toBe(true)
+    expect(app.tips).toEqual([])
+    expect(app.calls.length).toBe(0)
+  })
+
+  test('只下载权限提示不暴露 LuCI 或面板绿点入口', async () => {
+    const app = load({ canLoad: false })
+    await wait()
+    expect(app.btn.hidden).toBe(true)
+    const text = app.tips.map((t) => String(t.textContent)).join('\n')
+    expect(text).toContain('只下载')
+    expect(text).not.toContain('绿点')
+    expect(text).not.toContain('LuCI')
   })
 })

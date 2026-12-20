@@ -83,7 +83,7 @@ function load(opts) {
         }
       }
     },
-    MHSecret: { read: () => 'secret' },
+    MHSecret: { read: () => (o.secret === undefined ? 'secret' : o.secret) },
     console: { log() {} }
   };
 
@@ -188,6 +188,20 @@ describe('订阅拉取单通道', () => {
     expect(app.calls.length).toBe(2); // same-origin + http 回退，两次 probe
     expect(app.calls.every((c) => c.method === 'GET')).toBe(true);
     expect(app.els['sub-note'].textContent).toContain('无法连接订阅拉取接口');
+    expect(app.els['sub-note'].textContent).not.toContain('LuCI');
+    expect(app.els['sub-note'].textContent).not.toContain('80 端口');
+    expect(app.els['sub-note'].textContent).not.toContain('绿点');
+  });
+
+  test('T8b 未登录点击拉取订阅：不暴露面板登录或入口指引', async () => {
+    const app = await run({ secret: '' });
+    expect(posts(app.calls).length).toBe(0);
+    expect(app.calls.length).toBe(0);
+    expect(app.toasts.length).toBe(1);
+    expect(app.toasts[0].msg).toContain('当前无法拉取订阅');
+    for (const word of ['面板', '绿点', 'LuCI', '80 端口']) {
+      expect(app.toasts[0].msg).not.toContain(word);
+    }
   });
 });
 
@@ -211,5 +225,12 @@ describe('订阅拉取静态约束', () => {
     expect(hits.length).toBe(1);
     expect(SRC).toContain("var hopUrl = endpoint + sep + 'route=' + route;");
     expect(SRC).toContain("var route = proxyEnabled() ? 'proxy' : 'direct';");
+  });
+
+  test('T9c 面向用户的提示不含面板入口线索', () => {
+    const code = stripComments(SRC);
+    for (const word of ['面板登录', '面板密码', '绿点', 'LuCI', '80 端口']) {
+      expect(code).not.toContain(word);
+    }
   });
 });

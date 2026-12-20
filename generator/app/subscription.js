@@ -101,8 +101,8 @@
   function reasonMessage(status, text, reason) {
     var msg = String(text || '').trim();
     if (reason === 'no-secret') return 'mihomo 配置里没有 secret，订阅接口不可用';
-    if (reason === 'bad-secret') return '面板密码不对，无法拉取订阅';
-    if (reason === 'no-auth') return '还没从面板登录';
+    if (reason === 'bad-secret') return '凭据无效，无法拉取订阅';
+    if (reason === 'no-auth') return '当前无法拉取订阅';
     if (reason === 'ssrf') return '不支持内网或本机地址';
     if (reason === 'no-space') return '路由器临时空间不足';
     if (reason === 'proxy-disabled') return '旧的 tun 参数已停用，请改用「经 TUN 拉取」';
@@ -112,7 +112,7 @@
     if (reason === 'html') return '订阅站返回网页而不是订阅内容：可能需要 IP 白名单、登录或浏览器验证，请向机场索取直连订阅地址';
     if (reason === 'forbidden') return '订阅站返回 403：CDN/WAF 拦截或 token 失效，需要浏览器验证的订阅，本工具拉不到，请向机场索取直连订阅地址';
     if (reason === 'no-curl') return '路由器没有 curl，请先安装 curl 和 ca-bundle';
-    if (status === 401) return '还没从面板登录';
+    if (status === 401) return '访问校验失败，无法拉取订阅';
     if (status === 403) return msg || '订阅接口拒绝访问';
     if (status === 409) return msg || '服务端拒绝了这次订阅拉取';
     if (status === 413) return msg || '订阅内容超过 4 MiB';
@@ -212,7 +212,7 @@
     }
     var secret = readSecret();
     if (!secret) {
-      toast('还没从面板登录，无法拉取订阅', 'err');
+      toast('当前无法拉取订阅', 'err');
       return;
     }
 
@@ -231,7 +231,7 @@
     }
 
     findCgi().then(function (endpoint) {
-      if (!endpoint) throw new Error('无法连接订阅拉取接口 —— 请从 LuCI 的「配置工具」页进入，或映射路由器 80 端口');
+      if (!endpoint) throw new Error('无法连接订阅拉取接口');
       return fetchHop(endpoint, url, secret, route);
     }).then(function (res) {
       done();

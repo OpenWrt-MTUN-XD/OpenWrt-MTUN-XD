@@ -468,31 +468,22 @@
 
     var secret = readSecret();
     if (!secret) {
-      // 没登录（面板里没有、也没过登录门）→ 不装「载入配置文件」，但要说明为什么：
-      // 隐私模式禁 localStorage、或 secret.js 四路全空时会走到这里，静默消失太像坏了。
+      // 没登录（面板里没有、也没过登录门）→ 不装「载入配置文件」。
+      // 不向页面输出登录/入口提示，避免给外部访客提供面板或绿点线索；只留控制台调试日志。
       if (root.console && root.console.log) {
         root.console.log('[apply] 无法获取 secret —— 不显示「载入配置文件」（有意为之）');
-      }
-      var b0 = PAGE_DOC.getElementById('apply-btn');
-      if (b0) {
-        var t0 = PAGE_DOC.createElement('span');
-        t0.style.cssText = 'font-size:13px; line-height:1.6; color:#8a93a0;';
-        t0.textContent = '还没从面板登录，所以没有「载入配置文件」——'
-          + '到 mihomo 面板登录一次，或点面板左下角的绿点重新进入本页';
-        b0.parentNode.insertBefore(t0, b0);
       }
       return;
     }
 
     var gate = root.MHGate;
     if (gate && typeof gate.canLoad === 'function' && !gate.canLoad()) {
-      // 仅有面板密码（登录校验只通过一半）→ 允许生成/下载，不开放写盘
+      // 仅从非可信入口进入（直接打开本页）→ 允许生成/下载，不开放写盘；不提示提权入口。
       var b = PAGE_DOC.getElementById('apply-btn');
       if (b) {
         var tip = PAGE_DOC.createElement('span');
         tip.style.cssText = 'font-size:13px; line-height:1.6; color:#8a93a0;';
-        tip.textContent = '当前是「只下载」权限：可以生成、复制、下载配置；要直接载入路由器，'
-          + '请从 LuCI 的「配置工具」页或面板绿点进入';
+        tip.textContent = '当前是「只下载」权限，可以生成、复制、下载配置';
         b.parentNode.insertBefore(tip, b);
       }
       return;

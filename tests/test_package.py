@@ -737,14 +737,29 @@ def main():
     try:
         for n in names_old:
             open(os.path.join(td_old, n), 'wb').close()
-        check(build_mod.previous_version(td_old) == '2027.01.28',
-              'previous_version(1.0.0) 返回 2027.01.28', build_mod.previous_version(td_old))
+        saved_ver = build_mod.VERSION
+        build_mod.VERSION = '1.0.0'
+        try:
+            prev_100 = build_mod.previous_version(td_old)
+        finally:
+            build_mod.VERSION = saved_ver
+        check(prev_100 == '2027.01.28',
+              'previous_version(1.0.0) 返回 2027.01.28', prev_100)
         build_mod.tidy_pkgs(td_old, kept_old)
         left_old = {n for n in os.listdir(td_old) if n.endswith(('.apk', '.ipk'))}
         check(left_old == want_old,
               '1.0.0 发布清理保留上一版 2027.01.28 的两种包', ','.join(sorted(left_old)))
     finally:
         shutil.rmtree(td_old, ignore_errors=True)
+    td_prev = tempfile.mkdtemp(prefix='mtun-dist-prev-')
+    try:
+        for n in names_old + ['%s-%s.apk' % (NAME, ver), '%s_%s_all.ipk' % (NAME, ver)]:
+            open(os.path.join(td_prev, n), 'wb').close()
+        prev_cur = build_mod.previous_version(td_prev)
+        check(prev_cur == '1.0.0',
+              'previous_version(%s) 返回 1.0.0' % ver, prev_cur)
+    finally:
+        shutil.rmtree(td_prev, ignore_errors=True)
 
     # ── CHANGELOG 必须真的写了这一版 ───────────────────────────────────────
     # ⚠️ 必须调 build.py 的生产函数，别在这儿另写一份正则：两边规则一分家，

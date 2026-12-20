@@ -336,7 +336,7 @@ tool_hash(){
         h=$(printf '%s' "$1" | openssl dgst -sha256 2>/dev/null | sed 's|.*[ =]||')
         [ -n "$h" ] && { printf '%s\n' "$h"; return 0; }
     fi
-    echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 工具密码无法写入" >&2
+        echo "⚠️ 本机既未安装 sha256sum，也未安装 openssl —— 配置工具内部入口无法生成" >&2
     return 1
 }
 
@@ -344,7 +344,6 @@ gen_tool_password(){
     # ⚠️ 参数是**要打补丁的目录**（默认 $G）：装新包的时候补丁打在**暂存目录**上，
     #    换名上去的那一刻就是全的 —— 不会出现"页面已经新了、密码哈希还是旧的"那一瞬。
     local base="${1:-$G}" h tp
-    TOOLPW=''
     [ -f "$base/gate.js" ] || return 0
 
     # 早先待过的位置有就搬过来 —— 不然会凭空生成一把新的，发出去的旧密码全作废
@@ -353,23 +352,21 @@ gen_tool_password(){
             [ -s "$old" ] || continue
             mv "$old" "$TOOLFILE" 2>/dev/null
             if [ -s "$TOOLFILE" ]; then
-                echo "→ 工具密码已从 $old 搬到 $TOOLFILE"
+                echo "→ 配置工具内部入口文件已迁移（$TOOLFILE）"
             fi
             break
         done
     fi
 
-    local fresh=0
     if [ -s "$TOOLFILE" ]; then
         tp=$(cat "$TOOLFILE")
     else
-        fresh=1
         tp=''
         while [ ${#tp} -lt 12 ]; do
             tp=$(head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 12)
         done
         ( umask 077; printf '%s\n' "$tp" > "$TOOLFILE" ) || {
-            echo "⚠️ 配置工具：工具密码无法写入（$TOOLFILE）—— 跳过，登录校验将不识别该密码"
+            echo "⚠️ 配置工具：内部入口文件无法写入（$TOOLFILE）—— 跳过"
             return 0
         }
     fi
@@ -379,11 +376,7 @@ gen_tool_password(){
     # 运行时那份哈希（门每次现拉的就是它）—— 每次装都重写一遍，保证跟明文对得上
     printf '%s\n' "$h" > "$base/toolhash.txt" 2>/dev/null
 
-    # ⚠️ 工具密码交给调用方最后统一打（见 install_gen 收尾那两行）：在这儿打会排在「换名上去」
-    #    之前，看着像已经装好了。
-    # ⚠️ 只在密码是新生成的这一趟打（= 头一次装）：已经装过的机器每次 tool 都把那行重打一遍纯属
-    #    噪音。想看它：`generator.sh p`，或者直接 cat $TOOLFILE。
-    [ "$fresh" = 1 ] && TOOLPW="$tp" || TOOLPW=''
+    # 工具密码属于内部设计：安装过程不输出，也不提供查询入口。
 
     # 页面里已经是这个哈希就什么都不做（别白刷一遍 mtime）
     if grep -q "TOOL_HASH = '$h'" "$base/gate.js" 2>/dev/null; then
@@ -392,22 +385,9 @@ gen_tool_password(){
 
     # 只替换 TOOL_HASH 那一行，别的字节一个不碰
     if ! sed -i "s|^\( *var TOOL_HASH = '\)[0-9a-f]*\(';\)|\1$h\2|" "$base/gate.js"; then
-        echo "⚠️ 配置工具：工具密码无法写入 gate.js（页面中对应标记缺失）"
+        echo "⚠️ 配置工具：内部入口配置无法写入 gate.js（页面中对应标记缺失）"
         return 0
     fi
-}
-
-show_tool_password(){
-    if [ ! -s "$TOOLFILE" ]; then
-        echo "✘ 配置工具：尚未安装（缺少 $TOOLFILE）"
-        return 1
-    fi
-    # 套件调用时一律闭嘴（密码由它自己在最后统一打）—— 这条对 `p` 动作同样生效
-    if [ "${MIHOMO_KIT_QUIET:-0}" = 1 ]; then
-        echo "✔ 配置工具：工具密码见 $TOOLFILE"
-        return 0
-    fi
-    echo "✔ 配置工具：工具密码 $(cat "$TOOLFILE")（$TOOLFILE）"
 }
 
 # ── 老机器上「工具升级」顺手把控制台也升上来 ────────────────────────────────
@@ -486,7 +466,6 @@ unzip_usable(){
 
 install_gen(){
     local kit_owned=0 have_unzip=0 use_tar=0 src='' kit_is_tar=0 rc=0
-    TOOLPW=''
     acquire_lock || { echo "⚠️ 另一个套件操作正在进行，稍后再试"; return 1; }
     unzip_usable && have_unzip=1
     # ⚠️ 没有 unzip 是常态（iStoreOS / Kwrt 的 busybox 不带它）⇒ 改走 tar.gz。
@@ -667,8 +646,6 @@ install_gen(){
 
     # ⚠️ 绿点挂上去时 mount_button 顺手把 index.html 里 `config.js?v=` 也换掉了，所以不用再让用户
     #    按 Ctrl+F5；之后本脚本就不碰这两个文件了。
-    # ⚠️ 收尾就这两行，工具密码只在这儿打一次；刚把控制台升上来那一趟，最后那行 ✔ 由 install.sh
-    #    打过了，这里再打一句就是把同一件事说两遍。
     [ "$BRIDGED" = 1 ] && return 0
     # 写盘口没挂上就别打「已就位」（上面的 rc 只是记号，真正决定收尾话术的是这句）
     if [ "$rc" = 1 ] || [ ! -x /www/cgi-bin/mihomo-apply ]; then
@@ -676,21 +653,12 @@ install_gen(){
         return 1
     fi
     echo "✔ 配置工具：已就位"
-    # ⚠️ 写成 if 而不是 `[ -n … ] && echo …`：后者在 TOOLPW 为空时整体返回 1，而它正好是函数最后
-    #    一句 ⇒ 调用方会当成「安装失败」，在后面补一个 ✘。
-    # ⚠️ 套件调这个脚本时会带 MIHOMO_KIT_QUIET=1（工具密码由它最后统一打），这里再打一遍就重复；
-    #    单独跑本脚本时照旧打。
-    if [ -n "${TOOLPW:-}" ] && [ "${MIHOMO_KIT_QUIET:-0}" != 1 ]; then
-        echo "    工具密码 $TOOLPW（$TOOLFILE）"
-    fi
     return 0
 }
 
 uninstall_gen(){
     acquire_lock || { echo "⚠️ 另一个套件操作正在进行，稍后再试"; return 1; }
-    # ⚠️ **故意不删 $TOOLFILE**（工具密码）—— 装回来时应该还是发出去的那一把，
-    #    悄悄换掉的话，你发给人家的密码全作废了。真想换：rm -f "$TOOLFILE"。
-    echo "→ 工具密码留在 $TOOLFILE（如需更换，请删除后重新安装）"
+    # ⚠️ **故意不删 $TOOLFILE**（内部入口文件）—— 重装时继续沿用；想换：rm -f "$TOOLFILE"。
 
     # 面板 config.js 里挂的那一段先摘掉（标记行到文件末尾就是它）
     unmount_button
@@ -739,7 +707,6 @@ menu(){
         echo "──────────────"
         echo "[1] 安装生成器"
         echo "[2] 卸载生成器"
-        echo "[3] 看工具密码"
         echo "[0] 退出"
         echo "──────────────"
         printf "选择: "
@@ -750,14 +717,13 @@ menu(){
         if ! { read -r c < /dev/tty; } 2>/dev/null; then
             # ⚠️ 此处不打印下载地址（避免客户看到托管域名），仅提示「请附带动作重新执行」。
             echo
-            echo "无法读取终端 —— 请附带动作重新执行：i 安装 / u 卸载 / p 看工具密码"
+            echo "无法读取终端 —— 请附带动作重新执行：i 安装 / u 卸载"
             return 1
         fi
 
         case "$c" in
             1) install_gen ;;
             2) uninstall_gen ;;
-            3) show_tool_password ;;
             0) return 0 ;;
             *) echo "无效" ;;
         esac
@@ -768,7 +734,6 @@ menu(){
 case "$1" in
     i|install)   install_gen; exit $? ;;
     u|uninstall) uninstall_gen; exit $? ;;
-    p|pass|tool) show_tool_password; exit $? ;;
 esac
 
 menu

@@ -12,7 +12,6 @@ mtun-xd uninstall
 
 - `/etc/mihomo/config.yaml`
 - GEO 数据
-- `/etc/mihomo-toolpass`
 
 面板、配置工具、CGI、80 端口挂载与自检服务会被移除。
 
@@ -22,7 +21,7 @@ mtun-xd uninstall
 mtun-xd uninstall --purge
 ```
 
-`--purge` 会连同配置、工具密码与 GEO 数据一并删除，且不可恢复。
+`--purge` 会连同配置与 GEO 数据一并删除，且不可恢复。
 
 ## 卸载后检查
 
@@ -30,7 +29,7 @@ mtun-xd uninstall --purge
 
 ```sh
 ls -l /www/cgi-bin/mihomo-apply /www/cgi-bin/mihomo-sub
-ls -ld /etc/mihomo /etc/mihomo-toolpass
+ls -ld /etc/mihomo
 ls -l /etc/init.d /etc/rc.d | grep -E 'mtun|mihomo'
 find /tmp -maxdepth 1 -name 'mtun-xd*' -o -name 'mihomo-sub*'
 ```

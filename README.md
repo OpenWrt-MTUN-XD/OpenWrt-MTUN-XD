@@ -156,7 +156,7 @@ opkg install /tmp/luci-app-mtun-xd_*.ipk
 
 ```sh
 mtun-xd uninstall --purge   # 全部删除
-mtun-xd uninstall           # 保留 config.yaml、工具密码和 GEO
+mtun-xd uninstall           # 保留 config.yaml 和 GEO
 ```
 
 ## 项目资料

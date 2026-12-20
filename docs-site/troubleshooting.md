@@ -73,7 +73,7 @@ CGI 必须可执行，且软链目标存在。
 mtun-xd uninstall --purge
 ```
 
-执行前先备份 `/etc/mihomo` 与 `/etc/mihomo-toolpass`。
+执行前先备份 `/etc/mihomo`。
 
 ## 收集诊断
 

@@ -700,8 +700,7 @@ YAML
 #   面板密码 / 工具密码 / 监听地址。名称都是四个字 → 天然对齐；值都是现读
 #   （config.yaml / toolpass），用户改过也跟得上。故意不写路径：那是排错用的，不是给他看的。
 show_summary() {
-    # 什么都不打印：密码状态和查询命令都不给（客户反馈无用，2026-11-18）。
-    # 需要时手动查：工具密码 cat /etc/mihomo-toolpass ／ 面板密码 grep '^secret:' config.yaml
+    # 工具密码属于内部设计：不向使用者输出，也不提供查询指引。
     :
 }
 
@@ -1191,8 +1190,7 @@ install_tool() {
         fi
     fi
 
-    # ⚠️ MIHOMO_KIT_QUIET=1：让生成器别打那句工具密码 —— 那行由套件在最后统一打
-    #    （show_summary），不然同一把密码会出现两次。
+    # ⚠️ MIHOMO_KIT_QUIET=1：让生成器保持安静，不向使用者输出内部入口信息。
     kit_rc=0
     if [ "$STEP_MODE" = 1 ] && [ "$STEP_QUIET" = 1 ]; then
         MIHOMO_KIT_FILE="$TMP/$kit" MIHOMO_KIT_QUIET=1 \
@@ -2610,7 +2608,6 @@ ask_purge() {
     [ -t 0 ] || return 1
     printf '  默认保留：\n'
     printf '  ├─ config.yaml\n'
-    printf '  ├─ 工具密码\n'
     printf '  └─ GEO 数据\n'
     printf '  是否彻底清除所有数据？[y/N]: '
     IFS= read -r ans || return 1
@@ -3037,8 +3034,8 @@ case "${1:-}" in
     *)
         echo "用法: $0 setup|status|version|ui|core|tool|console|seed-panel|expose"
         echo "      $0 uninstall [--purge|--keep-config]"
-        echo "          默认保留 config.yaml / 密码 / GEO；--purge 连这些一起删"
-        echo "      $0 update-panel | install-log | selfcheck | doctor [--verbose] | panelinfo | toolpass | corestate"
+        echo "          默认保留 config.yaml / GEO；--purge 连这些一起删"
+        echo "      $0 update-panel | install-log | selfcheck | doctor [--verbose] | panelinfo | corestate"
         exit 2
         ;;
 esac

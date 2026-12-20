@@ -14,7 +14,6 @@
 | `/etc/mihomo/ui/config/` | 配置工具 |
 | `/www/cgi-bin/mihomo-apply` | 配置写盘接口 |
 | `/www/cgi-bin/mihomo-sub` | 订阅拉取接口 |
-| `/etc/mihomo-toolpass` | 配置工具密码 |
 
 ## 临时文件
 
@@ -32,7 +31,6 @@
 - `/etc/mihomo/config.yaml`
 - `/etc/mihomo/geoip.metadb`
 - `/etc/mihomo/GeoSite.dat`
-- `/etc/mihomo-toolpass`
 
 ## 仓库端
 

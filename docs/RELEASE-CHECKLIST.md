@@ -76,6 +76,7 @@ python tools/sync-lock.py --check  # install.sh 与 mtun-xd 的共享锁同步
 - [ ] Release 标题为 `MTUN-XD vX.Y.Z`，tag 为 `vX.Y.Z`；预发布版本已标记 pre-release。
 - [ ] 已发布 tag 未被覆盖；发布失败的新版本没有改写旧 tag。
 - [ ] Release 正文由 `release_body()` 生成，U+FFFD = 0，正文 sha256 已记录。
+- [ ] `CHANGELOG.md` 的发布说明符合分类、顺序、单条单变更、中文标点和不含内部过程等格式规范。
 - [ ] `SHA256SUMS`、tar/zip、CF、genkit 同批一致；`latest.txt` 与版本号一致。
 - [ ] Telegram 返回 `ok:true` 且有 `message_id`；缺失 secret 有 `::warning::`。
 - [ ] 若发生过 `force` 补跑，job summary 有「人工强制重跑」并完成正文 sha、附件数量、CF 对账。

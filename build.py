@@ -27,6 +27,8 @@ DESKTOP = os.environ.get('SUITE_DESKTOP') or os.path.join(os.path.expanduser('~'
 # 项目名 = luci-app-mtun-xd（GitHub 上叫 MTUN-XD，中文「Mihomo 管理套件」）
 # 界面显示名 = 「MTUN-XD」（见 package/usr/share/luci/menu.d/…json）
 NAME = 'luci-app-mtun-xd'
+# SemVer 2.0.0：APP_VERSION / PKG_VERSION / tag（去掉 v 后）必须是这个格式。
+SEMVER_RE = re.compile(r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')
 # 版本口径：只有 VERSION，没有 -rNN 那截；套件版本直接跟生成器走（两处只留一个号，
 # 优先读 generator/ 的 APP_VERSION，没有才用兜底值），包版本 / 文件名 / tag / latest.txt 全用它。
 def _generator_version():
@@ -35,7 +37,10 @@ def _generator_version():
         with open(p, 'r', encoding='utf-8') as f:
             m = re.search(r"APP_VERSION\s*=\s*['\"]v?([^'\"]+)['\"]", f.read())
         if m:
-            return m.group(1).strip()
+            v = m.group(1).strip()
+            if not SEMVER_RE.match(v):
+                raise SystemExit('✘ APP_VERSION 不是 SemVer：%s（应为 X.Y.Z 或 X.Y.Z-beta.1）' % v)
+            return v
     except OSError:
         pass
     return ''
@@ -462,7 +467,7 @@ def release_body(made):
         '',
         '## 💽 MTUN-XD 信息',
         '',
-        '**版本**：`%s`' % ver,
+        '**版本**：`v%s`' % ver,
         '',
         '## 📦 Packages List',
         '',
@@ -497,6 +502,11 @@ def _release_body_digest(body):
     return digest
 
 
+def release_title():
+    """GitHub Release 标题：统一为 `MTUN-XD vX.Y.Z`。"""
+    return 'MTUN-XD v%s' % VERSION
+
+
 def publish_release(made):
     """把这次的包也发到 **GitHub Releases** —— 用户自己上网页下载方便。
 
@@ -509,6 +519,8 @@ def publish_release(made):
         print('⚠️ 没发 GitHub Release（GCM 里没有 GitHub 凭据）—— 不影响本地和 CF')
         return False
     tag = 'v%s' % VERSION
+    name = release_title()
+    is_pre = '-' in VERSION.split('+', 1)[0]
     body = release_body(made)
     if not _release_body_digest(body):
         return False
@@ -534,14 +546,14 @@ def publish_release(made):
 
     repo = 'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD'
     st, d = api('https://api.github.com/repos/%s/releases' % repo,
-                json.dumps({'tag_name': tag, 'name': tag, 'body': body},
+                json.dumps({'tag_name': tag, 'name': name, 'body': body, 'prerelease': is_pre},
                            ensure_ascii=False).encode('utf-8'))
     if st == 422:   # 已经有了（重跑同版本）
         st, d = api('https://api.github.com/repos/%s/releases/tags/%s' % (repo, tag))
         # 说明也一起刷新：模板改过 / CHANGELOG 补过之后，重跑能同步到已发布的版本
         if st == 200 and d.get('id'):
             api('https://api.github.com/repos/%s/releases/%d' % (repo, d['id']),
-                json.dumps({'body': body}, ensure_ascii=False).encode('utf-8'), method='PATCH')
+                json.dumps({'body': body, 'name': name, 'prerelease': is_pre}, ensure_ascii=False).encode('utf-8'), method='PATCH')
     if st not in (200, 201):
         print('⚠️ 没发 GitHub Release（HTTP %s）—— 不影响本地和 CF' % st)
         return False
@@ -823,11 +835,25 @@ def pkg_version(fn):
 
 
 def ver_key(v):
-    """'8.9.35' → (8, 9, 35)；遇到非数字（预发布之类）返回 None，别硬比。"""
-    try:
-        return tuple(int(x) for x in str(v).split('.'))
-    except ValueError:
+    """SemVer 排序键：正式版 > rc > beta > alpha；旧日期版本与 -rN 后缀也能比较。"""
+    s = str(v or '').strip()
+    if s[:1] in ('v', 'V'):
+        s = s[1:]
+    s = re.sub(r'-r\d+$', '', s)      # 固件集成包 -rN 是打包修订，不参与优先级
+    s = s.split('+', 1)[0]             # build metadata 不参与优先级
+    m = re.match(r'^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$', s)
+    if not m:
         return None
+    core = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    pre = m.group(4)
+    if pre is None:
+        return core + (1, ())
+    ids = []
+    for part in pre.split('.'):
+        if not part:
+            return None
+        ids.append((0, int(part)) if part.isdigit() else (1, part))
+    return core + (0, tuple(ids))
 
 
 def keep_pkgs(names, current=None):

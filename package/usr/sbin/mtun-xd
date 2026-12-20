@@ -1212,7 +1212,7 @@ install_tool() {
         if [ "${MTUN_XD_CONSOLE:-0}" = 1 ]; then
             local sv tv
             sv=$(installed_pkg_ver 2>/dev/null)
-            tv=$(sed -n "s/.*APP_VERSION = 'v\([0-9.]*\)'.*/v\1/p" "$UI/config/state.js" 2>/dev/null | head -1)
+            tv=$(sed -n "s/.*APP_VERSION *= *'\(v[^']*\)'.*/\1/p" "$UI/config/state.js" 2>/dev/null | head -1)
             if [ -n "$sv" ] && [ -n "$tv" ] && [ "v$sv" != "$tv" ]; then
                 say "✘ 配置工具：装到 $tv，套件是 v$sv —— CDN 可能仍在发布中"
                 say "  → 1–2 分钟后重跑 mtun-xd tool 即可对齐"
@@ -1497,27 +1497,26 @@ show_status() {
     else
         echo "面板：未安装"
     fi
+    # MTUN-XD 统一版本：配置工具不再单独显示版本号。
+    # 优先包登记版本（固件集成包可能带 -rN，显示主体版本）；包登记缺失时回退到 state.js。
     cv=$(installed_pkg_ver)
-    # 三段：有版本号 -> 有文件但版本号无法读取 -> 确实未安装。
-    # brief 不再需要单独分支（它原本只是给内核那行去掉「（运行中）」）。
+    tv=$(sed -n "s/.*APP_VERSION *= *'\(v[^']*\)'.*/\1/p" "$UI/config/state.js" 2>/dev/null | head -1)
     if [ -n "$cv" ]; then
-        echo "控制台：$cv"
+        cv=$(printf '%s' "$cv" | sed 's/-r[0-9][0-9]*$//')
+        case "$cv" in
+            v*) echo "MTUN-XD：$cv" ;;
+            *)  echo "MTUN-XD：v$cv" ;;
+        esac
+    elif [ -n "$tv" ]; then
+        echo "MTUN-XD：$tv"
     elif [ -f "$UI/config/index.html" ]; then
-        echo "控制台：已安装，但版本号无法读取"
+        echo "MTUN-XD：已安装，但版本号无法读取"
     else
-        echo "控制台：未安装（配置工具未安装）"
+        echo "MTUN-XD：未安装"
     fi
     # ⚠️ 顺序：内核必须留在**第一行** —— install.sh 的 core_running() 是
-    #    `status | head -1 | grep 运行中`；其余三行按「内核 / 面板 / 控制台 / 配置工具」排，
+    #    `status | head -1 | grep 运行中`；其余按「内核 / 面板 / MTUN-XD」排，
     #    纯显示，解析方都是按行首关键字匹配，跟顺序无关。
-    tv=$(sed -n "s/.*APP_VERSION *= *'\(v[^']*\)'.*/\1/p" "$UI/config/state.js" 2>/dev/null | head -1)
-    if [ -n "$tv" ]; then
-        echo "配置工具：$tv"
-    elif [ -f "$UI/config/index.html" ]; then
-        echo "配置工具：已安装，但版本号无法读取"
-    else
-        echo "配置工具：未安装"
-    fi
     # ⚠️ 文件跟跑着的内核可以不是一回事（「载入配置文件」是新配置落盘 + 热载，而热载不换监听）
     #    —— 两个地址不一样就点一句，别让人对着文件瞎猜。
     a=$(expose_pick 2>/dev/null) || a=''

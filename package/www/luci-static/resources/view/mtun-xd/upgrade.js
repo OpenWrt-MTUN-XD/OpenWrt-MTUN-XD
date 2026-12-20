@@ -415,8 +415,8 @@ return view.extend({
 		return root;
 	},
 
-	// `mtun-xd status` 现在还会多一行「配置工具：」；这里只认内核 / 面板 / 控制台三行，
-	// 其余行（配置工具、监听…）一律忽略，别把它们误当成某张卡片的状态。
+	// `mtun-xd status` 输出内核 / 面板 / MTUN-XD 三行；旧版还有「控制台」「配置工具」两行，
+	// 这里兼容「MTUN-XD」与旧「控制台」，其余行（监听…）一律忽略。
 	refreshStatus: function (els) {
 		var self = this;
 		var setP = function (kind, state, label) {
@@ -424,9 +424,9 @@ return view.extend({
 		};
 		return fs.exec(C.SCRIPT, ['status']).then(function (res) {
 			var txt = ((res && res.stdout) || '').replace(/\s+$/, '');
-			var map = { '内核': 'core', '面板': 'ui', '控制台': 'console' };
+			var map = { '内核': 'core', '面板': 'ui', 'MTUN-XD': 'console', '控制台': 'console' };
 			txt.split('\n').forEach(function (line) {
-				var m = /^(内核|面板|控制台)：\s*(.*)$/.exec(line);
+				var m = /^(内核|面板|MTUN-XD|控制台)：\s*(.*)$/.exec(line);
 				if (!m) return;
 				var el = els[map[m[1]]];
 				if (!el) return;
@@ -476,13 +476,45 @@ return view.extend({
 			var m = /当前：\s*([^\s（]+)/.exec((el && el.textContent) || '');
 			return m ? m[1] : '';
 		};
-		var nums = function (v) {
-			return String(v || '').replace(/^v/i, '').split('.').map(function (x) {
-				return parseInt(x, 10) || 0;
-			});
+		var verParts = function (v) {
+			var s = String(v || '').trim().replace(/^v/i, '');
+			if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(s)) return null;
+			var core = s.split('+')[0].split('-')[0].split('.').map(function (x) { return parseInt(x, 10); });
+			var pre = s.indexOf('-') >= 0 ? s.split('+')[0].split('-').slice(1).join('-').split('.') : null;
+			return { core: core, pre: pre };
+		};
+		var isLegacyDate = function (v) {
+			return /^20\d{2}\.(0?[1-9]|1[0-2])\.(0?[1-9]|[12]\d|3[01])$/.test(String(v || '').replace(/^v/i, ''));
+		};
+		var cmpVer = function (a, b) {
+			var pa = verParts(a), pb = verParts(b);
+			if (!pa || !pb) return 0;
+			for (var i = 0; i < 3; i++) {
+				if (pa.core[i] !== pb.core[i]) return pa.core[i] - pb.core[i];
+			}
+			if (!pa.pre && !pb.pre) return 0;
+			if (!pa.pre) return 1;
+			if (!pb.pre) return -1;
+			for (var j = 0; j < Math.max(pa.pre.length, pb.pre.length); j++) {
+				if (j >= pa.pre.length) return -1;
+				if (j >= pb.pre.length) return 1;
+				var x = pa.pre[j], y = pb.pre[j];
+				var xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+				if (xn && yn) { if (parseInt(x, 10) !== parseInt(y, 10)) return parseInt(x, 10) - parseInt(y, 10); }
+				else if (xn !== yn) return xn ? -1 : 1;
+				else if (x !== y) return x < y ? -1 : 1;
+			}
+			return 0;
 		};
 		var newer = function (latest, current) {
-			var a = nums(latest), b = nums(current);
+			var l = String(latest || '').replace(/^v/i, ''), c = String(current || '').replace(/^v/i, '');
+			if (!l || !c) return false;
+			// 旧日期版本（如 2027.01.28）与首个 SemVer 版本之间：SemVer 更新。
+			if (isLegacyDate(c) && !isLegacyDate(l)) return true;
+			if (isLegacyDate(l) && !isLegacyDate(c)) return false;
+			if (verParts(l) && verParts(c)) return cmpVer(l, c) > 0;
+			var a = l.split('.').map(function (x) { return parseInt(x, 10) || 0; });
+			var b = c.split('.').map(function (x) { return parseInt(x, 10) || 0; });
 			for (var i = 0; i < Math.max(a.length, b.length); i++) {
 				if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
 			}

@@ -256,6 +256,8 @@ generator/app/state.js
 APP_VERSION
 ```
 
+`APP_VERSION` 采用 SemVer 并带 `v` 前缀（如 `v1.0.0`，预发布如 `v1.1.0-beta.1`），是 **MTUN-XD 套件与配置工具共用的唯一版本号**；配置工具不再单独设版本。`PKG_VERSION`、包版本、`dist/latest.txt` 去掉 `v` 后必须一致，GitHub tag 为 `vX.Y.Z`、Release 标题为 `MTUN-XD vX.Y.Z`。正式版本号不带日期，构建日期与提交 SHA 单独记录；历史日期 tag 不重写，已发布 tag 永不覆盖。
+
 ## 构建与测试
 
 构建 APK 与 IPK：
@@ -337,6 +339,9 @@ Windows 上 `generator/tests/cgi/subscription.test.sh` 会在夹具启动阶段�
 发布规则：
 
 - 版本号以 `APP_VERSION` 为唯一来源。
+- 版本号遵循 SemVer；预发布按 `alpha < beta < rc < 正式版` 排序。
+- 套件与配置工具共用一个版本，`mtun-xd status` 只显示 `MTUN-XD` 一行版本。
+- 已发布的 tag 永不覆盖，有问题发布新版本。
 - 已发布版本不重复构建。
 - 如需重新发布，可通过 Actions → Release → Run workflow 执行。
 - 重新发布时使用 `force` 参数。

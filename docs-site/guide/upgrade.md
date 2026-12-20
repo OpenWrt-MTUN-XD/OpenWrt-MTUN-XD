@@ -1,6 +1,6 @@
 # 升级
 
-本文说明套件、面板与配置工具的升级方式及版本核对口径。
+本文说明 MTUN-XD 套件与面板的升级方式及版本核对口径；配置工具随套件发布，不单独设版本。
 
 ## 升级套件
 
@@ -27,7 +27,7 @@ mtun-xd ui
 mtun-xd tool
 ```
 
-更新会整目录重铺 `/etc/mihomo/ui/config`，对该目录的本地修改不保留。主题相关脚本有两份：`/etc/mihomo/ui/config/theme.js` 负责面板跟随 LuCI 明暗，重铺后由套件重新写入；`/etc/mihomo/ui/config/theme-hint.js` 负责配置工具页的明暗判断，随安装包一起铺回。
+配置工具与 MTUN-XD 共用一个版本号，`mtun-xd tool` 只用于重新对齐/修复配置工具。更新会整目录重铺 `/etc/mihomo/ui/config`，对该目录的本地修改不保留。主题相关脚本有两份：`/etc/mihomo/ui/config/theme.js` 负责面板跟随 LuCI 明暗，重铺后由套件重新写入；`/etc/mihomo/ui/config/theme-hint.js` 负责配置工具页的明暗判断，随安装包一起铺回。
 
 需要保留的只有 `/etc/mihomo/config.yaml`。页面中的节点与规则不写入浏览器存储，刷新或关闭页面即清空。
 
@@ -45,4 +45,4 @@ mtun-xd version
 mtun-xd status
 ```
 
-输出四行，依次为内核、面板、控制台、配置工具。控制台版本随套件包登记，配置工具版本取自 `state.js` 的 `APP_VERSION`，两者应与套件版本一致；面板来自上游 MetaCubeX/metacubexd，版本独立演进，不要求与套件对齐。
+输出三行，依次为内核、面板、MTUN-XD。MTUN-XD 版本取自套件版本（`state.js` 的 `APP_VERSION`，与包版本一致）；配置工具随套件发布，不单独显示版本。面板来自上游 MetaCubeX/metacubexd，版本独立演进，不要求与套件对齐。

@@ -29,7 +29,7 @@ MTUN-XD 不以功能堆叠为目标，而是优先保证稳定性、可控性与
 - **边界清晰**：不擅自重启内核或删除文件，保留用户控制权。
 - **默认克制**：广告拦截默认关闭，不引入不必要的运行变量。
 - **部署可靠**：GEO 数据本地预置，降低首次启动对外网的依赖。
-- **质量可验证**：246 项自检与 Golden 基线，确保变更经过验证。
+- **质量可验证**：252 项自检与 Golden 基线，确保变更经过验证。
 - **节点自主**：不提供机场订阅托管与自动拉取，节点来源由用户掌控。
 
 > 让行为可预期，让变更可审计，让运行有保障。
@@ -37,10 +37,10 @@ MTUN-XD 不以功能堆叠为目标，而是优先保证稳定性、可控性与
 ### 质量验证
 
 ```sh
-python tests/test_package.py      # 246 项打包自检（含视图自愈、脚本约定）
+python tests/test_package.py      # 252 项打包自检（含视图自愈、脚本约定）
 sh tests/test_compat_env.sh       # 精简 BusyBox / 缺 applet 模拟回归
 sh tests/test_apply_revision.sh   # 载入配置 revision 乐观锁 / 写锁回归
-bun test generator/tests/unit     # 507 项单元测试（含 Golden 基线逐字节比对）
+bun test generator/tests/unit     # 537 项单元测试（含 Golden 基线逐字节比对）
 sh tools/check-shell.sh           # shell 语法检查
 sh tools/check-test-env.sh        # 本机测试环境自检（缺 jq/openssl/pgrep 单独说明）
 ```
@@ -170,6 +170,10 @@ mtun-xd uninstall           # 保留 config.yaml 和 GEO
 `MTUN-XD`、`墨枢云境`、`墨樞雲境` 及 Logo 未授权第三方使用。**代码授权不代表品牌授权。**
 
 安装脚本内置摘要校验，套件安装包仅从上述渠道获取；核心与面板则从各自上游官方渠道获取。
+
+**版本规范**
+
+版本号采用 SemVer：正式版本 `vMAJOR.MINOR.PATCH`，开发测试可用 `-alpha.N` / `-beta.N` / `-rc.N`；MTUN-XD 套件与配置工具共用同一个版本号。已发布的 Git tag 不覆盖、不修改。详见[版本规范与发布](https://docs.mtun-xd.wxcircle.top/reference/release)。
 
 **项目链接**
 

@@ -29,7 +29,7 @@ MTUN-XD 是一个 OpenWrt / iStoreOS 管理套件，把以下内容整合进 LuC
 ## 开始工作前
 
 - 先看 `git status --short --branch`，保留用户已有的未提交改动。
-- 版本号唯一来源：`generator/app/state.js` 的 `APP_VERSION`。
+- 版本号唯一来源：`generator/app/state.js` 的 `APP_VERSION`（SemVer，带 `v`；MTUN-XD 套件与配置工具共用，配置工具不单独设版本）。
 - 先读 `README.md`、`CHANGELOG.md` 和相关文件头部注释；本项目大量约定写在源码注释里。
 - 默认使用中文回复。用户要求“直接做”时，正常范围内的诊断、修改、测试、发布和真机验证应直接执行。
 - 不要把不同路由器混为一谈。涉及真机时必须明确目标 IP / 域名、固件版本和当前连接方式。
@@ -92,6 +92,9 @@ git diff --check
 - **纯排版 / 文案 / 注释 / 样式改动不 bump 版本号**，随下一个功能版本一起发；避免为一个空格或一行对齐单独发版。
 - **改脚本 / 样式 / 文档可以直接推**：推送本身不触发发版 —— release 工作流只有在 `APP_VERSION` 变化时才会真正发布（版本没变时 `prepare` 判 `release=false` 直接跳过）。
 - **只有用户明确说「发版 / 发」时才更新 `APP_VERSION`**。「顺手改版本号」才是发版的唯一触发点。
+- **版本号采用 SemVer**：`vMAJOR.MINOR.PATCH`（Git tag / Release / 界面），`APP_VERSION` 带 `v`，`PKG_VERSION`、包版本与程序内部版本不带 `v`。开发测试可用 `-alpha.N` / `-beta.N` / `-rc.N` 预发布标识，优先级低于同核心正式版。
+- **套件与配置工具共用一个版本号**：配置工具不再单独设版本，`mtun-xd status` 只显示一行 `MTUN-XD：vX.Y.Z`。正式版本号不得包含日期，构建日期与提交 SHA 分开记录；历史日期 tag（`v2027.01.28` 及更早）保留不重写。
+- **GitHub Release 标题统一为 `MTUN-XD vX.Y.Z`**。已发布的 Git tag 永不覆盖、不修改；有问题就发布新版本。
 - **CGI 抽检**：`mihomo-apply` 不在 ipk/apk 内（由生成器 kit 安装），包检只能查 `usr/sbin/mtun-xd`；装完必须在真机 `/www/cgi-bin/mihomo-apply` 抽查一次 —— 无 `docker` / `CONTAINER` / `pidof` / `'/mihomo/'`，且判活委托 `mtun-xd core-state`。
 - 提交前确认没有把版本号顺手改掉（`git diff generator/app/state.js` 应为空，除非本次就是发版）。
 - **`dist/` 里的任何文件都算线上产物**：改动落进 `dist/` 就等于部署（CF Workers 随 push 自动发布）。只能在发版提交里出现，且必须先拿到明确「发」。
@@ -272,8 +275,9 @@ HAProxy 方案必须：
 
 ## 发布流程
 
-1. 本地只更新 `generator/app/state.js` 的 `APP_VERSION`、`openwrt/Makefile` 的
-   `PKG_VERSION`（去掉前导 v，必须一致）、`CHANGELOG.md`，然后提交 release commit 并推 `main`。
+1. 按 SemVer 选择版本；本地只更新 `generator/app/state.js` 的 `APP_VERSION`（带 `v`）、
+   `openwrt/Makefile` 的 `PKG_VERSION`（去掉前导 v，必须一致）、`CHANGELOG.md`，然后提交 release commit 并推 `main`。
+   不改写、不重打已发布的任何 tag。
    **本地不产出 dist、不建 tag、不建 Release、不传附件。**
    **更不要手动 `git tag` + `git push --tags`**：tag 由 workflow 的 publish 步骤创建；先有 tag 会让
    `published_check` 读到「tag 已存在、Release 附件未生成」，判为半截状态并阻止发布。
@@ -314,4 +318,3 @@ HAProxy 方案必须：
 - 文档、版本和发布产物没有漂移。
 - 真机任务已恢复到正常运行状态。
 - 最终回复说明实际结果、验证证据、剩余风险和是否已发布。
-

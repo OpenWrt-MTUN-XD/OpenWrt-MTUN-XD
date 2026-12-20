@@ -32,7 +32,7 @@ predictable behaviour.
 - **Clear boundaries** — does not restart the core or delete files without user approval; control stays with the user.
 - **Restrained defaults** — ad blocking is off by default; no unnecessary runtime variables.
 - **Reliable deployment** — GEO data is pre-installed, reducing reliance on internet access during the first startup.
-- **Verifiable quality** — 246 self-checks and Golden baselines help verify changes.
+- **Verifiable quality** — 252 self-checks and Golden baselines help verify changes.
 - **User-controlled node sources** — no subscription hosting or automatic fetching; the node source stays in your hands.
 
 > Predictable behaviour, auditable changes, dependable operation.
@@ -40,10 +40,10 @@ predictable behaviour.
 ### Quality checks
 
 ```sh
-python tests/test_package.py      # 246 packaging checks (views, scripts, conventions)
+python tests/test_package.py      # 252 packaging checks (views, scripts, conventions)
 sh tests/test_compat_env.sh       # minimal BusyBox / missing-applet simulation regression
 sh tests/test_apply_revision.sh   # config apply revision optimistic-lock regression
-bun test generator/tests/unit     # 507 unit tests, including byte-exact Golden baselines
+bun test generator/tests/unit     # 537 unit tests, including byte-exact Golden baselines
 sh tools/check-shell.sh           # shell syntax check
 sh tools/check-test-env.sh        # local test environment check (missing jq/openssl/pgrep)
 ```
@@ -163,7 +163,7 @@ The buttons in the maintenance centre map to these commands (core → dashboard 
 
 ```sh
 mtun-xd uninstall --purge   # remove everything
-mtun-xd uninstall           # keep config.yaml, tool password and GEO data
+mtun-xd uninstall           # keep config.yaml and GEO data
 ```
 
 ## Project
@@ -176,6 +176,13 @@ The names `MTUN-XD`, `墨枢云境`, `墨樞雲境` and the logo are not authori
 
 Install scripts verify checksums; suite packages come only from the channels above, while
 the core and dashboard come from their respective upstream releases.
+
+**Versioning**
+
+Versions follow SemVer: stable releases use `vMAJOR.MINOR.PATCH`; development builds may use
+`-alpha.N`, `-beta.N`, or `-rc.N`. The config tool shares the MTUN-XD suite version and is not
+versioned separately. Published Git tags are never moved or rewritten. See
+[Versioning and releases](https://docs.mtun-xd.wxcircle.top/reference/release).
 
 **Links**
 

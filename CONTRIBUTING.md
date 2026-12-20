@@ -91,12 +91,13 @@ node tools/check-copy-integrity.mjs   # 复制完整性 4 项
 - 提交信息使用 **Conventional Commits**：`feat:` / `fix:` / `docs:` / `style:` / `chore:` / `refactor:`；
 - 一个提交只做一件事，别把「修 bug + 改文案 + 升版本」混在一起；
 - **不要在 PR 里改 `APP_VERSION`** —— 版本号由维护者在发版时统一更新（见 `AGENTS.md`）。
+- 版本号遵循 SemVer，**MTUN-XD 套件与配置工具共用一个版本号**（配置工具不单独设版本）；GitHub Release 标题、预发布标识和不可变 tag 规则见 [发布与校验](docs-site/reference/release.md) 与 `AGENTS.md`。
 
 ---
 
 ## 代码约定（摘自 AGENTS.md）
 
-- `package/`、`install.sh`、`control/`、`deploy/`、`generator/` 有行为变化时，发版前才更新版本号与 CHANGELOG；
+- `package/`、`install.sh`、`control/`、`deploy/`、`generator/` 有行为变化时，发版前才按 SemVer 更新版本号与 CHANGELOG；配置工具不单独设版本；
 - 文件保持 **LF**，面向路由器的文本一律 UTF-8；
 - Shell 用 POSIX / BusyBox ash，不要用 Bash 专属语法；
 - 用户可见输出统一 `▶ / ✔ / ⚠️ / ✘`；

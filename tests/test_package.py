@@ -733,6 +733,11 @@ def main():
     # 封死「改个引号就绕过」：只要 install.sh 里出现「运行中」就算失败
     check('运行中' not in inst_src, 'install.sh 不再依赖显示文案判断内核状态')
     check('corestate()' in sbin_src, '套件提供 corestate 命令')
+    check('echo "MTUN-XD：' in sbin_src and 'echo "配置工具：' not in sbin_src,
+          'status 统一显示 MTUN-XD 一个版本，不再单列配置工具版本')
+    up_js_path = os.path.join(ROOT, 'package/www/luci-static/resources/view/mtun-xd/upgrade.js')
+    up_js = open(up_js_path, encoding='utf-8').read() if os.path.exists(up_js_path) else ''
+    check("'MTUN-XD': 'console'" in up_js, '维护中心读取 MTUN-XD 版本行')
 
     # ── 终端输出排版：标题/结论前不允许自带空行（交互输出用真终端验证过，这里做静态兜底）──
     check("printf '\\n▶" not in sbin_src and "printf '\\n▶" not in inst_src,
@@ -753,7 +758,7 @@ def main():
         app_ver = re.search(r"APP_VERSION\s*=\s*'v([^']+)'",
                             open(os.path.join(ROOT, 'generator/app/state.js'), encoding='utf-8').read())
         want = app_ver.group(1) if app_ver else ''
-        got = re.search(r'PKG_VERSION:=([0-9.]+)', mk)
+        got = re.search(r'PKG_VERSION:=\s*(\S+)', mk)
         check(bool(got) and got.group(1) == want,
               '固件包版本与 APP_VERSION 一致（%s）' % want)
         check('$(PKG_BUILD_DIR)/package/.' in mk, '固件包直接复用 package/ 目录')
@@ -762,6 +767,20 @@ def main():
         boot = open(fw_boot, encoding='utf-8').read()
         check('mtun-xd setup' in boot, '首次开机调用同一个 setup 实现')
         check('mtun-xd-firstboot.done' in boot, '首次开机有完成标记，不重复执行')
+
+    # ── SemVer 版本规范 ───────────────────────────────────────────────────
+    check(bool(build_mod.SEMVER_RE.match(ver)), 'APP_VERSION 符合 SemVer（%s）' % ver)
+    order = ['1.0.0-alpha.1', '1.0.0-alpha.2', '1.0.0-alpha.10', '1.0.0-beta.1',
+             '1.0.0-rc.1', '1.0.0', '1.0.1', '1.1.0', '2.0.0']
+    keys = [build_mod.ver_key(v) for v in order]
+    check(all(k is not None for k in keys) and all(keys[i] < keys[i + 1] for i in range(len(keys) - 1)),
+          'SemVer 预发布排序：alpha < beta < rc < 正式版')
+    check(build_mod.ver_key('1.0.0-r1') == build_mod.ver_key('1.0.0'),
+          '-rN 打包修订不参与版本优先级')
+    check(build_mod.release_title() == 'MTUN-XD v%s' % ver,
+          'GitHub Release 标题为 MTUN-XD vX.Y.Z', build_mod.release_title())
+    check('**版本**：`v%s`' % ver in build_mod.release_body([]),
+          'Release 正文使用 vX.Y.Z 版本号')
 
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:

@@ -15,8 +15,10 @@
 ### 1.1 版本与代码
 
 - [ ] 确认工作区干净，待发布改动已提交（`git status --short`）。
-- [ ] 版本号只在 `generator/app/state.js` 的 `APP_VERSION` 更新；包版本、`dist/latest.txt`
-      与 Release 信息由构建流程保持一致。
+- [ ] 按 SemVer 选择版本（`vX.Y.Z`，预发布 `-alpha.N` / `-beta.N` / `-rc.N`）；正式版本号不得含日期。
+- [ ] 版本号只在 `generator/app/state.js` 的 `APP_VERSION` 更新（带 `v`）；`openwrt/Makefile` 的
+      `PKG_VERSION` 去掉 `v` 与之一致；配置工具不单独设版本，`dist/latest.txt` 与 Release 由构建流程保持一致。
+- [ ] 已发布的 Git tag 未被覆盖或改写；历史日期 tag 保留不动。
 - [ ] 检查本次改动涉及的安装、升级、卸载、自检和 LuCI 页面路径。
 - [ ] 确认没有把节点订阅、密码、私钥、真实配置或个人网络信息提交到仓库。
 
@@ -67,10 +69,12 @@ python tools/sync-lock.py --check  # install.sh 与 mtun-xd 的共享锁同步
 本地只允许跑校验；APK / IPK、dist、tag、Release、附件和通知全部由
 `.github/workflows/release.yml` 在推 `main` 后完成。
 
-- [ ] 本地只确认 `APP_VERSION`、`openwrt/Makefile` 的 `PKG_VERSION`、`CHANGELOG.md` 已提交。
+- [ ] 本地只确认 SemVer 格式的 `APP_VERSION`、`openwrt/Makefile` 的 `PKG_VERSION`、`CHANGELOG.md` 已提交。
 - [ ] `prepare` 未报「dist 被本地抢跑，禁止发布」。
 - [ ] test / build-ipk / build-apk / publish 各 job 均为 success，没有 skipped。
 - [ ] Release 的 Packages List 与附件逐个对应；未上传的 `-r1` 不出现在表中。
+- [ ] Release 标题为 `MTUN-XD vX.Y.Z`，tag 为 `vX.Y.Z`；预发布版本已标记 pre-release。
+- [ ] 已发布 tag 未被覆盖；发布失败的新版本没有改写旧 tag。
 - [ ] Release 正文由 `release_body()` 生成，U+FFFD = 0，正文 sha256 已记录。
 - [ ] `SHA256SUMS`、tar/zip、CF、genkit 同批一致；`latest.txt` 与版本号一致。
 - [ ] Telegram 返回 `ok:true` 且有 `message_id`；缺失 secret 有 `::warning::`。
@@ -159,12 +163,12 @@ sh /tmp/mtun-xd-install.sh pkg
 ### 3.2 升级后命令检查
 
 ```sh
-mtun-xd status          # 应显示 内核 / 面板 / 配置工具 / 控制台 四个版本
+mtun-xd status          # 应显示 内核 / 面板 / MTUN-XD 三行（配置工具不单独设版本）
 mtun-xd doctor          # 只读诊断，错误项必须为 0
 mtun-xd expose status
 ```
 
-- [ ] `status` 能显示控制台、核心、面板、配置工具版本。
+- [ ] `status` 能显示内核、面板与统一的 MTUN-XD 版本（无单独配置工具版本行）。
 - [ ] `doctor` 正常完成；错误项必须为 0。
 - [ ] 对警告逐项判断：环境限制、用户主动关闭的功能，还是本次发布引入的回归。
 - [ ] `expose status` 与预期一致；此前主动 `expose off` 的应保持关闭。
@@ -294,7 +298,7 @@ sh tools/uninstall-check.sh --run
 
 | 项目 | 记录 |
 | --- | --- |
-| 版本号 | |
+| 版本号（SemVer） | |
 | Git commit | |
 | 测试日期 | |
 | 测试设备 / 架构 | |

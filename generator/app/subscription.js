@@ -66,6 +66,24 @@
     return (root.MHSecret && root.MHSecret.read) ? root.MHSecret.read() : '';
   }
 
+  /**
+   * 订阅拉取凭据：优先面板 secret；外部访客只有工具密码时，回退到 gate 记住的工具密码。
+   * 写盘仍只走 apply.js 的 secret，不复用这里的回退。
+   */
+  function readAuth() {
+    var secret = readSecret();
+    if (secret) return secret;
+    if (root.MHGate && typeof root.MHGate.tool === 'function') {
+      var gateTool = root.MHGate.tool();
+      if (gateTool) return gateTool;
+    }
+    try {
+      return (root.localStorage && root.localStorage.getItem('mihomo-gen-tool')) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
   function probe(url) {
     var AC = root.AbortController;
     if (!AC) return Promise.resolve(false);
@@ -210,8 +228,8 @@
       toast('订阅地址只支持 http/https（填面板里的订阅链接，不要带 sub:// 之类的客户端前缀）', 'err');
       return;
     }
-    var secret = readSecret();
-    if (!secret) {
+    var auth = readAuth();
+    if (!auth) {
       toast('当前无法拉取订阅', 'err');
       return;
     }
@@ -232,7 +250,7 @@
 
     findCgi().then(function (endpoint) {
       if (!endpoint) throw new Error('无法连接订阅拉取接口');
-      return fetchHop(endpoint, url, secret, route);
+      return fetchHop(endpoint, url, auth, route);
     }).then(function (res) {
       done();
       if (res.timeout) {

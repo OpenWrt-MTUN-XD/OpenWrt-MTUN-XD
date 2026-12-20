@@ -426,7 +426,7 @@
     return trustedEntry;
   }
 
-  root.MHGate = { run: run, canLoad: canLoad };
+  root.MHGate = { run: run, canLoad: canLoad, tool: readTool };
 
   if (!doc) return;
   // 探路开场就发（脚本在 <head> 里，比正文脚本早），等正文解析完基本已经有结果了。

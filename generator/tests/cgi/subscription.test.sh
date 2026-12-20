@@ -1,7 +1,7 @@
 #!/bin/sh
 # mihomo-sub CGI 回归测试：直接构造 CGI 环境变量，不依赖 uhttpd。
 #
-# 覆盖：认证、secret 缺失、错误 secret、3.9/4.1 MiB、重定向到 ftp、SSRF、超时。
+# 覆盖：认证（面板 secret / 工具密码）、secret 缺失、错误凭据、3.9/4.1 MiB、重定向到 ftp、SSRF、超时。
 # 本地 HTTP 服务通过 127.0.0.1 字面量访问：T1 之后只有 direct 通道，
 # 回环目标靠 C4 开关放行，且只认 127.0.0.1 / ::1 两个字面量。
 set -u
@@ -54,6 +54,7 @@ call_cgi() {
         HTTP_X_SUB_ROUTE="$route" \
         MIHOMO_SUB_ALLOW_LOOPBACK="$loopback" \
         MIHOMO_SUB_CONFIG="$cfg" \
+        MIHOMO_SUB_TOOLFILE="$TMP/toolpass" \
         sh "$CGI" > "$TMP/out"
 }
 
@@ -72,11 +73,13 @@ call_cgi_query() {
         QUERY_STRING="route=$route" \
         MIHOMO_SUB_ALLOW_LOOPBACK=1 \
         MIHOMO_SUB_CONFIG="$cfg" \
+        MIHOMO_SUB_TOOLFILE="$TMP/toolpass" \
         sh "$CGI" > "$TMP/out"
 }
 
 printf 'secret: "test-secret"\n' > "$TMP/config-good"
 printf 'secret: ""\n' > "$TMP/config-empty"
+printf 'tool-secret\n' > "$TMP/toolpass"
 HOST='127.0.0.1'
 PY=${PYTHON:-python3}
 
@@ -215,6 +218,15 @@ assert_reason 'no-secret'
 
 # 3. secret 错误
 call_cgi "$TMP/config-good" 'Bearer bad' "$BASE/normal" direct
+assert_status '403 Forbidden'
+assert_reason 'bad-secret'
+
+# 3b. 只持工具密码的外部访客也能拉取订阅
+call_cgi "$TMP/config-good" 'Bearer tool-secret' "$BASE/normal" direct
+assert_status '200 OK'
+
+# 3c. 错误的工具密码仍被拒绝
+call_cgi "$TMP/config-good" 'Bearer wrong-tool' "$BASE/normal" direct
 assert_status '403 Forbidden'
 assert_reason 'bad-secret'
 

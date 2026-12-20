@@ -58,7 +58,7 @@ function load(opts) {
     },
     fetch: (url, init) => {
       const method = (init && init.method) || 'GET';
-      calls.push({ url: String(url), method, body: init && init.body });
+      calls.push({ url: String(url), method, body: init && init.body, headers: init && init.headers });
       if (method === 'GET') {
         return Promise.resolve({ status: probeStatus, ok: false });
       }
@@ -86,6 +86,7 @@ function load(opts) {
     MHSecret: { read: () => (o.secret === undefined ? 'secret' : o.secret) },
     console: { log() {} }
   };
+  if (o.tool) env.MHGate = { tool: () => o.tool };
 
   const fn = new Function('globalThis', SRC);
   fn(env);
@@ -202,6 +203,18 @@ describe('订阅拉取单通道', () => {
     for (const word of ['面板', '绿点', 'LuCI', '80 端口']) {
       expect(app.toasts[0].msg).not.toContain(word);
     }
+  });
+
+  test('T8c 只有工具密码时：外部入口可用工具密码拉取订阅', async () => {
+    const app = await run({
+      secret: '',
+      tool: 'tool-pass',
+      addNodes: 1,
+      res: [{ status: 200, text: 'proxies:\n  - name: a\n' }]
+    });
+    expect(posts(app.calls).length).toBe(1);
+    expect(posts(app.calls)[0].headers.Authorization).toBe('Bearer tool-pass');
+    expect(app.els['sub-note'].textContent).toContain('直连拉取成功');
   });
 });
 

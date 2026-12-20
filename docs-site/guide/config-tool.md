@@ -250,7 +250,7 @@
 - 日志级别
 - 进程匹配
 - 保活空闲（保活间隔固定为 `30` 秒，不再提供控件）
-- SS UDP over TCP：默认关闭。Shadowsocks 是 Mihomo 中唯一提供 `udp-over-tcp` / `udp-over-tcp-version` 配置项的协议；勾选后普通 SS 节点会输出 `udp-over-tcp: true`，把 UDP 封装进 TCP，绕过部分节点的 UDP 丢包/限速，需要服务端支持 UOT
+- SS UDP over TCP：默认关闭。将 Shadowsocks 节点的 UDP 封装进 TCP，需要服务端支持 UOT。Shadowsocks 是 Mihomo 中唯一提供 `udp-over-tcp` / `udp-over-tcp-version` 配置项的协议；勾选后普通 SS 节点会输出 `udp-over-tcp: true`
   - VMess、VLESS、Trojan、AnyTLS、Snell、Mieru、Sudoku、TrustTunnel 在 Mihomo 源码中 `SupportUOT()` 为 true，UDP 本身经 TCP/UOT 传输，无需、也不能靠 `udp-over-tcp` 字段开启；配置工具已为 VMess / VLESS / Trojan / AnyTLS 输出 `udp: true`
   - TUIC 使用 `udp-over-stream`（QUIC 流，不是 TCP）；SSR、Hysteria / Hysteria2、WireGuard、SOCKS5、HTTP 等没有 UDP over TCP 配置项
 - 统一延迟

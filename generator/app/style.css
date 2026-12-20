@@ -344,11 +344,6 @@ input[type="number"].field-input { max-width: 120px; }
    顶边和底边各在一条线上。47px 装得下两行 mono 文本。 */
 #tun-params .field-input { height: 47px; }
 
-/* 基础设置里的 SS UDP over TCP：没有独立标题，让勾选项跟同排 field-label 顶端对齐。 */
-#ss-uot-field { padding-top: 6px; }
-#ss-uot-field .check { font-weight: 600; font-size: 12.5px; }
-#ss-uot-field .nowrap { white-space: nowrap; }
-
 /* sniffer 的明细区：左边一列竖着叠三个端口框，右边给「跳过域名」。
    三个端口框各只有两条内容，横排占三格纯属浪费宽度。
    min-width: 0 是 grid 的兜底 —— 默认 min-width:auto 会被内容顶宽。 */

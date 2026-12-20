@@ -56,7 +56,7 @@ jobs:
             echo "v$V 已经发过（dist + Release 都在）→ 跳过"
           else
             echo "release=true" >> "$GITHUB_OUTPUT"
-            echo "准备发布 v$V（dist=v${DIST:-无}）"
+            echo "准备发布 v$V（dist=${DIST:-无}）"
           fi
 
   test:

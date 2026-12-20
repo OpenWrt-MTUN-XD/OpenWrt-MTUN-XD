@@ -36,6 +36,7 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 - 版本号唯一来源是 `generator/app/state.js` 的 `APP_VERSION`；`openwrt/Makefile` 的 `PKG_VERSION` 去掉前导 `v` 后必须与之一致。
 - 配置工具不单独设版本号：配置工具状态栏、`mtun-xd status` 的 `MTUN-XD` 行、维护中心与 GitHub Release 都使用同一个 MTUN-XD 版本。
 - 正式版本号不包含日期；构建日期、提交 SHA 与版本号分开记录。
+- 发布版本不使用 `+build metadata`：`APP_VERSION` 含 `+` 时构建会直接拒绝；版本比较代码仍会忽略外部输入里的 `+...`。
 - 已发布的 Git tag 永不覆盖、不修改；有问题就发布新版本。
 - 历史日期版本（如 `v2027.01.28`）保留原 tag 不动；旧包里的维护中心仍运行旧代码，不会自动提示 `v1.0.0`，需手动重新执行一次 `install.sh` 安装 `v1.0.0`；从 `v1.0.0` 起维护中心按 SemVer 规则比较版本。
 - 预发布版本用于开发与公开测试，在 GitHub Release 上标记为 pre-release，不作为正式稳定版。

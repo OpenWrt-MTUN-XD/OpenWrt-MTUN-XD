@@ -40,6 +40,11 @@ def check(cond, msg, detail=''):
         fails.append(msg + (('（%s）' % detail) if detail else ''))
 
 
+def skip(msg):
+    """环境不具备时的明确跳过：打印但绝不计入通过数。"""
+    print('  - SKIP: ' + msg)
+
+
 def generator_version():
     p = os.path.join(ROOT, 'generator', 'app', 'state.js')
     m = re.search(r"APP_VERSION\s*=\s*['\"]v?([^'\"]+)['\"]", open(p, encoding='utf-8').read())
@@ -450,7 +455,7 @@ def main():
         out = r.stdout.decode('utf-8', 'replace').strip()
         check(r.returncode == 0, '生成器没有变量遮蔽', out.splitlines()[-1] if out else '')
     else:
-        check(True, '变量遮蔽检查（跳过：没有 node）')
+        skip('变量遮蔽检查（没有 node）')
 
     check('expose_off' in cli and 'HAPROXY_UHTTPD_BAK' in cli,
           'expose off / uninstall 会恢复 uhttpd 80 监听')
@@ -510,7 +515,7 @@ def main():
                   and 'parameter not set' not in _err,
                   'panel_latest_ver 在 set -u 下 API 全失败不报 unbound', _err[:200])
         else:
-            check(True, 'panel_latest_ver 行为断言（跳过：没有 sh）')
+            skip('panel_latest_ver 行为断言（没有 sh）')
     else:
         check(False, 'panel_latest_ver 行为断言（函数体没定位到）')
     check('80 端口：已挂载（${mounted:-$(expose_addr)}）' in cli,
@@ -795,6 +800,17 @@ def main():
 
     # ── SemVer 版本规范 ───────────────────────────────────────────────────
     check(bool(build_mod.SEMVER_RE.match(ver)), 'APP_VERSION 符合 SemVer（%s）' % ver)
+    check(build_mod.validate_app_version(ver) == ver, 'APP_VERSION 通过发布版本校验')
+    plus_bad = []
+    for bad_v in ('1.0.0+exp.sha-123', '1.0.0-beta.1+exp.sha-123'):
+        try:
+            build_mod.validate_app_version(bad_v)
+            plus_bad.append(bad_v)
+        except SystemExit:
+            pass
+    check(not plus_bad, 'APP_VERSION 明确拒绝 +build metadata', ','.join(plus_bad))
+    check(build_mod.validate_app_version('1.0.0-beta.1') == '1.0.0-beta.1',
+          '预发布 APP_VERSION 仍允许（-alpha.N / -beta.N / -rc.N）')
     order = ['1.0.0-alpha.1', '1.0.0-alpha.2', '1.0.0-alpha.10', '1.0.0-beta.1',
              '1.0.0-rc.1', '1.0.0', '1.0.1', '1.1.0', '2.0.0']
     keys = [build_mod.ver_key(v) for v in order]
@@ -831,7 +847,11 @@ def main():
     norm_fn = _shell_fn(sbin_src, 'norm_ver')
     base_fn = _shell_fn(inst_src, 'ver_base')
     check(bool(norm_fn) and bool(base_fn), '能取出 mtun-xd norm_ver 与 install.sh ver_base')
-    if sh_bin and norm_fn and base_fn:
+    if not sh_bin:
+        check(False, '版本归一行为断言未执行：找不到 sh，不能计为通过')
+    elif not norm_fn or not base_fn:
+        check(False, '版本归一行为断言未执行：无法提取 norm_ver / ver_base，不能计为通过')
+    else:
         vs = ['v1.0.0', '1.0.0-r1', '2027.01.28-r1', '1.0.0-beta.1-r1',
               '1.0.0_beta1', '1.0.0_beta1-r2', '1.0.0_alpha2', '1.0.0_rc1']
         ws = ['1.0.0', '1.0.0', '2027.01.28', '1.0.0-beta.1',
@@ -846,8 +866,6 @@ def main():
         check(outs.get('mtun-xd') == ws and outs.get('install.sh') == ws,
               '版本归一行为：v/-rN/APK 预发布回读，两处口径一致',
               str(outs))
-    else:
-        check(True, '版本归一行为断言（跳过：没有 sh）')
     check('norm_ver "$v"' in sbin_src and 'norm_ver "$(installed_pkg_ver 2>/dev/null)"' in sbin_src,
           'mtun-xd 读取包版本后统一走 norm_ver')
     check('cur=$(ver_base "$(installed_ver)")' in inst_src and

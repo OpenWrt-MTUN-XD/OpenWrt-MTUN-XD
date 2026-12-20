@@ -29,6 +29,18 @@ DESKTOP = os.environ.get('SUITE_DESKTOP') or os.path.join(os.path.expanduser('~'
 NAME = 'luci-app-mtun-xd'
 # SemVer 2.0.0：APP_VERSION / PKG_VERSION / tag（去掉 v 后）必须是这个格式。
 SEMVER_RE = re.compile(r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')
+
+
+def validate_app_version(v):
+    """APP_VERSION 必须是 SemVer，且发布版本不使用 +build metadata。"""
+    v = str(v or '').strip()
+    if not SEMVER_RE.match(v):
+        raise SystemExit('✘ APP_VERSION 不是 SemVer：%s（应为 X.Y.Z 或 X.Y.Z-beta.1）' % v)
+    if '+' in v:
+        raise SystemExit('✘ APP_VERSION 不能包含 +build metadata：发布版本不使用 + 后缀（%s）' % v)
+    return v
+
+
 # 版本口径：只有 VERSION，没有 -rNN 那截；套件版本直接跟生成器走（两处只留一个号，
 # 优先读 generator/ 的 APP_VERSION，没有才用兜底值），包版本 / 文件名 / tag / latest.txt 全用它。
 def _generator_version():
@@ -37,10 +49,7 @@ def _generator_version():
         with open(p, 'r', encoding='utf-8') as f:
             m = re.search(r"APP_VERSION\s*=\s*['\"]v?([^'\"]+)['\"]", f.read())
         if m:
-            v = m.group(1).strip()
-            if not SEMVER_RE.match(v):
-                raise SystemExit('✘ APP_VERSION 不是 SemVer：%s（应为 X.Y.Z 或 X.Y.Z-beta.1）' % v)
-            return v
+            return validate_app_version(m.group(1))
     except OSError:
         pass
     return ''

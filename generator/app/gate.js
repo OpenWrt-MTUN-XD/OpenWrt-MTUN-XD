@@ -1,15 +1,13 @@
 /*!
- * 登录门 —— 两把钥匙、分两级：
- *   · LuCI「配置工具」页用 iframe 打开并带 `#tool=<pw>`（跨源留不了记号）：直通。
+ * 入口门 —— 配置工具只允许两个可信入口，不再接受直接打开 /ui/config/ 的登录：
+ *   · LuCI「配置工具」页用 iframe 打开（noframe=1）并带 `#tool=<pw>`：直通。
  *   · 从面板点绿点过来（同源 sessionStorage 有 FROM_PANEL_KEY，面板密码现成）：直通，不用工具密码。
- *   · 只输工具密码：进，但没有「载入配置文件」（apply.js 按 localStorage 有没有 secret 决定）。
- *   · 工具密码 + 有效面板密码：进，有「载入配置文件」。只有面板密码：不开门。
+ *   · 直接打开 /ui/config/（包括手工拼 #tool、或本机记过两把凭据）：不显示登录框，直接拦截。
+ *   · 工具密码 + 有效面板密码是可信入口的兜底；只有面板密码不开门。
  *     例外是门上故意连错 3 次工具密码 → rotateOnWrong() 作废旧钥匙并放行。
  *
- * 注意：门上只显示工具密码一个框，面板密码框 hidden、值从面板 localStorage 自动带入；
- * 过期就清掉并按「只有工具密码」放行，绝不把人挡在门外。
  * 注意：不是 mihomo 发的页面（本地静态服务器 / file://）直接放行 —— 那里没有 /version 路由。
- * 注意：门内只能放哈希，不能写明文（静态文件全公开）；它是分发门槛，不是安全防线。
+ * 注意：门内只能放哈希，不能写明文（静态文件全公开）；它是入口门禁，不是安全防线。
  * 注意：换的是工具密码（分发那把），不是面板密码；认证要手里的面板密码，外人换不掉。
  */
 (function (root) {
@@ -90,8 +88,9 @@
   })();
 
   var passed = false;          // 过了门就一路放行，后面再调 run 不用等
-  // 可信入口（面板绿点 / LuCI 配置工具页）才有「载入配置文件」；直接打开只给下载。
+  // 可信入口（面板绿点 / LuCI 配置工具页）才有「载入配置文件」；直接打开被拦截。
   var trustedEntry = false;
+  var blocked = false;         // 直接访问被拦（不再提供登录表单）
   var waiting = [];      // 等门的回调（main.js 和 apply.js 各调一次 run）
   var probing = null;    // 探路只发一次
   var hashReady = null;  // toolhash.txt 只拉一次
@@ -242,6 +241,7 @@
    * （从绿点/面板进来时面板那把已存在 localStorage，直接填好，你只要补另一把）。
    */
   function ask(err, prefill) {
+    if (blocked) return;
     disarmReveal();      // 该他输密码了，防抖那个计时器没用了
     reveal();
     setBusy(false);
@@ -261,11 +261,28 @@
     }
   }
 
+  /** 直接打开 /ui/config/ 的访客：不提供登录，只显示入口关闭提示。 */
+  function deny() {
+    blocked = true;
+    disarmReveal();
+    setBusy(false);
+    reveal();
+    var desc = $('gate-desc');
+    if (desc) desc.textContent = '此入口不提供登录，请从 MTUN-XD 的配置工具入口进入';
+    var t = $('gate-tool');
+    if (t) { t.hidden = true; t.disabled = true; }
+    var ok = $('gate-ok');
+    if (ok) { ok.hidden = true; ok.disabled = true; }
+    var err = $('gate-err');
+    if (err) { err.textContent = ''; err.hidden = true; }
+  }
+
   /**
    * 用户敲的那两格：工具密码不对就不开门（门只认它）；面板密码留空 → 进但没有 secret，
    * 「载入配置文件」不出现；填了就必须对（填错也不开门）；两个都对 → 写 secret 后放行。
    */
   function tryInput(toolPw, panelPw) {
+    if (blocked) return;
     // 工具密码不对不一定是输错了，也可能是故意的：在门上连错 WRONG_LIMIT 次 = 作废当前
     // 这把工具密码。前两次老老实实报错（不然手滑一次就把发出去的钥匙作废了）。
     // 注意：换得动的前提是手里有面板密码，别人乱输换不掉，不是 DoS 洞；到了次数就不再
@@ -367,6 +384,7 @@
     if (!form) return;
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
+      if (blocked) return;
       var t = $('gate-tool');
       tryInput(t ? t.value : '', '');
     });
@@ -393,24 +411,22 @@
       }
 
       var secret = (root.MHSecret && root.MHSecret.read) ? root.MHSecret.read() : '';
-      var tool = readTool();
       var fromPanel = false;
       try { fromPanel = root.sessionStorage.getItem(FROM_PANEL_KEY) === '1'; } catch (e) { /* 忽略 */ }
+      var inFrame = false;
+      try { inFrame = root.parent !== root; } catch (e) { inFrame = false; }
+      var luFrame = inFrame && /[?&]noframe=1(?:&|$)/.test((root.location && root.location.search) || '');
 
-      // ⓪ 从 LuCI 的「配置工具」进来的：工具密码由 LuCI 读 /etc/mihomo-toolpass 后写进 iframe
-      //    的 `#tool=`（跨源，留不了记号）。验一下就用，效果同手输：进得去，但没有面板密码
-      //    就没有「载入配置文件」。
-      var fromLu = takeToolFromHash();
+      // ⓪ 只接受 LuCI「配置工具」页的 iframe（noframe=1 + #tool=）；顶层直接带 #tool 不再放行。
+      //    工具密码由 LuCI 读 /etc/mihomo-toolpass 后写进 iframe 的 `#tool=`（跨源，留不了记号）。
+      var fromLu = luFrame ? takeToolFromHash() : '';
       if (fromLu && isTool(fromLu)) { trustedEntry = true; rememberTool(fromLu); open(); return; }
 
       // ① 从绿点过来的（面板点那一下留了记号）→ 面板密码同源现成，验过直接进，不用工具密码。
       if (fromPanel && secret) { trustedEntry = true; tryPanel(secret); return; }
 
-      // ② 两把都在手上（本机记过工具密码 + 面板登过）→ 也悄悄过
-      if (secret && isTool(tool)) { trustedEntry = true; tryPanel(secret); return; }
-
-      // ③ 剩下的（本机没记过工具密码）→ 问；已经知道的那把替你填好
-      ask('', { tool: tool, panel: secret });
+      // ② 直接打开 /ui/config/（包括本机记过工具密码/面板密码）→ 不提供登录。
+      deny();
     }, function () {
       open();   // 探路都炸了（fetch 不可用之类）→ 放行，别把整个工具锁死
     });

@@ -1087,7 +1087,7 @@
       L.splice(idx, 0, '    ip-version: ' + gScalar(get(p, 'ip-version', undefined) || 'dual'));
     }
     // SS 的 UDP-over-TCP 放在节点最后一行（ip-version / plugin / 通用字段之后）。
-    // forceUot：界面「UDP转TCP」开关打开时强制写；关掉时仍保留
+    // forceUot：界面「UDP 转 TCP」开关打开时强制写；关掉时仍保留
     // YAML / 订阅里自带的 udp-over-tcp，不能因为开关没勾就把已有设置吞掉。
     // 有版本号时 version 紧挨在 true 前面，保证 udp-over-tcp: true 始终是最后一行。
     if (t === 'ss') {

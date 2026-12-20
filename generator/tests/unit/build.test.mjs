@@ -1296,7 +1296,7 @@ describe('buildConfig：单栈 IPv6 走节点出口', () => {
   });
 });
 
-describe('buildConfig：UDP转TCP', () => {
+describe('buildConfig：UDP 转 TCP', () => {
   test('默认勾选：SS 节点默认写 udp-over-tcp', () => {
     reset({ mode: 'oneip' });
     expect(MH.defaultState().ssUot).toBe(true);

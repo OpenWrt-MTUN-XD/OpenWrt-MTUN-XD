@@ -346,7 +346,7 @@ input[type="number"].field-input { max-width: 120px; }
 
 /* TUN 卡下方的 SS UDP over TCP 开关：跟上面那一排留出分隔线，hint 限宽避免横跨整卡。 */
 #ss-uot-field {
-  margin-top: 14px; padding-top: 4px;
+  margin-top: 14px; padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 #ss-uot-field .hint { max-width: 620px; }

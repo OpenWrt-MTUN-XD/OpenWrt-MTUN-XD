@@ -603,9 +603,6 @@
     withField('keep-alive-idle', function () {
       eng.keep_alive_idle = intInRange(String(state.keepAliveIdle || '').trim() || '60', 'keep-alive-idle', true);
     });
-    withField('keep-alive-interval', function () {
-      eng.keep_alive_interval = intInRange(String(state.keepAliveInterval || '').trim() || '30', 'keep-alive-interval', true);
-    });
     eng.find_process_mode = pickEnum(state.findProcessMode, FIND_PROCESS_MODES, 'off');
 
     // TUN

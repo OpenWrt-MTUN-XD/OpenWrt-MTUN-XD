@@ -1052,7 +1052,7 @@ describe('buildConfig：进阶参数', () => {
     reset({
       mode: 'split', logLevel: 'warning', findProcessMode: 'strict', mtu: '1500',
       unifiedDelay: false, tcpConcurrent: false,
-      keepAliveIdle: '99', keepAliveInterval: '11',
+      keepAliveIdle: '99',
       autoRoute: false, strictRoute: false, dnsHijack: ['any:53'],
     });
     const text = MH.ui.buildConfig();
@@ -1062,10 +1062,15 @@ describe('buildConfig：进阶参数', () => {
     expect(text).toContain('unified-delay: false');
     expect(text).toContain('tcp-concurrent: false');
     expect(text).toContain('keep-alive-idle: 99');
-    expect(text).toContain('keep-alive-interval: 11');
+    expect(text).toContain('keep-alive-interval: 30');
     expect(text).toContain('  auto-route: false');
     expect(text).toContain('  strict-route: false');
     expect(MH.yamlLoad(text).tun['dns-hijack']).toEqual(['any:53']);
+  });
+
+  test('保活间隔固定 30 秒：旧的 keepAliveInterval state 值不再生效', () => {
+    reset({ mode: 'split', keepAliveInterval: '11' });
+    expect(MH.ui.buildConfig()).toContain('keep-alive-interval: 30');
   });
 
   test('log-level / find-process-mode 被塞了名单外的值就回落出厂值', () => {

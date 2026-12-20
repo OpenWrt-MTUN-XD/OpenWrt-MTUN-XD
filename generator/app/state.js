@@ -97,7 +97,6 @@
       autoRoundRobin: false,
       lbRoundRobin: false,
       keepAliveIdle: '60',
-      keepAliveInterval: '30',
       findProcessMode: 'off',
 
       autoRoute: true,

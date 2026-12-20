@@ -388,6 +388,36 @@ pm() {
     return 1
 }
 
+# 旧日期版本（2027.01.28）在 opkg 眼里比 SemVer（1.0.x）大 —— 首次迁移必须显式允许这一次「降级」。
+# 旧日期之间、SemVer 之间、以及新装机器都不走这个分支。
+legacy_to_semver() {
+    local a b
+    a=$(ver_base "$1"); b=$(ver_base "$2")
+    case "$a" in 20[0-9][0-9].*) ;; *) return 1 ;; esac
+    case "$b" in 20[0-9][0-9].*) return 1 ;; esac
+    return 0
+}
+
+# 仅在旧日期 → SemVer 迁移时加 --force-downgrade；其余情况仍是普通 install。
+# opkg 源码的 force_downgrade 仍走升级路径：旧 prerm 的参数是 upgrade <新版本>，不会触发删除逻辑。
+opkg_install_pkg() {
+    if legacy_to_semver "$cur" "$latest"; then
+        pm opkg install --force-downgrade "$1"
+    else
+        pm opkg install "$1"
+    fi
+}
+
+# apk 的本地包安装天然允许降级（apk-tools 3.0.x 实测输出 Downgrading ...）；
+# 旧日期迁移不能走 --force-reinstall，否则可能被当成同版本重装而拒绝跨版本迁移。
+apk_install_pkg() {
+    if legacy_to_semver "$cur" "$latest"; then
+        pm apk add --no-scripts --allow-untrusted "$1"
+    else
+        pm apk add --no-scripts --allow-untrusted --force-reinstall "$1"
+    fi
+}
+
 # ── 下装包（挨个来源轮着试）───────────────────────────────────────────────
 # ⚠️ 不问也不打"从哪下的"。
 got=0
@@ -480,21 +510,21 @@ ipk_overlay() {
 if [ "$ONLY_PKG" = 1 ]; then
     # ⚠️ 同版本必须真的换文件：`apk add` / `opkg install` 同版本都会说"已是最新 / up to date"
     #    然后一个字节都不换，这个模式就失去意义了。
-    #    · apk：`--no-scripts --force-reinstall`（apk 不跑 prerm/postinst，安全）
+    #    · apk：普通版本用 `--force-reinstall`（不跑 prerm/postinst）；旧日期→SemVer 用普通
+    #      `apk add`（apk 本地包天然允许降级）。
     #    · opkg：绝不能 --force-reinstall（remove+install 会跑已安装那一版的 prerm，老版本
     #      不认新标记，会把核心/面板/工具整套卸掉）⇒ 同版本用 ipk_overlay 铺文件，
-    #      不同版本用普通 `opkg install`（参数是 upgrade，老 prerm 本来就会跳过）。
+    #      旧日期→SemVer 用 `--force-downgrade`，其余不同版本用普通 `opkg install`。
     if [ "$PM" = apk ]; then
         # ⚠️ apk 退出码不能全信：手工装过非仓库版包（如 Argon 3.1.0-r1）的机器每次都会多报
         #    「1 error」（apk fix 里是 APK unavailable），包其实装好了 ⇒ 下面用版本/文件判定。
-        pm apk add --no-scripts --allow-untrusted --force-reinstall "$TMP/$FILE" \
-            >"$TMP/pm.log" 2>&1 || true
+        apk_install_pkg "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || true
     elif [ "$cur" = "$latest" ]; then
         ipk_overlay "$TMP/$FILE" || die "套件：换包失败（文件铺设出错）"
     else
         : > "$MARK"
         MARK_OWNED=1
-        pm opkg install "$TMP/$FILE" >"$TMP/pm.log" 2>&1 \
+        opkg_install_pkg "$TMP/$FILE" >"$TMP/pm.log" 2>&1 \
             || { mark_clear; tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（见上面 pm.log）"; }
     fi
     mark_clear
@@ -570,8 +600,14 @@ else
     opkg update >/dev/null 2>&1 || say "    ⚠️ opkg update 未成功，继续"
     : > "$MARK"
     MARK_OWNED=1
-    pm opkg install "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || { mark_clear; tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（见上面 pm.log）"; }
+    opkg_install_pkg "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || { mark_clear; tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（见上面 pm.log）"; }
     mark_clear
+    # opkg 遇到版本号回退可能只打印一行提示并返回 0；没有真正换成目标版本就必须停下，
+    # 不能再继续 setup 留下「旧套件 + 新配置工具」的半更新状态。
+    [ "$(ver_base "$(installed_ver)")" = "$(ver_base "$latest")" ] || {
+        tail -n 20 "$TMP/pm.log" >&2
+        die "套件：安装失败（版本不一致：已装 $(installed_ver)，期望 $latest）"
+    }
     # ⚠️ opkg 对同一版本会直接提示 "…is up to date" 并跳过 —— 上一次若未安装完整
     #    （或者文件被别的包删过），它永远不会补回来，而且连 postinst 都不会跑。所以自己验一遍：
     bad=$(missing)
@@ -630,11 +666,10 @@ fi
 # ⚠️ 这里不再打收尾那句「✔ 装好了 —— 路由器界面…」—— 包自己的 setup 收尾已经打了，
 #    同一件事不说两遍。
 
-# ⚠️ CF 刚部署完那一小瞬，静态文件可能还是上一版：`apk add` 对"看起来已经装了"的同版本
-#    包会直接说没事干 → 实际装的还是旧版。只在版本不一致时点一句，不给正常安装加噪音。
+# 最后兜底：正常情况下 opkg/apk 分支已立即校验；这里只在异常路径提示，不再继续当成功。
 gotver=$(ver_base "$(installed_ver)")
 if [ -n "$gotver" ] && [ "$(ver_base "$gotver")" != "$(ver_base "$latest")" ]; then
-    say "⚠️ 套件：实际版本仍为 $gotver（CDN 可能仍在分发旧包）—— 请等待约一分钟后重新执行"
+    say "⚠️ 套件：实际版本仍为 $gotver（期望 $latest）—— 安装未生效，请查看 /tmp/mtun-xd.pm.log 并重新执行"
 fi
 
 # 正常走到这里就是完整安装成功：让 EXIT trap 删除 /tmp 下的入口脚本。

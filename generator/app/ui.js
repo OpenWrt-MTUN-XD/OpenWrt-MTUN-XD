@@ -1577,7 +1577,7 @@
    */
   var ADV_KEYS = [
     'stack', 'mtu', 'dnsHijack',
-    'autoRoute', 'autoRedirect', 'autoDetectInterface', 'strictRoute', 'ssUot',
+    'autoRoute', 'autoRedirect', 'autoDetectInterface', 'strictRoute',
     'dnsListen', 'dnsDefaultNs', 'dnsNameserver', 'dnsProxyServerNs',
     'dnsDirectNs', 'dnsPolicyCn', 'dnsPolicyGeo',
     'snifferEnable', 'snifferHttpPorts', 'snifferTlsPorts',
@@ -2361,7 +2361,6 @@
       if (!$('auto-pool-field').hidden) alignPoolWidth();
     });
     bindInput('keep-alive-idle', 'keepAliveIdle');
-    bindInput('keep-alive-interval', 'keepAliveInterval');
     // TUN
     bindCheckbox('auto-route', 'autoRoute');
     bindCheckbox('auto-redirect', 'autoRedirect');

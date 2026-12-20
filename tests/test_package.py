@@ -756,7 +756,7 @@ def main():
     up_js = open(up_js_path, encoding='utf-8').read() if os.path.exists(up_js_path) else ''
     check("'MTUN-XD': 'console'" in up_js, '维护中心读取 MTUN-XD 版本行')
 
-    # ── 1.0.0 之前的代码 / 历史残留清理 ─────────────────────────────────────
+    # ── 1.0.0 前代码残留清理（历史 CHANGELOG 记录仍保留）────────────────────
     build_src = open(os.path.join(ROOT, 'build.py'), encoding='utf-8').read()
     changelog_src = open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8').read()
     kit_src = open(os.path.join(ROOT, 'generator/deploy/generator.sh'), encoding='utf-8').read()
@@ -765,10 +765,21 @@ def main():
     check(not os.path.exists(os.path.join(ROOT, 'r2.json')),
           '旧 GitHub 审计快照 r2.json 已从仓库移除')
     changelog_heads = re.findall(r'^## (.+)$', changelog_src, re.M)
-    check('1.0.0' in changelog_heads and all(
-              build_mod.SEMVER_RE.match(h) and build_mod.ver_key(h) >= build_mod.ver_key('1.0.0')
-              for h in changelog_heads),
-          'CHANGELOG 仅保留 1.0.0 起的 SemVer 版本段落')
+    changelog_secs = {}
+    for m in re.finditer(r'^## ([^\n]+)\n(.*?)(?=^## |^# |\Z)', changelog_src, re.M | re.S):
+        changelog_secs[m.group(1).strip()] = m.group(2).strip()
+    old_heads = [h for h in changelog_heads if re.match(r'^20\d{2}\.\d{1,2}\.\d{1,2}$', h)]
+    check('1.0.1' in changelog_heads and '1.0.0' in changelog_heads and
+          changelog_heads.index('1.0.1') < changelog_heads.index('1.0.0') and
+          len(changelog_secs.get('1.0.1', '')) > 40 and
+          len(changelog_secs.get('1.0.0', '')) > 40,
+          'CHANGELOG 顶部保留当前 1.0.1、1.0.0 版本段落及原有顺序')
+    check(len(old_heads) == 89 and old_heads[0] == '2027.01.28' and
+          old_heads[-1] == '2026.11.01' and
+          changelog_heads.index('1.0.0') + 1 == changelog_heads.index(old_heads[0]) and
+          all(changelog_secs.get(h, '').strip() for h in old_heads),
+          '1.0.0 前旧日期 CHANGELOG 历史段落完整保留且未被清空',
+          'old=%d' % len(old_heads))
     check('8.9.11' not in build_src and 'VERSION = _generator_version()' in build_src and
           '无法从 generator/app/state.js 读取 APP_VERSION' in build_src,
           'build.py 移除 8.9.11 兜底，APP_VERSION 缺失时明确报错')

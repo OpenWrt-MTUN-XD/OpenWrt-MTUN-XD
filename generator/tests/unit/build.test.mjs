@@ -1292,9 +1292,14 @@ describe('buildConfig：单栈 IPv6 走节点出口', () => {
 });
 
 describe('buildConfig：SS UDP over TCP', () => {
-  test('默认不勾：SS 节点不写 udp-over-tcp', () => {
+  test('默认勾选：SS 节点默认写 udp-over-tcp', () => {
     reset({ mode: 'oneip' });
-    expect(MH.defaultState().ssUot).toBe(false);
+    expect(MH.defaultState().ssUot).toBe(true);
+    expect(MH.ui.buildConfig()).toContain('    udp-over-tcp: true');
+  });
+
+  test('取消勾选：SS 节点不写 udp-over-tcp', () => {
+    reset({ mode: 'oneip', ssUot: false });
     expect(MH.ui.buildConfig()).not.toContain('udp-over-tcp: true');
   });
 

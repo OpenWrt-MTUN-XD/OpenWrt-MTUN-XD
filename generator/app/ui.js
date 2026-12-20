@@ -613,6 +613,7 @@
     eng.auto_redirect = !!state.autoRedirect;
     eng.auto_detect_interface = !!state.autoDetectInterface;
     eng.strict_route = !!state.strictRoute;
+    eng.ss_uot = !!state.ssUot;
     withField('mtu', function () {
       eng.mtu = intInRange(String(state.mtu || '').trim() || '1400', 'MTU');
     });
@@ -1576,7 +1577,7 @@
    */
   var ADV_KEYS = [
     'stack', 'mtu', 'dnsHijack',
-    'autoRoute', 'autoRedirect', 'autoDetectInterface', 'strictRoute',
+    'autoRoute', 'autoRedirect', 'autoDetectInterface', 'strictRoute', 'ssUot',
     'dnsListen', 'dnsDefaultNs', 'dnsNameserver', 'dnsProxyServerNs',
     'dnsDirectNs', 'dnsPolicyCn', 'dnsPolicyGeo',
     'snifferEnable', 'snifferHttpPorts', 'snifferTlsPorts',
@@ -2366,6 +2367,7 @@
     bindCheckbox('auto-redirect', 'autoRedirect');
     bindCheckbox('auto-detect-interface', 'autoDetectInterface');
     bindCheckbox('strict-route', 'strictRoute');
+    bindCheckbox('ss-uot', 'ssUot');
     bindInput('mtu', 'mtu');
     bindTextareaList('dns-hijack', 'dnsHijack');
     // DNS

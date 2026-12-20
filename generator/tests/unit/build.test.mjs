@@ -1290,3 +1290,45 @@ describe('buildConfig：单栈 IPv6 走节点出口', () => {
     expect(MH.ui.buildConfig()).not.toContain('inet6-address:');
   });
 });
+
+describe('buildConfig：SS UDP over TCP', () => {
+  test('默认不勾：SS 节点不写 udp-over-tcp', () => {
+    reset({ mode: 'oneip' });
+    expect(MH.defaultState().ssUot).toBe(false);
+    expect(MH.ui.buildConfig()).not.toContain('udp-over-tcp: true');
+  });
+
+  test('勾上：仅 SS 节点写 udp-over-tcp，不误伤 ShadowTLS / 其它协议', () => {
+    reset({ mode: 'oneip', ssUot: true });
+    const ps = MH.yamlLoad(MH.ui.buildConfig()).proxies || [];
+    expect(ps.filter((p) => p['udp-over-tcp'] === true).map((p) => p.name))
+      .toEqual(['SS Legacy', 'SS-Plugin']);
+    // ShadowTLS 渲染出来也是 type: ss，但它不是普通 SS 出站，不能跟着加 UOT。
+    expect(ps.find((p) => p.name === 'ShadowTLS')['udp-over-tcp']).toBeUndefined();
+  });
+
+  test('精准分流和一机一IP 都会搬运 ssUot', () => {
+    reset({ mode: 'split', ssUot: true });
+    expect(MH.ui.buildConfig()).toContain('    udp-over-tcp: true');
+    reset({ mode: 'oneip', ssUot: true });
+    expect(MH.ui.buildConfig()).toContain('    udp-over-tcp: true');
+  });
+
+  test('开关关闭时，YAML 里自带的 udp-over-tcp 仍保留', () => {
+    const nodes = MH.parseAnyInput(
+      'proxies:\n' +
+      '  - name: UOT-SS\n' +
+      '    type: ss\n' +
+      '    server: 1.2.3.4\n' +
+      '    port: 8388\n' +
+      '    cipher: aes-256-gcm\n' +
+      '    password: pw\n' +
+      '    udp: true\n' +
+      '    udp-over-tcp: true\n'
+    );
+    const s = reset({ mode: 'oneip', ssUot: false });
+    s.nodes = nodes;
+    const ps = MH.yamlLoad(MH.ui.buildConfig()).proxies || [];
+    expect(ps.find((p) => p.name === 'UOT-SS')['udp-over-tcp']).toBe(true);
+  });
+});

@@ -86,6 +86,9 @@
       logLevel: 'info',
       unifiedDelay: true,
       tcpConcurrent: true,
+      // SS 节点强制 UDP over TCP（UOT）：默认关 —— 不是所有 SS 服务端都支持。
+      // 打开后所有 type: ss 节点输出 udp-over-tcp: true；YAML 里已带的字段不动。
+      ssUot: false,
       // 两个调度策略开关（各自只管自己那类组）：autoRoundRobin → 「智能选择」组，
       // lbRoundRobin → 自定义规则生成的「负载均衡」组。勾上 = round-robin（按连接轮流），
       // 默认 consistent-hashing（同站固定出口）；只建议在「同组同 IP 出口」时勾。

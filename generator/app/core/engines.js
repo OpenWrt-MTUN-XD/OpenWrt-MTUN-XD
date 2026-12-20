@@ -443,6 +443,8 @@
     this.log_level = 'info';
     this.unified_delay = true;
     this.tcp_concurrent = true;
+    // SS 节点强制 UDP over TCP（UOT）：默认关，由界面「SS UDP over TCP」开关显式打开。
+    this.ss_uot = false;
     // 「智能选择」组的调度策略：false = consistent-hashing（默认，同站固定出口），true = round-robin
     // （按连接轮流）。只在成员同 IP 出口时才有意义；只管这个组，负载均衡组各自独立。
     this.auto_group_round_robin = false;
@@ -727,7 +729,8 @@
       for (var i = 0; i < active.length; i++) {
         // 一律带 ip-version：三种模式的节点文本必须逐字一致。它跟本地 IPv6 开关
         // 不是一回事 —— 官方文档写的是"代理软件出站使用的 ip 版本"。
-        L.push.apply(L, MH.proxyToYaml(active[i], true));
+        // 第三个参数：界面的「SS UDP over TCP」总开关，只在 ss 渲染分支生效。
+        L.push.apply(L, MH.proxyToYaml(active[i], true, this.ss_uot));
         if (i < active.length - 1) A('');
       }
       A('');
@@ -1218,6 +1221,7 @@
    */
   var SHARED_SKELETON_FIELDS = [
     'stack',
+    'ss_uot',
     'log_level', 'unified_delay', 'tcp_concurrent', 'keep_alive_idle',
     'keep_alive_interval', 'find_process_mode',
     'auto_route', 'auto_redirect', 'auto_detect_interface', 'strict_route',

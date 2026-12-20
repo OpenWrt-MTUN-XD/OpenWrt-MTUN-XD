@@ -9,7 +9,7 @@
 # 两跳编排已移除：一次请求只走一条通道，不自己重试，也不从直连回落到代理。
 #
 # 调用：POST /cgi-bin/mihomo-sub
-#       Authorization: Bearer <config.yaml 里的 secret，或 /etc/mihomo-toolpass 的工具密码>
+#       Authorization: Bearer <config.yaml 里的 secret>
 #       Content-Type: text/plain
 #       body: 订阅 URL
 #
@@ -21,10 +21,9 @@
 #   - 连接超时 6 秒，总超时 25 秒
 #   - 拒绝本机 / 内网 / 链路本地 / ULA 目标（SSRF 防护）
 #   - 不保存 URL，不写日志，不缓存内容
-#   - 认证接受面板密码（config.yaml 的 secret）或工具密码；写盘接口仍只接受面板密码
+#   - 认证复用 mihomo 自己的 secret，不新增钥匙
 
 CONFIG=${MIHOMO_SUB_CONFIG:-/etc/mihomo/config.yaml}
-TOOLFILE=${MIHOMO_SUB_TOOLFILE:-/etc/mihomo-toolpass}
 MAX_BYTES=4194304
 MAX_URL=4096
 SUB_TMP=''
@@ -117,19 +116,13 @@ want=$(api_secret)
 if [ -z "$want" ]; then
     fail '403 Forbidden' 'mihomo 没设 secret' 'no-secret'
 fi
-want_tool=''
-if [ -r "$TOOLFILE" ]; then
-    want_tool=$(tr -d '\r\n' < "$TOOLFILE" 2>/dev/null || true)
-fi
 
 given=$(printf '%s' "${HTTP_AUTHORIZATION:-}" | sed -n 's/^[Bb]earer[[:space:]]*//p')
 if [ -z "$given" ]; then
     fail '401 Unauthorized' 'missing Authorization' 'no-auth'
 fi
 if [ "$given" != "$want" ]; then
-    if [ -z "$want_tool" ] || [ "$given" != "$want_tool" ]; then
-        fail '403 Forbidden' 'bad secret' 'bad-secret'
-    fi
+    fail '403 Forbidden' 'bad secret' 'bad-secret'
 fi
 
 # 通道在鉴权之后才定，未鉴权的请求不该知道服务端支持哪些路由：

@@ -394,6 +394,7 @@ $MARK
 global
     log stdout format raw local0
     maxconn 2048
+    expose-experimental-directives
 
 defaults
     log global
@@ -410,15 +411,43 @@ defaults
 
 frontend lan_http
 $binds
+    # 先规范化 URI，防止 //、/./、/../、%63 等变体绕过下面的入口 ACL。
+    http-request normalize-uri path-merge-slashes
+    http-request normalize-uri path-strip-dot
+    http-request normalize-uri path-strip-dotdot
+    http-request normalize-uri percent-decode-unreserved
     acl is_mihomo path_beg /ui /version /logs /traffic /memory /configs /proxies /group /rules /connections /providers /cache /dns /storage /restart /upgrade
-    # 配置工具只允许信任入口（面板绿点 / LuCI iframe）打开：
-    # 直接访问 /ui/config/ 或 /ui/config/index.html 由 HAProxy 返回真正的 HTTP 403。
+    # 配置工具只允许两个入口：面板绿点（/ui/）与 LuCI iframe（/cgi-bin/luci/）。
+    # 其他任何直开、跨站 iframe、拼参数/拼 Referer 或直接取资源的请求一律 403。
+    acl config_area path_reg ^/ui/config(/|$)
     acl config_doc path /ui/config /ui/config/ /ui/config/index.html
-    acl config_ui_ref hdr_sub(Referer) /ui/
-    acl config_luci_ref hdr_sub(Referer) /cgi-bin/luci/
+    acl config_panel_asset path /ui/config/theme.js /ui/config/btn.js
     acl config_cross_site hdr(Sec-Fetch-Site) -m str cross-site
-    http-request deny deny_status 403 if config_doc !config_ui_ref !config_luci_ref
-    http-request deny deny_status 403 if config_doc config_cross_site
+    acl config_dest_doc hdr(Sec-Fetch-Dest) -m str document
+    acl config_dest_iframe hdr(Sec-Fetch-Dest) -m str iframe
+    acl config_ref_panel hdr_sub(Referer) /ui/
+    acl config_ref_luci hdr_sub(Referer) /cgi-bin/luci/
+    acl config_ref_self hdr_sub(Referer) /ui/config/
+    acl config_entry_panel urlp(panel_entry) -m str 1
+    acl config_entry_luci urlp(noframe) -m str 1
+    acl config_cookie req.cook(mtun_xd_config_entry) -m str 1
+    # %2f 这类保留字符不会被 normalize-uri 解码；/ui 静态路径不应含百分号，残留一律拒绝。
+    acl config_encoded path_reg -i ^/ui(/|$).*%
+    http-request deny deny_status 403 if config_encoded
+    # 明确跨站的配置工具请求一律 403（面板有 SW 时导航可能不带 Sec-Fetch，故不强制其存在）。
+    http-request deny deny_status 403 if config_area config_cross_site
+    # 非文档资源（脚本/样式/工具文件）：只认已打开的配置页自引用 Referer，
+    # 或面板页面正在加载的 theme.js / btn.js（浏览器无法在直开时伪造 Referer）。
+    http-request deny deny_status 403 if config_area !config_doc !config_ref_self !config_panel_asset
+    http-request deny deny_status 403 if config_area !config_doc config_panel_asset !config_ref_panel
+    # 文档只允许两条可信路径：
+    #   · 面板绿点：Referer /ui/ + panel_entry=1 + 入口 cookie；
+    #   · LuCI：Referer /cgi-bin/luci/（iframe 需 noframe=1；顶栏直链 document 拒绝；探活 fetch 放行）。
+    http-request deny deny_status 403 if config_doc !config_ref_panel !config_ref_luci
+    http-request deny deny_status 403 if config_doc config_ref_panel !config_entry_panel
+    http-request deny deny_status 403 if config_doc config_ref_panel !config_cookie
+    http-request deny deny_status 403 if config_doc config_ref_luci config_dest_doc
+    http-request deny deny_status 403 if config_doc config_ref_luci config_dest_iframe !config_entry_luci
     use_backend mihomo if is_mihomo
     default_backend luci
 

@@ -62,9 +62,9 @@ install.sh
 配置工具入口：
 
 ```text
-LuCI「配置工具」页 → iframe（noframe=1 + #tool=）→ 可信入口
-面板左下角绿点      → sessionStorage 标记 + 面板密码 → 可信入口
-直接打开 /ui/config/ → HAProxy 返回 HTTP 403（HAProxy 适配；页面门禁兜底）
+LuCI「配置工具」页 → iframe（noframe=1 + #tool=，Referer /cgi-bin/luci/）→ 可信入口
+面板左下角绿点      → Referer /ui/ + panel_entry=1 + 入口 cookie + 面板密码 → 可信入口
+其他任何 /ui/config* → HAProxy 返回 HTTP 403（直开、#tool、直取资源、路径/编码变体；页面门禁兜底）
 ```
 
 ### 机场订阅一次性拉取
@@ -105,7 +105,7 @@ proxy（用户显式勾选「经 TUN 拉取」）
 - CGI 必须对 uhttpd 运行用户可执行，权限固定为 `755`；`644` / `744` 会让探测拿到 403，表现为「无法访问订阅拉取接口」。
 - 上游 403、返回 HTML 页面、超时、空正文、超过 4 MiB 等分别映射为明确错误；不会把网页当订阅导入。
 - 临时文件只清理超过 5 分钟的旧文件，避免误删并发请求；正常结束由 trap 清理。
-- 订阅接口鉴权接受 `config.yaml` 的 `secret`（面板密码）或 `/etc/mihomo-toolpass` 的工具密码；工具密码只用于订阅拉取，写盘 / 导出 / revision 仍只接受面板密码。
+- 订阅接口鉴权使用 `config.yaml` 的 `secret`（面板密码）；写盘 / 导出 / revision 同样只接受面板密码。
 
 ## 文件布局
 

@@ -1,5 +1,5 @@
 /*!
- * 面板左下角那个小绿点 —— 点它进配置生成器（相对路径跳 `./config/`，不涉及任何凭据）。
+ * 面板左下角那个小绿点 —— 点它进配置生成器（相对路径跳 `./config/?panel_entry=1`，并写绿点入口 cookie；不涉及面板 secret）。
  *
  * 位置跟着面板左下角那个版本按钮（aria-label 形如 `UI v… · Core v…` 或 `面板 … · 内核 …`）跑：点击区左上角 =
  * 按钮左上角 + 按钮边长/3 处（见 OFF_DIV）。
@@ -17,7 +17,7 @@
   /* ⚠️ 默认画。
    *
    * 为什么画：只映射了一个 9090 的机器进不了 uhttpd 上那排 LuCI 入口，绿点是那类机器上进生成器
-   * 的唯一入口（生成器跟面板同源，跳一下 `./config/`）；LuCI「配置工具」那条照旧并存。
+   * 的唯一入口（生成器跟面板同源，跳一下 `./config/?panel_entry=1`）；LuCI「配置工具」那条照旧并存。
    * 注意：开关放在这个文件里而不是只靠 config.js 那行钩子 —— config.js 是浏览器缓存重灾区
    * （mihomo 只发 Last-Modified），而它每次引的都是 `btn.js?v=<时间戳>`，只有在这里收工才能
    * 「立刻没有点」；反过来老缓存里的钩子引到的也是这份新代码。
@@ -349,20 +349,20 @@
       // ⚠️ 用相对路径：生成器就挂在面板同一个静态目录下的 `config/`（面板在 `/ui/`，所以是
       //    `/ui/config/`）。面板可能被内网 IP、公网域名、NAT 隧道好几种地址访问到，谁开着面板、
       //    点下去就跳到这个地址下的生成器，永远对得上；任何指向别的端口的跳转都可能在公网下点不开。
-      // ⚠️ 页面本身是公开的 —— 这里不是一道门，也当不了门。真正的门是「没登录就没有载入配置文件按钮」
-      //    （app/apply.js）和写盘接口认 secret（deploy/mihomo-apply）。
+      // ⚠️ 入口层只认绿点：cookie + panel_entry=1。直接输地址/普通链接是 403。
       function go() {
         // ⚠️ 给登录门留个记号：这一趟是从面板点过来的，门据此放行（面板密码同源现成，验过就进，
-        //    不再要工具密码）。直接输地址打开的人没有这个记号 → 一样要工具密码。
+        //    不再要工具密码）。直接输地址打开的人没有这个记号，入口层也会直接拒绝。
         //    sessionStorage 是每个标签页的：点绿点是同标签页跳转，记号跟着走；书签另开就没有。
         try { sessionStorage.setItem('mihomo-gen-from-panel', '1'); } catch (e) { /* 存不下就多输一次密码 */ }
+        try { document.cookie = 'mtun_xd_config_entry=1; path=/; SameSite=Lax'; } catch (e) { /* 忽略 */ }
         // ⚠️ 生成器的明暗跟着面板走：面板用的是 daisyUI 主题名（sunset / nord / …），生成器只认
         //    light / dark，所以在这一页（主题已生效）读实际明暗，换算好再带过去（app/theme-hint.js）。
         try {
           var mode = panelTheme();
           if (mode) sessionStorage.setItem('mihomo-gen-theme', mode);
         } catch (e) { /* 存不下就按系统 / 宿主走 */ }
-        location.assign('./config/');
+        location.assign('./config/?panel_entry=1');
       }
 
       /** 面板当前是深色还是浅色 —— 优先看 CSS 的 color-scheme，退到背景亮度。 */

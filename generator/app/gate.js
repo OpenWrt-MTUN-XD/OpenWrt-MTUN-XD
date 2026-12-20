@@ -1,7 +1,7 @@
 /*!
  * 入口门 —— 配置工具只允许两个可信入口，不再接受直接打开 /ui/config/ 的登录：
  *   · LuCI「配置工具」页用 iframe 打开（noframe=1）并带 `#tool=<pw>`：直通。
- *   · 从面板点绿点过来（同源 sessionStorage 有 FROM_PANEL_KEY，面板密码现成）：直通，不用工具密码。
+ *   · 从面板点绿点过来（同源 sessionStorage 有 FROM_PANEL_KEY + panel_entry=1，面板密码现成）：直通，不用工具密码。
  *   · 直接打开 /ui/config/（包括手工拼 #tool、或本机记过两把凭据）：不显示登录框，直接拦截。
  *   · 工具密码 + 有效面板密码是可信入口的兜底；只有面板密码不开门。
  *     例外是门上故意连错 3 次工具密码 → rotateOnWrong() 作废旧钥匙并放行。
@@ -418,6 +418,7 @@
       var secret = (root.MHSecret && root.MHSecret.read) ? root.MHSecret.read() : '';
       var fromPanel = false;
       try { fromPanel = root.sessionStorage.getItem(FROM_PANEL_KEY) === '1'; } catch (e) { /* 忽略 */ }
+      var panelEntry = /[?&]panel_entry=1(?:&|$)/.test((root.location && root.location.search) || '');
       var inFrame = false;
       try { inFrame = root.parent !== root; } catch (e) { inFrame = false; }
       var luFrame = inFrame && /[?&]noframe=1(?:&|$)/.test((root.location && root.location.search) || '');
@@ -428,7 +429,7 @@
       if (fromLu && isTool(fromLu)) { trustedEntry = true; rememberTool(fromLu); open(); return; }
 
       // ① 从绿点过来的（面板点那一下留了记号）→ 面板密码同源现成，验过直接进，不用工具密码。
-      if (fromPanel && secret) { trustedEntry = true; tryPanel(secret); return; }
+      if (fromPanel && panelEntry && secret) { trustedEntry = true; tryPanel(secret); return; }
 
       // ② 直接打开 /ui/config/（包括本机记过工具密码/面板密码）→ 不提供登录。
       deny();
@@ -447,7 +448,7 @@
     return trustedEntry;
   }
 
-  root.MHGate = { run: run, canLoad: canLoad, tool: readTool };
+  root.MHGate = { run: run, canLoad: canLoad };
 
   if (!doc) return;
   // 探路开场就发（脚本在 <head> 里，比正文脚本早），等正文解析完基本已经有结果了。

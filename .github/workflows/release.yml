@@ -72,7 +72,7 @@ jobs:
       - name: 生成器单测
         working-directory: generator
         run: bun test tests/unit
-      - name: shell 语法
+      - name: 静态检查（shell / 语法 / 文档 / 锁 / 环境）
         run: |
           # 走统一脚本：15 个 shell 全覆盖（以后加文件不用改 CI）
           sh tools/check-shell.sh
@@ -83,9 +83,24 @@ jobs:
           node --check package/www/luci-static/resources/view/mtun-xd/upgrade.js
           node tools/check-yaml-tokens.mjs
           node tools/check-copy-integrity.mjs
+          node tools/check-docs-consistency.mjs
+          python3 tools/sync-lock.py --check
+          sh tools/check-test-env.sh
+          git diff --check
+      - name: 兼容与并发回归
+        run: |
+          sh tests/test_compat_env.sh
+          sh tests/test_apply_revision.sh
       - name: 打包自检
         # 发版前先造一遍 ipk 逐项验（见 tests/test_package.py）—— 包坏了别等用户装的时候才发现
         run: python3 tests/test_package.py
+      - name: 测试后工作区洁净
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            echo "::error::测试后工作区不干净，拒绝继续发布"
+            exit 1
+          fi
 
   build-ipk:
     name: 造 ipk
@@ -195,6 +210,11 @@ jobs:
       - name: 更新 dist / SHA256SUMS
         run: python3 build.py dist
 
+      - name: dist 自洽硬闸门
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 tools/check-dist-consistency.py --version "v$VERSION"
+
       - name: 校验 dist 配置工具包与源码同步
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -234,7 +254,6 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v$VERSION"
-          CF_BASE="https://mtun-xd.wxcircle.top"
           echo "## 人工强制重跑" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           BODY=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body)
@@ -262,30 +281,16 @@ jobs:
             printf 'release:\n%s\nexpected:\n%s\n' "$ASSETS" "$EXPECTED_ASSETS"
             exit 1
           fi
-          CF_LATEST=""
-          CF_SUM=""
-          LOCAL_SUM=$(cat dist/SHA256SUMS)
-          for i in $(seq 1 18); do
-            CF_LATEST=$(curl -fsSL --max-time 20 "$CF_BASE/latest.txt" || true)
-            CF_SUM=$(curl -fsSL --max-time 20 "$CF_BASE/SHA256SUMS" || true)
-            if [ "$CF_LATEST" = "v$VERSION" ] && [ "$CF_SUM" = "$LOCAL_SUM" ]; then
-              break
-            fi
-            sleep 10
-          done
-          if [ "$CF_LATEST" != "v$VERSION" ]; then
-            echo "::error::CF latest.txt 不一致：$CF_LATEST"
-            exit 1
-          fi
-          if [ "$CF_SUM" != "$LOCAL_SUM" ]; then
-            echo "::error::CF SHA256SUMS 与 dist 不一致"
-            exit 1
-          fi
           echo "- 正文 sha256: \`$BODY_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- 附件数量: \`$ASSET_COUNT\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- CF latest.txt: \`$CF_LATEST\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- CF SHA256SUMS 与 dist: 一致" >> "$GITHUB_STEP_SUMMARY"
           echo "强制重跑对账通过"
+
+      - name: CF 线上对账
+        # 无条件执行（不再只在 force 重跑里对账）：最新版本、SHA256SUMS、
+        # 全部 SemVer 核心包与 install.sh 必须与刚提交的 dist 一致；超时失败。
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10
 
       - name: 通知 Telegram 群
         # 通知失败不拖红发版，但不许静默：缺 secret / HTTP / ok / message_id 都要告警

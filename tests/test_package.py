@@ -928,6 +928,143 @@ def main():
         check('安装失败（版本不一致：已装 $(installed_ver)，期望 $latest）' in inst_src,
               'opkg 安装后立即校验版本，拒绝静默继续半更新')
 
+    # ── 发布工具：dist 自洽硬闸门 / CF 线上对账 / workflow 静态约定 ────────
+    dist_gate = os.path.join(ROOT, 'tools', 'check-dist-consistency.py')
+    cf_gate = os.path.join(ROOT, 'tools', 'check-cf-release.py')
+    check(os.path.isfile(dist_gate) and os.path.isfile(cf_gate),
+          '发布门禁脚本 check-dist-consistency.py / check-cf-release.py 存在')
+
+    def run_tool(script, *args, timeout=30):
+        return subprocess.run([sys.executable, script, *args], cwd=ROOT, capture_output=True,
+                              encoding='utf-8', errors='replace', timeout=timeout)
+
+    def _write(path, data, mode='wb'):
+        with open(path, mode) as f:
+            f.write(data)
+
+    def _release_fixture(parent, version='9.9.9', prev='9.9.8'):
+        root = os.path.join(parent, 'repo')
+        dist = os.path.join(root, 'dist')
+        os.makedirs(dist)
+        os.makedirs(os.path.join(root, 'generator', 'deploy'))
+        _write(os.path.join(root, 'install.sh'), b'#!/bin/sh\necho install-fixture\n')
+        _write(os.path.join(root, 'generator', 'deploy', 'generator.sh'),
+               b'#!/bin/sh\necho generator-fixture\n')
+        pkgs = ['%s-%s.apk' % (NAME, version), '%s_%s_all.ipk' % (NAME, version),
+                '%s-%s.apk' % (NAME, prev), '%s_%s_all.ipk' % (NAME, prev)]
+        for i, n in enumerate(pkgs):
+            _write(os.path.join(dist, n), ('fixture-pkg-%d-%s\n' % (i, n)).encode())
+        shutil.copyfile(os.path.join(root, 'install.sh'), os.path.join(dist, 'install.sh'))
+        shutil.copyfile(os.path.join(root, 'generator', 'deploy', 'generator.sh'),
+                        os.path.join(dist, 'generator.sh'))
+        _write(os.path.join(dist, 'latest.txt'), ('v%s\n' % version).encode())
+        links = list(pkgs) + ['install.sh', 'generator.sh', 'latest.txt']
+        html = '<html>' + ''.join('<a href="./%s">%s</a>' % (n, n) for n in links) + '</html>\n'
+        _write(os.path.join(dist, 'index.html'), html.encode('utf-8'))
+        files = sorted(f for f in os.listdir(dist) if f != 'SHA256SUMS')
+        with open(os.path.join(dist, 'SHA256SUMS'), 'w', encoding='ascii', newline='\n') as f:
+            for n in files:
+                f.write('%s  %s\n' % (hashlib.sha256(open(os.path.join(dist, n), 'rb').read()).hexdigest(), n))
+        return root, dist, pkgs
+
+    td_gate = tempfile.mkdtemp(prefix='mtun-release-gates-')
+    try:
+        root, dist, pkgs = _release_fixture(os.path.join(td_gate, 'ok'))
+        r = run_tool(dist_gate, '--root', root, '--version', 'v9.9.9')
+        check(r.returncode == 0, 'dist 自洽闸门通过正常 dist', (r.stdout or '')[-200:])
+
+        def _mut(label, fn):
+            root2, dist2, pkgs2 = _release_fixture(os.path.join(td_gate, label))
+            fn(root2, dist2, pkgs2)
+            rr = run_tool(dist_gate, '--root', root2, '--version', 'v9.9.9')
+            check(rr.returncode != 0, 'dist 自洽闸门拒绝：' + label, (rr.stdout or '')[-160:])
+
+        _mut('latest-wrong', lambda r, d, p: _write(os.path.join(d, 'latest.txt'), b'v9.9.8\n'))
+        _mut('missing-current-apk', lambda r, d, p: os.remove(os.path.join(d, p[0])))
+        _mut('missing-prev-ipk', lambda r, d, p: os.remove(os.path.join(d, p[3])))
+        _mut('sha-mismatch', lambda r, d, p: _write(os.path.join(d, p[0]), b'x', 'ab'))
+        _mut('install-differs', lambda r, d, p: _write(os.path.join(r, 'install.sh'), b'# drift\n', 'ab'))
+        _mut('generator-differs', lambda r, d, p: _write(os.path.join(d, 'generator.sh'), b'# drift\n', 'ab'))
+        _mut('unlisted-file', lambda r, d, p: _write(os.path.join(d, 'stray.txt'), b'stray\n'))
+        _mut('sha-entry-missing-file',
+             lambda r, d, p: _write(os.path.join(d, 'SHA256SUMS'), ('0' * 64 + '  gone.bin\n').encode(), 'ab'))
+
+        import functools
+        import http.server
+        import threading
+
+        class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+        def _run_cf(local_dist, serve_dist, timeout='1.5'):
+            srv = http.server.ThreadingHTTPServer(
+                ('127.0.0.1', 0), functools.partial(_QuietHandler, directory=serve_dist))
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                return run_tool(cf_gate, '--dist', local_dist, '--version', 'v9.9.9',
+                                '--base-url', 'http://127.0.0.1:%d' % srv.server_address[1],
+                                '--timeout', timeout, '--interval', '0.2', timeout=20)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                th.join(timeout=3)
+
+        root, dist, pkgs = _release_fixture(os.path.join(td_gate, 'cf-ok'))
+        r = _run_cf(dist, dist)
+        check(r.returncode == 0 and 'CF 线上对账通过' in (r.stdout or ''),
+              'CF 对账工具通过 latest / SHA / 核心包 / install.sh 一致', (r.stdout or '')[-200:])
+
+        root, dist, pkgs = _release_fixture(os.path.join(td_gate, 'cf-latest'))
+        serve = os.path.join(td_gate, 'cf-latest-serve')
+        shutil.copytree(dist, serve)
+        _write(os.path.join(serve, 'latest.txt'), b'v9.9.8\n')
+        r = _run_cf(dist, serve, timeout='0.8')
+        check(r.returncode != 0 and 'CF 线上对账超时' in (r.stdout or '') and 'latest.txt' in (r.stdout or ''),
+              'CF 对账工具对 latest 不一致超时失败', (r.stdout or '')[-200:])
+
+        root, dist, pkgs = _release_fixture(os.path.join(td_gate, 'cf-pkg'))
+        serve = os.path.join(td_gate, 'cf-pkg-serve')
+        shutil.copytree(dist, serve)
+        _write(os.path.join(serve, pkgs[0]), b'corrupt\n', 'ab')
+        r = _run_cf(dist, serve, timeout='0.8')
+        check(r.returncode != 0 and '摘要不一致' in (r.stdout or ''),
+              'CF 对账工具对核心包摘要不一致超时失败', (r.stdout or '')[-200:])
+    finally:
+        shutil.rmtree(td_gate, ignore_errors=True)
+
+    wf = open(os.path.join(ROOT, '.github', 'workflows', 'release.yml'), encoding='utf-8').read()
+    required_wf = [
+        'node tools/check-docs-consistency.mjs',
+        'sh tests/test_compat_env.sh',
+        'sh tests/test_apply_revision.sh',
+        'sh tools/check-test-env.sh',
+        'python3 tools/sync-lock.py --check',
+        'git diff --check',
+        'python3 tools/check-dist-consistency.py',
+        'python3 tools/check-cf-release.py',
+    ]
+    check(all(x in wf for x in required_wf),
+          'release.yml 接入全部发布前检查与 dist/CF 硬闸门',
+          ','.join(x for x in required_wf if x not in wf))
+    i_gate = wf.find('python3 tools/check-dist-consistency.py')
+    i_commit = wf.find('name: 提交 dist 和 install.sh')
+    i_release = wf.find('name: 建 GitHub Release')
+    i_cf = wf.find('python3 tools/check-cf-release.py')
+    i_tg = wf.find('name: 通知 Telegram 群')
+    check(0 <= i_gate < i_commit < i_release < i_cf < i_tg,
+          'release.yml 顺序：dist 自洽 → 提交 dist → Release → CF 对账 → Telegram',
+          '%s/%s/%s/%s/%s' % (i_gate, i_commit, i_release, i_cf, i_tg))
+    cl_path = os.path.join(ROOT, 'docs', 'RELEASE-CHECKLIST.md')
+    cl = open(cl_path, encoding='utf-8').read() if os.path.exists(cl_path) else ''
+    check(all(('## %d.' % i) in cl for i in range(9)),
+          'RELEASE-CHECKLIST.md 是覆盖 0–8 节的完整发版 SOP')
+    rel_path = os.path.join(ROOT, 'docs-site', 'reference', 'release.md')
+    rel_md = open(rel_path, encoding='utf-8').read() if os.path.exists(rel_path) else ''
+    check('RELEASE-CHECKLIST.md' in rel_md and '首个 SemVer' in rel_md,
+          'docs-site/reference/release.md 链接唯一权威清单并统一旧日期迁移表述')
+
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:
         h1 = hashlib.sha256(open(ipk, 'rb').read()).hexdigest()

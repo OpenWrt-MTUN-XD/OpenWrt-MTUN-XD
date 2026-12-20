@@ -42,12 +42,14 @@ MTUN-XD 是一个 OpenWrt / iStoreOS 管理套件，把以下内容整合进 LuC
 - `build.py`：ipk/apk、dist、Release 构建。
 - `deploy/`：随包的 nginx / HAProxy 80 端口适配脚本。
 - `generator/`：配置生成器源码和测试，GPL-3.0。
-- `dist/`：自动发布产物，**不要手工编辑**。
+- `dist/`：自动发布产物，**只能由 release workflow 在完整闸门通过后提交**；本地不得手改或写入半更新产物。
 - `tests/test_package.py`：打包、安装脚本、输出约定和发布一致性自检。
 
 仓库按目录分许可：套件本体 MIT，`generator/` GPL-3.0。
 
 ## 常用验证命令
+
+> 正式发版的完整必跑清单与顺序见 `docs/RELEASE-CHECKLIST.md` 第 2 节；下列只是常用开发命令。
 
 ```powershell
 # 生成器单测（需要 Bun；CI 每版都会跑）
@@ -94,13 +96,13 @@ git diff --check
 - **改脚本 / 样式 / 文档可以直接推**：推送本身不触发发版 —— release 工作流只有在 `APP_VERSION` 变化时才会真正发布（版本没变时 `prepare` 判 `release=false` 直接跳过）。
 - **只有用户明确说「发版 / 发」时才更新 `APP_VERSION`**。「顺手改版本号」才是发版的唯一触发点。
 - **版本号采用 SemVer**：`vMAJOR.MINOR.PATCH`（Git tag / Release / 界面），`APP_VERSION` 带 `v`，`PKG_VERSION`、包版本与程序内部版本不带 `v`。开发测试可用 `-alpha.N` / `-beta.N` / `-rc.N` 预发布标识，优先级低于同核心正式版。发布版本不使用 `+build metadata`：`APP_VERSION` 含 `+` 会被 `build.py` 拒绝（比较器仍容错忽略 `+...`）。
-- **套件与配置工具共用一个版本号**：配置工具不再单独设版本，`mtun-xd status` 只显示一行 `MTUN-XD：vX.Y.Z`。正式版本号不得包含日期，构建日期与提交 SHA 分开记录；历史日期 tag（`v2027.01.28` 及更早）保留不重写。
+- **套件与配置工具共用一个版本号**：配置工具不再单独设版本，`mtun-xd status` 只显示一行 `MTUN-XD：vX.Y.Z`。正式版本号不得包含日期，构建日期与提交 SHA 分开记录；历史日期 tag 已清理，当前只保留 SemVer tag，已发布 tag 永不改写。
 - **GitHub Release 标题统一为 `MTUN-XD vX.Y.Z`**。已发布的 Git tag 永不覆盖、不修改；有问题就发布新版本。
+- **source release commit 与 CI bot 的 `dist: vX.Y.Z` 提交是两次提交**：本地 release commit 只含版本、CHANGELOG、源码、文档与测试，**不带 `dist/`**；CI 全部闸门通过后另行提交 `dist: vX.Y.Z`（含 `dist/` 与 `install.sh`）。不要把两者合成一次提交，也不要本地预生成 bot 的 dist 提交。
 - **CGI 抽检**：`mihomo-apply` 不在 ipk/apk 内（由生成器 kit 安装），包检只能查 `usr/sbin/mtun-xd`；装完必须在真机 `/www/cgi-bin/mihomo-apply` 抽查一次 —— 无 `docker` / `CONTAINER` / `pidof` / `'/mihomo/'`，且判活委托 `mtun-xd core-state`。
 - 提交前确认没有把版本号顺手改掉（`git diff generator/app/state.js` 应为空，除非本次就是发版）。
-- **`dist/` 里的任何文件都算线上产物**：改动落进 `dist/` 就等于部署（CF Workers 随 push 自动发布）。只能在发版提交里出现，且必须先拿到明确「发」。
-- **禁止手工往 `dist/` copy 文件**。正式发版的 `dist/` 由 release workflow 写入；滚动 kit 只能走 `make-router-kit` → `build.py kit` 的既定流程。
-- **改动单里出现「`dist/` 与根文件一致」这类验收时**，若本地无法用构造脚本达成，一律视为「本提交不做同步」，不是「手工同步」。
+- **`dist/` 只能由 release workflow 在完整闸门通过后提交**：本地不得手改 `dist/`、`latest.txt`、`SHA256SUMS`，不得用 `build.py kit` / `build.py dist` / `build.py release` 写入仓库 `dist/`，也不得单独提交半更新的 `dist/index.html` 或 `dist/SHA256SUMS`。本地 `make-router-kit` / `build.py kit` 只允许写到临时 OUT 做验证（见 `docs/RELEASE-CHECKLIST.md` 第 7 节）。
+- **禁止手工往 `dist/` 复制文件**。正式发布的全部 `dist/` 改动由 CI 与 `dist: vX.Y.Z` 一次提交；dist 已是本版但 Release 不存在的本地抢跑会被 `prepare` 硬闸门拒绝。
 - 推送本身也会触发 CF 重新部署一次（即使 `dist/` 没变）；推文档时默认会走一趟部署，别顺手带别的改动。
 - 保持 LF。Windows 下的 CRLF 会直接破坏路由器 shell 脚本执行。
 - shell 优先 POSIX / BusyBox ash，避免 Bash 专属语法。
@@ -181,23 +183,15 @@ git diff --check
 
 ## 配置工具包（kit）发布纪律
 
-- 配置工具包的滚动 release 在**独立仓库** `OpenWrt-MTUN-XD/genkit`（tag `genkit`），主仓库的 releases 只放正式版。
-- 本地跑 `bun scripts/make-router-kit.mjs` **默认只写 OUT**（不上传 genkit、不动 `dist/`）；发 genkit 必须显式 `KIT_PUBLISH=1`，日常只有 CI 会设。
-- 正式发版的 kit 由 CI 一条链跑完：生成 OUT → 发 genkit（`KIT_PUBLISH=1` + `GENKIT_TOKEN`）→
-  `python build.py kit <OUT>` → `python build.py dist` → `check-kit-dist` + `check-kit-sync` 双闸门 → 提交 `dist/`。
-- kit 里只允许 LF，且归一必须排在算 `?v=` 内容指纹之前（否则指纹随 CRLF 变、index.html 差一行）；打包末尾另有 `\r` 断言兜底。
-- CI 的测试 job 不做「源码 vs dist」kit 闸门：`dist/` 只能由 CI 的 publish 产出（本地 zlib 字节不同），push 时不可能自洽；该闸门只在 publish 内（fresh kit 对刚生成的 dist）执行。
-- **禁止手工 cp kit 进 `dist/`**。CI 在提交 `dist/` 前会跑
-  `python tools/check-kit-dist.py /tmp/mihomo-deploy dist v<版本>`：解 `dist/mihomo-deploy.tar.gz`
-  与当前源码拍平目录逐文件比对，并要求 `config/state.js` 的 `APP_VERSION` 等于本次版本号；不一致直接 fail。
-- 发布前或排查此类问题，跑 `sh tools/check-kit-sync.sh`（比对 `dist/`）或 `--remote`（比对 CDN）确认同源。
-- **tag 只承诺复现 `install.sh` 与两种包，不承诺复现 kit。** kit 是滚动产物，`dist/` 里的 kit 会随配置工具更新，不随 tag 冻结。
-- 组名滚动改名：配置工具默认组名由「智能选择」改为「自动优选」；旧名在解析器里保留兼容。kit 更新后，设备需重新「生成配置文件」才会写出新组名；`install.sh`、apk/ipk、tag 均不受影响。
-- **只改配置工具（`generator/`）时不需要发版**：本机 `KIT_PUBLISH=1` 跑 `make-router-kit` →
-  `python build.py kit <OUT>`，**genkit 与 `dist/` 必须同批更新、一起提交**（只做一半，用户点「更新配置工具」
-  就会校验失败）。不想手动就走一次正式发版，让 CI 跑上面那条链。
-  但 `dist/` 变更仍按部署纪律走：推送即上线，必须明确授权。
-  发版只用于 `package/`、`install.sh`、`control/`、`deploy/` 或套件脚本的改动。
+完整发版与滚动 kit 规则以 `docs/RELEASE-CHECKLIST.md` 第 4、7 节为准；本文件只列硬约束。
+
+- 正式发版的 kit 由 release workflow 一条链生成：`make-router-kit`（`KIT_PUBLISH=1`，并发发布 genkit）→ `build.py kit` → `build.py dist` → dist 自洽硬闸门 → `check-kit-dist` → `check-kit-sync` → 提交 dist → Release；不得只更新 genkit 或 dist 一边。
+- 配置工具包的滚动 release 在独立仓库 `OpenWrt-MTUN-XD/genkit`（tag `genkit`）；主仓库 Release 只放正式版本。
+- **滚动 kit 不属于正式发版**：不更新 `APP_VERSION` / `PKG_VERSION`，不产生主仓库 tag/Release。确需滚动更新 genkit + dist 时，必须**单独获得用户明确授权**，由受控流程同批原子更新两者并通过全部闸门；不得只改一边或提交半更新 `dist/index.html` / `SHA256SUMS`。无法原子更新时改走正式 patch 发版。
+- **本地 `make-router-kit` / `build.py kit` / `build.py dist` 只允许写入临时 OUT 目录做验证**；禁止把 `build.py kit` 指向仓库 `dist/` 后提交，禁止手工把 kit 复制进 `dist/`，禁止单独提交 `dist/index.html` 或 `SHA256SUMS` 的部分更新。仓库 `dist/` 只能由 release workflow 在完整闸门通过后提交。
+- CI 的 test job 不做「源码 vs dist」kit 闸门；该闸门只在 publish 内（fresh kit 对刚生成的 dist）执行。kit 字节受 zlib 等环境影响，本地与 CI 产物不保证逐字节一致，跨环境核对以 CI 产物为准。
+- kit 内文本只允许 LF；版本戳与内容指纹必须稳定；打包末尾保留 `\r` 断言兜底。
+- 正式发布 `tag` 只承诺复现 `install.sh` 与两种包，不承诺复现 kit；`dist/` 里的 kit 随发布更新，不随旧 tag 冻结。
 
 ## 下载与安全
 
@@ -276,25 +270,14 @@ HAProxy 方案必须：
 
 ## 发布流程
 
-1. 按 SemVer 选择版本；本地只更新 `generator/app/state.js` 的 `APP_VERSION`（带 `v`）、
-   `openwrt/Makefile` 的 `PKG_VERSION`（去掉前导 v，必须一致）、`CHANGELOG.md`，然后提交 release commit 并推 `main`。
-   不改写、不重打已发布的任何 tag。
-   **本地不产出 dist、不建 tag、不建 Release、不传附件。**
-   **更不要手动 `git tag` + `git push --tags`**：tag 由 workflow 的 publish 步骤创建；先有 tag 会让
-   `published_check` 读到「tag 已存在、Release 附件未生成」，判为半截状态并阻止发布。
-2. 推 `main` 后由 `.github/workflows/release.yml` 完成：prepare → test → 造 ipk/apk →
-   更新/提交 dist → 建 Release（含 tag）→ Telegram 通知。
-3. `prepare` 的硬闸门：若 `dist/latest.txt` 已是本次版本、但 GitHub Release 不存在，
-   判定为「dist 被本地抢跑」，直接失败，禁止继续发布。
-4. Release 正文只由 `build.py release_body(made)` 生成；Packages List 必须来自实际附件，
-   不预写未上传的 `-r1` 行；生成后校验 U+FFFD = 0 并输出正文 sha256。
-5. Telegram 步骤必须解析 Telegram 返回值：`ok == true` 且拿到 `message_id` 才算成功；
-   secret 缺失打 `::warning::`，接口失败打 `::error::` 并带 `error_code` / `description`。
-6. 出现 skipped / 已存在 / 跳过判定，先停下报告，不得自行补跑；`force` 补跑必须经用户同意，
-   且 job summary 要记录「人工强制重跑」并核对正文 sha、附件数量、CF 三方。
-7. `git pull --ff-only` 同步 bot 生成的 `dist:` 提交，核对 `dist`、Release、CF、
-   `latest.txt` 与摘要一致；不要手工补 tag / Release / 附件。
-8. 用户要求真机验收时，升级目标设备并验证状态。
+**唯一权威执行手册：`docs/RELEASE-CHECKLIST.md`**（逐项命令、闸门顺序、失败处理与发布记录模板均以它为准）。以下只列摘要与高风险约束。
+
+1. 只有用户明确说「发」才更新版本号。按 SemVer 更新 `APP_VERSION`（`vX.Y.Z`，无 +build）、`PKG_VERSION`（`X.Y.Z`）、`CHANGELOG.md` 及相关版本/测试计数，写入同一个 **source release commit**；本地 release commit **不带 `dist/`**，不改写历史 tag。
+2. 完成 RELEASE-CHECKLIST 第 2 节本地门禁。本地不生成/修改仓库 `dist/`、不建 tag、不建 Release、不传附件；不手动 `git tag` / `git push --tags`。
+3. `git push origin main` → release.yml：`prepare`（版本/抢跑检查）→ `test` → `build-ipk` / `build-apk` → `published_check` → `publish`。
+4. `publish` 顺序：`make-router-kit`（并发 genkit）→ `build.py kit` → `build.py dist` → **dist 自洽硬闸门** → `check-kit-dist` → `check-kit-sync` → bot 提交 `dist: vX.Y.Z`（与 source release commit 分开的**第二次提交**）→ 建 tag/Release → force 专属正文/附件对账 → **CF 线上对账（无条件）** → Telegram。提交前闸门失败不得提交 dist / 建 Release。
+5. 成功后 `git pull --ff-only` 同步 bot 的 `dist:` 提交；按 RELEASE-CHECKLIST 第 5 节核对 dist、Release/tag、旧版本未变、CF 与 genkit 同源，记录 dist commit 与 workflow run。
+6. 失败处理、`force`（必须经用户明确同意）、滚动 kit 原子更新与发布记录模板以 RELEASE-CHECKLIST 第 6/7/8 节为准；已发布版本如需修复只能递增 patch。不要在 `dist/` 与 Release 不一致时宣称发布完成。
 
 - 包格式先看魔数再拆，别按扩展名假设：
   - `.apk`（SDK 25.6 产出）为 apk v3，`ADBd` 魔数 + raw deflate，不是 tar.gz；版本读 `.PKGINFO` 的 `pkgver`。

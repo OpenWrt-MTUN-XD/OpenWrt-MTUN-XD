@@ -1,320 +1,313 @@
-# MTUN-XD 发布验收清单
+# MTUN-XD 发版手册（唯一权威）
 
-> 适用范围：OpenWrt / iStoreOS 上的 MTUN-XD（墨枢云境）版本发布。
+> 本文件是 MTUN-XD（墨枢云境）正式发版的**唯一权威执行手册**。
+> `docs-site/reference/release.md`、`AGENTS.md`、`CONTRIBUTING.md`、`docs/ARCHITECTURE.md`
+> 只做摘要、版本规范或架构说明；如有冲突，以本文件为准。
 >
-> 目标：把每次发布的构建检查、升级验证、LuCI 页面检查和运行状态检查固定下来，
-> 减少依赖个人记忆的漏项。
->
-> **原则：先在测试路由器验证，再推广到生产路由器。**
-> 不要在承载家庭或办公网络的唯一主路由上做首次安装、卸载或故障注入测试。
+> 适用：OpenWrt / iStoreOS 上的 MTUN-XD 发版与发布后验收。
+> **原则：先在测试路由器验证，再推广到生产路由器。** 不要在承载家庭或办公网络的唯一主路由上做首次安装、卸载或故障注入测试。
 
 ---
 
-## 1. 发布前检查
+## 0. 触发与不可变规则
 
-### 1.1 版本与代码
-
-- [ ] 确认工作区干净，待发布改动已提交（`git status --short`）。
-- [ ] 按 SemVer 选择版本（`vX.Y.Z`，预发布 `-alpha.N` / `-beta.N` / `-rc.N`）；正式版本号不得含日期。
-- [ ] 版本号只在 `generator/app/state.js` 的 `APP_VERSION` 更新（带 `v`）；`openwrt/Makefile` 的
-      `PKG_VERSION` 去掉 `v` 与之一致；配置工具不单独设版本，`dist/latest.txt` 与 Release 由构建流程保持一致。
-- [ ] 已发布的 Git tag 未被覆盖或改写；历史日期 tag 保留不动。
-- [ ] 检查本次改动涉及的安装、升级、卸载、自检和 LuCI 页面路径。
-- [ ] 确认没有把节点订阅、密码、私钥、真实配置或个人网络信息提交到仓库。
-
-### 1.2 自动化检查
-
-仓库根目录执行：
-
-```sh
-cd generator && bun test tests/unit
-cd ..
-python3 tests/test_package.py        # Windows：先设 $env:SUITE_DESKTOP=$env:TEMP
-sh tests/test_compat_env.sh          # 精简 BusyBox / 缺 applet 模拟回归
-```
-
-Shell 语法检查：
-
-```sh
-sh -n install.sh
-sh -n package/usr/sbin/mtun-xd
-sh -n control/postinst
-sh -n control/prerm
-sh -n deploy/mihomo-haproxy.sh
-sh -n deploy/mihomo-kwrt-nginx.sh
-sh -n generator/deploy/generator.sh
-sh -n generator/deploy/mihomo-apply
-```
-
-可选的本地静态检查与工具脚本自查：
-
-```sh
-sh tools/check-shell.sh            # 未安装 ShellCheck 时跳过；--strict 视为失败
-node tools/check-yaml-tokens.mjs   # 高亮器 17 项
-node tools/check-copy-integrity.mjs # 复制完整性 4 项
-sh tools/check-test-env.sh         # 测试环境依赖自检（缺 jq/openssl/pgrep 单独报告）
-python tools/sync-lock.py --check  # install.sh 与 mtun-xd 的共享锁同步
-```
-
-- [ ] 单元测试通过（以 `bun test tests/unit` 的实际输出为准）。
-- [ ] 打包自检通过（以 `test_package.py` 结尾那行「打包自检通过（N 项）」为准，含两次构建字节一致）。
-- [ ] 兼容模拟回归通过（`tests/test_compat_env.sh`，覆盖 timeout/unzip/readlink/pgrep/sha256sum 等坏 applet）。
-- [ ] Shell 语法检查通过。
-- [ ] 如本次修改涉及 shell，检查并处理 `tools/check-shell.sh` 报告的问题；
-      若因规则差异暂不处理，记录原因。
-
-### 1.3 构建产物（由 release workflow 完成）
-
-本地不执行 `python3 build.py` 来产出发布物，不建 tag、不建 Release、不传附件。
-本地只允许跑校验；APK / IPK、dist、tag、Release、附件和通知全部由
-`.github/workflows/release.yml` 在推 `main` 后完成。
-
-- [ ] 本地只确认 SemVer 格式的 `APP_VERSION`、`openwrt/Makefile` 的 `PKG_VERSION`、`CHANGELOG.md` 已提交。
-- [ ] `prepare` 未报「dist 被本地抢跑，禁止发布」。
-- [ ] test / build-ipk / build-apk / publish 各 job 均为 success，没有 skipped。
-- [ ] Release 的 Packages List 与附件逐个对应；未上传的 `-r1` 不出现在表中。
-- [ ] Release 标题为 `MTUN-XD vX.Y.Z`，tag 为 `vX.Y.Z`；预发布版本已标记 pre-release。
-- [ ] 已发布 tag 未被覆盖；发布失败的新版本没有改写旧 tag。
-- [ ] Release 正文由 `release_body()` 生成，U+FFFD = 0，正文 sha256 已记录。
-- [ ] `CHANGELOG.md` 的发布说明符合分类、顺序、单条单变更、中文标点和不含内部过程等格式规范。
-- [ ] `SHA256SUMS`、tar/zip、CF、genkit 同批一致；`latest.txt` 与版本号一致。
-- [ ] Telegram 返回 `ok:true` 且有 `message_id`；缺失 secret 有 `::warning::`。
-- [ ] 若发生过 `force` 补跑，job summary 有「人工强制重跑」并完成正文 sha、附件数量、CF 对账。
-
-> 本项目 Release 由推送 `main` 的 CI 自动创建，不需要手工建 tag / Release。
-> 本地抢跑 dist（dist 已是本版但 Release 不存在）会被 `prepare` 直接判失败。
-> **`dist/` 的处理分两种，不要一刀切：**
->
-> - **本次没有主动更新配置工具包（kit）**：确认 `dist/` 没有意外改动；若有，先查明来源，
->   不要盲目 `git checkout -- dist` 把它revert 掉。
-> - **本次要更新 kit**：不带 `KIT_NO_PUBLISH` 执行一次 `bun scripts/make-router-kit.mjs`（只写 OUT），
->   再跑 `python build.py kit <OUT>` 把 kit 复制进 `dist/` 并重算 `SHA256SUMS`，然后把 `dist/` 一起提交。
->   **禁止手工 cp kit 进 `dist/`。**
-> - **版本号、`dist/` 里的 kit、`dist/` 其它文件必须在同一个提交里**；否则 push 后 CI 闸门会红，Release 直接中止（参考 `53ac117`）。
-> - **tag 只承诺复现 `install.sh` 与两种包，不承诺复现 kit。** kit 是滚动产物，`dist/` 会随配置工具更新；审计/回滚时不要拿 tag 里的 kit 当线上基准。
-> - kit 滚动期间组名由「智能选择」改为「自动优选」；tag/install.sh/包不受影响。设备端点「更新配置工具」后，需重新「生成配置文件」才会出现新组名。
-> - 推送前跑 `sh tools/check-kit-sync.sh`（本地）或 `--remote`（CDN）确认与 genkit 同源；
->   CI 还会用 `python tools/check-kit-dist.py /tmp/mihomo-deploy dist v<版本>` 卡一次源码同步。
->
-> 预览（只推路由器看效果）必须用 `KIT_NO_PUBLISH=1`，它不会动 `dist/`、也不会发布 kit。
+- [ ] **只有用户明确说「发」（发版 / 发）时才更新版本号。** 普通 PR、修复提交或文档改动不得顺手 bump。
+- [ ] 已发布的 **Git tag 与 GitHub Release 永不改写、移动、覆盖或删除**。已发布版本需要修复时，递增版本发布新的 patch。
+- [ ] 本地**不生成、不提交 dist/，不建 tag，不建 Release，不传附件**；发布产物全部由 release workflow 在完整闸门通过后生成并提交。
+- [ ] 不手改 `dist/`、`dist/latest.txt`、`dist/SHA256SUMS`，不手工执行 `git tag`、`git push --tags`、`gh release create`。
+- [ ] 只有用户明确同意，才能使用 `workflow_dispatch` 的 `force=true`；且只允许用于同一版本的半发布补齐，绝不用于重写已完整发布的版本。
+- [ ] 发布期间出现失败，按[第 6 节](#6-失败处理)停止并回报；不得强推、伪造对账或让“看起来发完了”替代实际结果。
 
 ---
 
-## 2. 测试路由器准备
+## 1. 版本与源同步
 
-**以下步骤应先在可恢复的测试设备上执行。**
+### 1.1 版本选择
 
-- [ ] 确认测试设备型号、CPU 架构、内存、存储空间和系统版本。
-- [ ] 确认当前使用 APK 还是 OPKG，并记录测试环境。
-- [ ] 确认 SSH 可用；测试期间保留一个 SSH 会话，不要只依赖 LuCI。
-- [ ] 记录升级前版本：
+- [ ] 按 SemVer 选择 `X.Y.Z`：不兼容/架构调整升 Major，向后兼容功能升 Minor，修复升 Patch；正式版本号不带日期。
+- [ ] 已发布版本有缺陷就发新的 patch；不得改旧 tag、旧 Release 或旧 dist 来“修好”已发布版本。
+- [ ] 预发布仅用于开发测试：`vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N`；GitHub Release 标 pre-release；APK 内部版本映射见 `docs-site/reference/release.md`。
+- [ ] 发布版本**不使用 `+build metadata`**；`APP_VERSION` 含 `+` 会被 `build.py` 拒绝（比较器仍容错忽略 `+...`）。
+
+### 1.2 一次 release commit
+
+以下改动放在**同一个 source release commit**（提交信息用英文，例如 `chore(release): vX.Y.Z`）：
+
+- [ ] `generator/app/state.js`：`APP_VERSION = 'vX.Y.Z'`（带 `v`，无 `+build`）
+- [ ] `openwrt/Makefile`：`PKG_VERSION:=X.Y.Z`（不带 `v`，必须一致）
+- [ ] `CHANGELOG.md` 顶部：新增 `## X.Y.Z`，只记录相对上一正式版本的实际变更
+- [ ] README / docs 中涉及版本或测试计数的数字同步更新
+- [ ] 配置工具不单独设版本；套件与配置工具共用 `APP_VERSION`
+- [ ] 不包含 `dist/`、tag、Release 或构建产物
+
+> **两次提交：** 本地只提交 source release commit（不含 `dist/`）；CI 发布成功后会由 bot 再提交一次 `dist: vX.Y.Z`（含 `dist/` 与 `install.sh`）。不要把两者混成一次提交，也不要在本地预生成 bot 的 dist 提交。
+
+### 1.3 版本一致性自查
 
 ```sh
-mtun-xd status
-mtun-xd version
-mtun-xd expose status
+python3 build.py version                         # 必须输出 X.Y.Z（不带 v）
+grep '^PKG_VERSION:=' openwrt/Makefile           # 必须同值
+grep "APP_VERSION" generator/app/state.js         # vX.Y.Z
+grep "^## X.Y.Z$" CHANGELOG.md                    # 本节存在
 ```
 
-- [ ] 备份用户配置和重要数据（保存到路由器以外的安全位置）：
+- [ ] `APP_VERSION` 与 `PKG_VERSION` 一致，且 `python3 build.py version` 与 `PKG_VERSION` 一致
+- [ ] 已发布 tag 未被修改；未手动创建新 tag
+- [ ] 确认没有把订阅、密码、私钥、真实配置或个人网络信息提交到仓库
 
-```sh
-cp -p /etc/mihomo/config.yaml   /安全备份目录/config.yaml
-cp -p /etc/mihomo-toolpass      /安全备份目录/mihomo-toolpass
-```
+### 1.4 CHANGELOG 格式
 
-- [ ] 记录当前 `config.yaml` 与工具密码文件是否存在。
-- [ ] 确认测试路由器有足够磁盘空间和可用网络。
+- 每条以粗体分类开头：**功能优化**、**界面优化**、**文案优化**、**问题修复**、**性能优化**、**兼容性调整**、**安全加固**
+- 按上述顺序排列；没有实际变更的分类不显示
+- 每条只描述一个主要变更；简体中文、中文标点，列表末尾不加句号
+- 只记录相对上一正式版本的实际变化，不写内部开发过程、测试过程及未合并的修改
 
-> 备份文件包含敏感信息，必须妥善保管；不要把文件内容或密码贴进公开日志或 issue。
+### 1.5 旧日期版本迁移口径
+
+- 旧日期版本（`20xx.yy.zz` 格式）的维护中心不会自动提示更新；用户需手动重新执行一次 `install.sh` 升级到**当前最新版本**。
+- 安装器在「旧日期格式 → 首个 SemVer 版本」的首次迁移中处理 opkg 的版本顺序差异（使用 `--force-downgrade`），并在安装后立即校验实际版本；从首个 SemVer 版本起按 SemVer 正常升级/比较。
+- 文档不得写死某个迁移目标版本号；统一使用“首个 SemVer 版本 / 当前最新版本”表述。
 
 ---
 
-## 3. 安装 / 升级验证
+## 2. 本地发布前门禁
 
-### 3.1 全量安装或升级路径
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/main/install.sh \
-  -o /tmp/mtun-xd-install.sh \
-  && sh /tmp/mtun-xd-install.sh
-```
-
-GitHub 不通时用 CF 镜像：
+在仓库根目录执行。**命令块中不要用裸 `cd` 改变后续路径**；需要进入子目录时用子 shell。
 
 ```sh
-curl -fsSL https://mtun-xd.wxcircle.top/install.sh \
-  -o /tmp/mtun-xd-install.sh \
-  && sh /tmp/mtun-xd-install.sh
+# 1) 生成器单测
+(cd generator && bun test tests/unit)
+
+# 2) 打包 + 可复现性 + 安装脚本自检（含两次构建字节一致）
+python3 tests/test_package.py
+
+# 3) 兼容模拟与 revision 并发回归
+sh tests/test_compat_env.sh
+sh tests/test_apply_revision.sh
+
+# 4) shell 语法与前端语法
+sh tools/check-shell.sh
+node --check package/www/luci-static/resources/mtun-xd/common.js
+node --check package/www/luci-static/resources/view/mtun-xd/panel.js
+node --check package/www/luci-static/resources/view/mtun-xd/generator.js
+node --check package/www/luci-static/resources/view/mtun-xd/upgrade.js
+
+# 5) 静态一致性与共享锁
+node tools/check-yaml-tokens.mjs
+node tools/check-copy-integrity.mjs
+node tools/check-docs-consistency.mjs
+python3 tools/sync-lock.py --check
+sh tools/check-test-env.sh          # 信息项：报告缺 jq/openssl/pgrep 等环境；本身退出 0
+
+# 6) 工作区检查
+git diff --check
+git status --short
 ```
 
-只验证套件包替换路径时用 `pkg` 模式，**不要把它当作全量组件安装测试**：
+- [ ] `bun test` 通过（以实际输出为准）
+- [ ] `tests/test_package.py` 通过（以「打包自检通过（N 项）」为准，含两次构建字节完全一致）
+- [ ] `tests/test_compat_env.sh` 通过（精简 BusyBox / 缺 applet 模拟回归）
+- [ ] `tests/test_apply_revision.sh` 通过（revision 乐观锁与写锁回归）
+- [ ] `tools/check-shell.sh` 通过；如缺少 ShellCheck，至少完成 `sh -n`，并在记录中注明
+- [ ] 四个前端文件 `node --check` 通过
+- [ ] YAML 高亮、复制完整性、文档一致性、共享锁同步全部通过
+- [ ] `check-test-env.sh` 的环境缺失项已阅读并记录，不影响本次必跑门禁
+- [ ] `git diff --check` 无输出；`git status --short` 为空（除本次 release commit 的预期改动外不应有脏文件）
+- [ ] `git diff --name-only -- dist` 为空，且本次 release commit 不含 `dist/`
+- [ ] Windows 本地：先设 `$env:SUITE_DESKTOP=$env:TEMP`，使用 `py -3` 替代 `python3`；最终以 Linux CI 结果为准
 
-```sh
-sh /tmp/mtun-xd-install.sh pkg
-```
-
-- [ ] 安装脚本正常下载，摘要校验成功（无法获取摘要时拒绝安装，属预期行为）。
-- [ ] 软件包安装成功，无 APK / OPKG 数据库错误。
-- [ ] Mihomo 核心、MetaCubeXD 面板和配置工具按预期部署或保留。
-- [ ] 已有用户 `config.yaml` 未被默认配置覆盖。
-- [ ] 已有工具密码未被意外重置。
-- [ ] 安装过程没有输出明文面板密码或工具密码。
-- [ ] 没有遗留安装包、解压目录或临时文件；检查 `/tmp`。
-
-### 3.2 升级后命令检查
-
-```sh
-mtun-xd status          # 应显示 内核 / 面板 / MTUN-XD 三行（配置工具不单独设版本）
-mtun-xd doctor          # 只读诊断，错误项必须为 0
-mtun-xd expose status
-```
-
-- [ ] `status` 能显示内核、面板与统一的 MTUN-XD 版本（无单独配置工具版本行）。
-- [ ] `doctor` 正常完成；错误项必须为 0。
-- [ ] 对警告逐项判断：环境限制、用户主动关闭的功能，还是本次发布引入的回归。
-- [ ] `expose status` 与预期一致；此前主动 `expose off` 的应保持关闭。
-- [ ] Mihomo 核心进程正常运行。
-- [ ] `config.yaml` 校验通过。
-
-> `doctor` 是只读诊断，不替代浏览器页面检查，也不代表代理规则全部验证过。
+> 本地只跑校验，不执行发布链路的 `build.py kit` / `build.py dist` / `build.py release` 写仓库 `dist/`。临时 OUT 验证见[第 7 节](#7-滚动-kit-例外)。
 
 ---
 
-## 4. LuCI 页面与实际功能回归
+## 3. 触发与 CI
 
-浏览器登录 LuCI，进入 **服务 → MTUN-XD / 墨枢云境**。
+1. 将 source release commit 推送到 `main`：`git push origin main`。
+2. `.github/workflows/release.yml` 自动触发。**禁止手动 `git tag` / `git push --tags` / 手动创建 Release。**
+3. `prepare`（查版本）：
+   - 运行 `python3 build.py version` 取唯一版本号。
+   - 比较 `dist/latest.txt` 与 `gh release view v$VERSION`：
+     - 若 `dist/latest.txt == v$VERSION` 且 Release 不存在、且非 `force` → 判定「dist 被本地抢跑」，直接失败，禁止发布。
+     - 若 dist 与 Release 都已存在、且非 `force` → `release=false`，跳过发布。
+     - 只有 `force=true` 允许对已存在 dist/Release 的同一版本重跑。
+4. `test`：生成器单测；静态检查（shell、四个视图 `node --check`、yaml、copy、**docs consistency**、sync-lock、test-env、`git diff --check`）；兼容与 revision 回归（`test_compat_env.sh`、`test_apply_revision.sh`）；打包自检；测试后工作区洁净。
+5. `build-ipk` / `build-apk`：并行产出当前版本 APK/IPK 并上传 artifact。
+6. `published_check`（已发布检查）：
+   - 若 tag 已存在，检查核心 APK/IPK 附件是否齐全；缺任一包判半截状态并失败，不跳过。
+   - tag 不存在则继续；核心包齐全时标记 `skip=true`，后续 `publish` 不重复发。
+7. `publish`：仅当 `release=true` 且 `published_check.skip != true` 时执行，顺序见第 4 节。
 
-### 4.1 控制面板
-
-- [ ] 页面正常打开，无页面空白、脚本报错或持续加载。
-- [ ] 面板能完成认证，流量、内存、连接等数据正常显示。
-- [ ] 代理、规则、连接等交互区域能正常加载。
-- [ ] 刷新页面后仍能正常进入。
-- [ ] 浏览器地址栏、页面提示、运行日志中没有明文认证信息。
-
-### 4.2 配置工具
-
-- [ ] 页面正常打开，工具认证流程正常。
-- [ ] 节点导入 → 参数设置 → 配置预览三步可用。
-- [ ] YAML 预览有语法高亮与行号；复制/下载得到的是原始文本。
-- [ ] 不要为了验收覆盖生产配置；「载入配置文件」在测试配置上验证。
-- [ ] 写盘前有备份，`mihomo -t` 失败时原配置保持可用、不留半截文件。
-
-### 4.3 维护中心
-
-- [ ] 页面正常打开，当前版本信息可读。
-- [ ] 核心、面板、套件更新按钮状态正常。
-- [ ] 本次改动涉及升级流程时，在测试设备上实际验证对应升级项。
-- [ ] 后台执行时日志持续更新，结束后状态正确。
-- [ ] 页面刷新或重新登录后系统状态仍正确。
+- [ ] 确认 workflow 的 `prepare` 输出 `release=true`（新版本）或按已发布逻辑跳过
+- [ ] 确认 `published_check` 未发现半截状态
+- [ ] 记录 workflow run 链接；等待全部 job 完成
+- [ ] **`force` 必须用户明确同意**；不得自行 dispatch 或跳过失败 job
 
 ---
 
-## 5. 80 端口与服务检查
+## 4. 发布产物同步（publish 内部顺序）
+
+`publish` 必须按以下顺序执行，任一步失败立即停止：
+
+1. checkout（`fetch-depth: 0`）、setup-bun、下载 ipk/apk artifacts。
+2. **出配置工具 kit（并发 genkit）**：`bun scripts/make-router-kit.mjs /tmp/mihomo-deploy`，`KIT_PUBLISH=1`，同时写入 genkit release 与临时 OUT。
+3. **kit 拷进 dist**：`python3 build.py kit /tmp/mihomo-deploy`。
+4. **更新 dist**：`python3 build.py dist`（写入 APK/IPK、`install.sh`、`latest.txt`、`index.html`、`SHA256SUMS`）。
+5. **dist 自洽硬闸门**：`python3 tools/check-dist-consistency.py --version "v$VERSION"`：
+   - `dist/latest.txt == vX.Y.Z`
+   - `dist/index.html` 引用的本地文件与包文件都存在，当前版本 APK/IPK 存在且被引用
+   - `SHA256SUMS` 全量校验（无缺、无多、无重复）
+   - `dist/install.sh` 与根 `install.sh` 字节一致
+   - `dist/generator.sh` 与 `generator/deploy/generator.sh` 一致
+6. **源码 kit 同步闸门**：`python3 tools/check-kit-dist.py /tmp/mihomo-deploy dist "v$VERSION"`（fresh kit 与 dist 文件逐字节一致、CGI 执行位、`APP_VERSION` 正确）。
+7. **同源闸门**：`sh tools/check-kit-sync.sh`（dist 与 genkit 三个文件摘要一致）。
+8. **提交 dist 和 install.sh**：bot 提交 `dist: v$VERSION` 并 push。这是 CI 的第二个提交（source release commit 已在 main）。
+9. **建 GitHub Release / tag**：`python3 build.py release`，标题 `MTUN-XD vX.Y.Z`、tag `vX.Y.Z`（tag 指向 dist 提交）。
+10. **强制重跑对账（仅 `force`）**：核对 Release 正文 sha 与附件列表；CF 对账不再放这里。
+11. **CF 线上对账（无条件）**：`python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10`，轮询至 `latest.txt`、`SHA256SUMS`、全部 SemVer 核心包摘要、`install.sh` 与 dist 一致；超时失败。
+12. Telegram 通知。
+
+- [ ] **第 5–7 任一提交前闸门失败：不得提交 dist、不得建 Release/tag。** 保留失败日志并停止，按第 6 节处理
+- [ ] genkit 与 dist 的 kit 必须同批同源；不得只更新一边
+- [ ] 只有 `dist: vX.Y.Z` 提交成功后才建 Release；失败时不得手工补 tag/Release
+- [ ] `force` 重跑仍有正文/附件/CF 对账；CF 对账在正常发布路径也会执行
+- [ ] CF 对账失败：workflow 判失败且不发 Telegram；不手改已存在 Release/tag/dist，按第 6 节处理
+- [ ] 记录 `prepare`/`test`/`build-ipk`/`build-apk`/`published_check`/`publish` 全部 job 状态与失败日志位置
+
+---
+
+## 5. 发布后验收
+
+### 5.1 同步 bot 提交并做本地制品核对
 
 ```sh
-mtun-xd expose status
+git fetch origin main
+git pull --ff-only
+git log -2 --oneline                              # 应见 dist: vX.Y.Z 与 source release commit
+python3 tools/check-dist-consistency.py --version vX.Y.Z
+git status --short
 ```
 
-- [ ] 预期启用同源访问时返回 `on`，浏览器可通过 LuCI 同源入口访问面板与配置工具。
-- [ ] 用户主动关闭过的应保持 `off`，不被安装/升级擅自开启。
-- [ ] 面板与 API 可正常访问；不能只凭配置文件里有反代规则就判定成功。
-- [ ] 使用 nginx / HAProxy 适配时，确认配置有效、无重复规则、其他站点未受影响。
-- [ ] 核心重启后再次检查面板与配置工具是否恢复。
+- [ ] `git pull --ff-only` 成功；记录最终 **dist commit** 哈希（`dist: vX.Y.Z`）
+- [ ] `dist/latest.txt` == `vX.Y.Z`
+- [ ] `dist/index.html` 所有本地链接存在；当前版本 APK/IPK 与上一版回滚包齐全
+- [ ] `SHA256SUMS` 全量校验通过（与 dist 实际文件一致）
+- [ ] `dist/install.sh` 与根 `install.sh` 字节一致
+- [ ] `dist/generator.sh` 与 `generator/deploy/generator.sh` 一致
+- [ ] `dist/mihomo-deploy.tar.gz` / `.zip` 内 `config/state.js` 的 `APP_VERSION` 为 `vX.Y.Z`
+- [ ] 工作区干净；未把 bot 的 dist 提交与 source release commit 混为一次
 
----
-
-## 6. 日志与敏感信息检查
-
-- [ ] 维护中心运行日志可读取，能定位成功或失败步骤。
-- [ ] 日志体积上限生效（超过 512 KB 只保留最后 128 KB）。
-- [ ] 日志中没有明文面板 `secret`、工具密码、订阅 URL 凭据或节点认证信息。
-- [ ] 检查日志时不要把完整凭据复制到工单或公开渠道。
-- [ ] 若发现敏感信息：先停止传播并评估轮换凭据，再修复源头与脱敏逻辑。
-
-常用日志位置：
-
-```text
-/tmp/mtun-xd.log          后台升级输出（写入前统一脱敏）
-/tmp/mtun-xd.setup.log    分步安装明细
-/tmp/mtun-xd.install.log  安装/升级整体日志（install-log 命令读取）
-/tmp/mtun-xd.boot.log     开机自检日志
-```
-
----
-
-## 7. 数据保护与卸载回归
-
-**常规发布不要求每次都在主路由上卸载。**
-卸载测试应在可重装的测试设备或快照环境中执行。
-
-只检查当前安装完整性：
+### 5.2 GitHub Release / tag / 历史未变
 
 ```sh
-sh tools/uninstall-check.sh
+git ls-remote --tags origin refs/tags/vX.Y.Z
+gh release view vX.Y.Z --json name,tagName,assets,url
 ```
 
-本次改动涉及卸载、包脚本、文件清理或数据保留行为时，再在测试设备上做破坏性验证：
+- [ ] Release 标题为 `MTUN-XD vX.Y.Z`、tag 为 `vX.Y.Z`，且非 draft / 非预发布（预发布按规则标 pre-release）
+- [ ] tag 指向最终 dist commit；tag 未被移动/重打
+- [ ] 核心 APK/IPK 附件齐全且 digest 与 `dist/SHA256SUMS` 一致；`-r1` 固件包如由后续 workflow 生成，不得替换基础包
+- [ ] Release 正文由 `release_body()` 生成，含当前 CHANGELOG；无 U+FFFD
+- [ ] 本次发布前已有的 tag 与 Release 指向/内容未变（记录对照值）
+- [ ] 记录 Release URL 与 tag 目标提交
+
+### 5.3 CF 线上与同源核对
 
 ```sh
-sh tools/uninstall-check.sh --run
+python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10
+sh tools/check-kit-sync.sh
+for f in latest.txt SHA256SUMS install.sh generator.sh mihomo-deploy.tar.gz mihomo-deploy.zip; do
+  curl -fsSL --max-time 60 "https://mtun-xd.wxcircle.top/$f" -o "/tmp/cf-$f" &&
+    cmp -s "/tmp/cf-$f" "dist/$f" && echo "OK $f" || { echo "MISMATCH $f"; exit 1; }
+done
+rm -f /tmp/cf-*
 ```
 
-`--run` 会实际卸载套件并停止服务，执行后需按脚本提示重装。
-**不要在唯一生产主路由上运行。**
+- [ ] 轮询至 CF `latest.txt == vX.Y.Z`、`SHA256SUMS` 与 dist 字节一致
+- [ ] CF 上全部 SemVer 核心包（当前 `1.x` 与保留的上一版）实际 SHA-256 与 dist 清单一致
+- [ ] CF `install.sh` 与 dist 字节一致；线上 `install.sh` 含本次涉及的安装器修复
+- [ ] CF `generator.sh`、kit tar/zip 与 dist 一致；`check-kit-sync.sh`（dist ↔ genkit）通过
+- [ ] 记录 CF 对账结果与首次一致时间；超时未一致按第 6 节处理
 
-- [ ] 普通卸载保留用户配置和工具密码。
-- [ ] 套件脚本、菜单、ACL、LuCI 视图和 init 文件按预期清理。
-- [ ] 80 端口适配按设计还原，没有遗留指向已删除目录的规则。
-- [ ] 重装后可正常恢复服务。
-- [ ] 只有用户明确要求彻底清除时才测 `uninstall --purge`，执行前另行备份。
+### 5.4 真机验收（按变更范围触发）
 
----
+仅在本次改动涉及安装/升级/卸载、包脚本、LuCI 页面、80 端口路由或运行时行为时，在可恢复测试设备上执行：
 
-## 8. 发布判定
-
-### 必须全部满足
-
-- [ ] 自动化测试、打包自检和语法检查通过。
-- [ ] 发布附件与镜像摘要一致。
-- [ ] 测试设备升级成功，用户配置未被覆盖。
-- [ ] `doctor` 无错误；所有警告均已解释。
-- [ ] 控制面板、配置工具、维护中心三页正常。
-- [ ] 80 端口状态符合用户原有设置。
-- [ ] 日志无明文凭据泄露。
-- [ ] 本次改动涉及的专项回归已完成。
-
-### 不满足时
-
-- 不要继续推广到生产设备。
-- 保留失败日志与设备环境信息，先脱敏再归档。
-- 明确区分代码问题、网络/CDN 问题、固件差异和用户自定义配置问题。
-- 修复后重跑受影响的检查项；涉及安装、升级、卸载或 ACL 的改动，重走完整链路。
+- [ ] 记录设备型号/架构、系统版本、APK 或 OPKG、升级前 `mtun-xd status` / `version` / 核心与面板版本
+- [ ] 记录升级前 `config.yaml` SHA-256 与工具密码文件是否存在（不打印密码）
+- [ ] 备份配置与关键数据到路由器外部；备份含敏感信息，不得贴入公开日志
+- [ ] 从官方入口安装/升级当前版本（CF 镜像优先）；涉及旧日期版本迁移时，验证手动执行一次 `install.sh` 可完成迁移，无 `Not downgrading` 静默失败
+- [ ] 包安装成功、实际版本等于目标版本；`mtun-xd status` 三行显示统一 `MTUN-XD` 版本
+- [ ] `config.yaml` 哈希未变、核心运行中、`mtun-xd doctor` 无错误
+- [ ] LuCI 控制面板、配置工具、维护中心正常；80 端口 `expose status` 符合预期
+- [ ] 日志无明文凭据；临时文件与安装包已清理
+- [ ] 仅在测试设备验证卸载；普通卸载保留配置，重装可恢复
+- [ ] 升级路径与差异项结果记入第 8 节；未验证项如实注明
 
 ---
 
-## 9. 发布记录模板
+## 6. 失败处理
 
-每次发布复制填写一份：
+### 6.1 CI 在提交 dist 之前失败
+
+- 不手工补 tag、Release、附件或 dist；不直接改 `dist/latest.txt` / `SHA256SUMS`。
+- 保留失败 job 日志与 run 链接，修复代码/环境后重新提交并触发 workflow。
+- 若只是测试门禁失败，没有产生任何线上改动，可修复后重跑同一版本（尚未发布）。
+
+### 6.2 dist 已提交、Release 尚未建
+
+- 这是「同一版本半发布」：不得手工建 tag/Release，也不得强推覆盖。
+- 必须停下回报；**只有用户明确同意**后，才可用 Actions → Release → Run workflow 传 `force=true` 补齐同一版本。
+- `force` 重跑必须完成 Release 正文 sha、附件列表、CF 对账；不得跳过。
+
+### 6.3 已对外发布版本发现问题
+
+- 已发布的 tag、Release、dist 资产不可改写；只能递增 patch 版本并发布新版本。
+- 相同版本只有“尚未发完”的半发布状态才允许经用户同意的 `force` 重跑。
+- CF 对账失败但 Release 已建：workflow 失败且 Telegram 不发送；不得改 Release/tag/dist，不得手工改 SHA；停在失败状态并回报，经用户同意后再决定重跑或发新 patch。
+
+### 6.4 通用规则
+
+- 不手工跳过失败的 Actions，不伪造对账，不在 dist 与 Release 不一致时宣称发布完成。
+- `force` 必须用户明确同意，并核对正文 sha、附件数量、CF 三方；job summary 记录「人工强制重跑」。
+- 任何失败都记录：失败 job/step、run 链接、日志片段（脱敏）、当前线上状态。
+
+---
+
+## 7. 滚动 kit 例外
+
+**滚动配置工具包（kit）不属于正式发版。**
+
+- 滚动 kit 发布在独立仓库 `OpenWrt-MTUN-XD/genkit`（tag `genkit`）；主仓库 GitHub Release 只放正式版本。
+- 滚动 kit 不更新 `APP_VERSION` / `PKG_VERSION`，也不产生新的主仓库 tag/Release。
+- **本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 目录做验证**（例如 `/tmp/mihomo-deploy`）；**禁止**把 `build.py kit` 指向仓库 `dist/` 后提交半更新的 `dist/index.html`、`dist/SHA256SUMS` 或 kit 文件。
+- **禁止手工把 kit 文件复制进 `dist/`**，也禁止单独提交 `dist/index.html` 或 `SHA256SUMS` 的部分更新。
+- 若确需滚动更新 genkit + dist：必须**单独获得用户明确授权**，由受控流程在同一批原子操作中同时更新 genkit 与 dist 全量文件，并完成 `check-kit-dist`、`check-kit-sync`、`dist` 自洽与 CF 对账；不得只更新其中一边或留下半更新状态。无法满足原子更新时，改走正式 patch 发版。
+- 正式发版由 CI 按第 4 节一次生成 kit + genkit + dist；`tag` 只承诺复现 `install.sh` 与两种包，不冻结 kit。
+- kit 内文本只允许 LF；内容指纹与版本戳必须稳定；本地与 CI 的 zlib 字节可能不同，跨环境比对以 CI 产物为准。
+
+---
+
+## 8. 发布记录模板
+
+每次发布复制填写并附在发布记录/回复中：
 
 | 项目 | 记录 |
 | --- | --- |
-| 版本号（SemVer） | |
-| Git commit | |
-| 测试日期 | |
-| 测试设备 / 架构 | |
-| OpenWrt / iStoreOS 版本 | |
-| 包管理器 | APK / OPKG |
-| 升级前版本 | |
-| 升级后版本 | |
-| 自动化测试 | 通过 / 失败 |
-| `doctor` | 错误数： 警告数： |
-| 三个 LuCI 页面 | 通过 / 失败 |
-| `expose status` | on / off（是否符合预期：） |
-| 配置与密码保留 | 通过 / 不适用 / 失败 |
-| 专项回归 | |
-| 发布结论 | 通过 / 暂缓 |
-| 备注 | |
+| 版本号（SemVer） | `vX.Y.Z` |
+| 源 release commit | `chore(release): vX.Y.Z` 的 commit SHA |
+| 最终 dist commit | `dist: vX.Y.Z` 的 commit SHA |
+| tag / Release | `vX.Y.Z` / `MTUN-XD vX.Y.Z` URL |
+| Workflow run | run 链接 + 结论（success/failure） |
+| 自动化门禁 | bun / package / compat / apply / shell / docs / sync-lock 结果 |
+| dist 自洽闸门 | `check-dist-consistency` 结果；index / SHA256SUMS 核对结果 |
+| kit / genkit 闸门 | `check-kit-dist`、`check-kit-sync` 结果 |
+| 核心包与 digest | APK / IPK 文件名、大小、SHA-256（与 Release digest 一致） |
+| CF 对账 | latest / SHA256SUMS / 核心包 / install.sh / kit；首次一致时间 |
+| 历史未变 | 对照的旧 tag / 旧 Release / digest 未变 |
+| 真机验收（如适用） | 设备、升级前后版本、`doctor`、`config.yaml` 哈希、页面/端口结果 |
+| 结论 | 通过 / 回滚 / 修复后发新 patch |
+| 备注 | 失败与异常说明（脱敏） |
 
-**执行口径：** 每次发布至少完成第 1、2、3、4、5、6、8 节；
-只有涉及卸载、安装脚本、包控制脚本、数据清理或 ACL 的改动，才强制执行第 7 节的破坏性回归。
+---
+
+**执行口径：** 每次正式发版至少完成第 0–6、8 节；第 7 节仅在确需滚动 kit 时适用（且必须先获得单独授权）；第 5.4 节按本次改动范围触发，涉及安装、升级、卸载、包脚本或 80 端口时必做。

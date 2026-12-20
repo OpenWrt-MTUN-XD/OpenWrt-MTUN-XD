@@ -256,7 +256,7 @@ generator/app/state.js
 APP_VERSION
 ```
 
-`APP_VERSION` 采用 SemVer 并带 `v` 前缀（如 `v1.0.0`，预发布如 `v1.1.0-beta.1`），是 **MTUN-XD 套件与配置工具共用的唯一版本号**；配置工具不再单独设版本。`PKG_VERSION`、包版本、`dist/latest.txt` 去掉 `v` 后必须一致，GitHub tag 为 `vX.Y.Z`、Release 标题为 `MTUN-XD vX.Y.Z`。正式版本号不带日期，构建日期与提交 SHA 单独记录；历史日期 tag 不重写，已发布 tag 永不覆盖。
+`APP_VERSION` 采用 SemVer 并带 `v` 前缀（如 `v1.0.0`，预发布如 `v1.1.0-beta.1`），是 **MTUN-XD 套件与配置工具共用的唯一版本号**；配置工具不再单独设版本。`PKG_VERSION`、包版本、`dist/latest.txt` 去掉 `v` 后必须一致，GitHub tag 为 `vX.Y.Z`、Release 标题为 `MTUN-XD vX.Y.Z`。正式版本号不带日期，构建日期与提交 SHA 单独记录；历史日期 tag 已清理，当前仅保留 SemVer tag，已发布 tag 永不覆盖。
 
 ## 构建与测试
 
@@ -310,30 +310,36 @@ Windows 上 `generator/tests/cgi/subscription.test.sh` 会在夹具启动阶段�
 
 ## 自动化发布
 
-项目采用 GitHub Actions 自动化发布流程。
-
-推送至 `main` 分支后，CI 自动执行：
+完整执行步骤、命令、失败处理与发布记录以 `docs/RELEASE-CHECKLIST.md` 为唯一权威手册；本节只说明架构。推送 source release commit 至 `main` 后，`.github/workflows/release.yml` 执行：
 
 ```text
-代码推送
+push main（source release commit；本地不带 dist/）
    │
    ▼
-自动测试
+prepare 查版本 / 防本地抢跑 / 判断是否已发布
    │
    ▼
-构建 APK / IPK
+test：bun + shell/前端语法 + YAML/copy + docs 一致性 + sync-lock +
+      test-env + compat + apply-revision + 打包自检 + 工作区洁净
    │
    ▼
-更新 dist/
+build-ipk ∥ build-apk（artifacts）
    │
    ▼
-生成 SHA256SUMS
+published_check（tag 已存在时核对核心包；半截失败）
    │
    ▼
-提交构建产物
+publish：
+  make-router-kit（KIT_PUBLISH=1，并发发 genkit）
+    → build.py kit → build.py dist
+    → dist 自洽硬闸门（latest / index 包链接 / SHA256SUMS / install.sh / generator.sh）
+    → check-kit-dist → check-kit-sync（dist ↔ genkit）
+    → bot 提交 dist: vX.Y.Z（与 source release commit 分开的第二次提交）
+    → build.py release（tag + GitHub Release）
+    → force 专属正文/附件对账 → CF 线上对账（无条件）→ Telegram
    │
    ▼
-创建 GitHub Release
+发布后：git pull --ff-only 同步 bot dist 提交 → dist/Release/CF/旧版本验收
 ```
 
 发布规则：
@@ -341,7 +347,9 @@ Windows 上 `generator/tests/cgi/subscription.test.sh` 会在夹具启动阶段�
 - 版本号以 `APP_VERSION` 为唯一来源。
 - 版本号遵循 SemVer；预发布按 `alpha < beta < rc < 正式版` 排序。
 - 套件与配置工具共用一个版本，`mtun-xd status` 只显示 `MTUN-XD` 一行版本。
-- 已发布的 tag 永不覆盖，有问题发布新版本。
-- 已发布版本不重复构建。
-- 如需重新发布，可通过 Actions → Release → Run workflow 执行。
-- 重新发布时使用 `force` 参数。
+- **source release commit 与 CI bot 的 `dist: vX.Y.Z` 提交是两次提交**：本地 release commit 不带 dist；只有完整闸门通过后，release workflow 才提交 dist。
+- **`dist/` 只能由 release workflow 在完整闸门通过后提交**。本地不得手改 dist，也不得只跑 `build.py kit` 留下半更新 `dist/index.html` / `SHA256SUMS`；本地 kit 构建只允许写临时 OUT 做验证。
+- 提交前闸门（dist 自洽、check-kit-dist、check-kit-sync）任一失败，不提交 dist、不建 Release。
+- 已发布的 tag、Release 永不覆盖；已发布版本发现问题只能递增 patch。
+- 只有同一版本处于半发布状态、且用户明确同意时，才可用 `workflow_dispatch(force=true)` 补齐；正常发布路径也会执行 CF 对账。
+- 滚动 kit 不属于正式发版：滚动更新 genkit + dist 必须单独获得用户授权并同批原子更新，不得只更新一边或提交半更新 dist；详见手册第 7 节。

@@ -1,10 +1,12 @@
 # 发布与校验
 
-本文说明版本规范、发布链路、产物构成与发布前检查。
+本文说明版本规范、发布链路、本地与 CI 职责边界及验收要点。
+
+**完整发版执行步骤、命令、闸门与失败处理以 [docs/RELEASE-CHECKLIST.md](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/blob/main/docs/RELEASE-CHECKLIST.md) 为唯一权威手册。** 本文只做版本规范与架构摘要；如与手册冲突，以手册为准。
 
 ## 版本规范
 
-MTUN-XD 自 `v1.0.0` 起采用 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。**MTUN-XD 套件与配置工具共用一个版本号**，配置工具不再单独设版本；内核与 MetaCubeXD 面板仍由各自上游独立演进。
+MTUN-XD 自首个 SemVer 版本起采用 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。**MTUN-XD 套件与配置工具共用一个版本号**，配置工具不再单独设版本；内核与 MetaCubeXD 面板仍由各自上游独立演进。
 
 ### 格式
 
@@ -37,24 +39,44 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 - 配置工具不单独设版本号：配置工具状态栏、`mtun-xd status` 的 `MTUN-XD` 行、维护中心与 GitHub Release 都使用同一个 MTUN-XD 版本。
 - 正式版本号不包含日期；构建日期、提交 SHA 与版本号分开记录。
 - 发布版本不使用 `+build metadata`：`APP_VERSION` 含 `+` 时构建会直接拒绝；版本比较代码仍会忽略外部输入里的 `+...`。
-- 已发布的 Git tag 永不覆盖、不修改；有问题就发布新版本。
-- 历史日期版本（如 `v2027.01.28`）保留原 tag 不动；旧包里的维护中心仍运行旧代码，不会自动提示 `v1.0.0`，需手动重新执行一次 `install.sh` 安装 `v1.0.0`；从 `v1.0.0` 起维护中心按 SemVer 规则比较版本。
+- 只有用户明确说「发」才更新版本号；已发布的 Git tag、GitHub Release 永不覆盖或修改；已发布版本有问题必须发布新 patch。
+- 历史日期格式的 tag 已清理，不再发布；仍安装旧日期格式版本的用户需手动执行一次 `install.sh` 升级到当前最新版本（见下方迁移说明）。
 - 预发布版本用于开发与公开测试，在 GitHub Release 上标记为 pre-release，不作为正式稳定版。
 
 ## 发布链路
 
-1. 更新 `APP_VERSION` 与 `PKG_VERSION`（按 SemVer 选择主/次/修订版本）
-2. 更新 `CHANGELOG.md` 对应版本段落
-3. 触发 release workflow
-4. 执行测试
-5. 构建 apk / ipk
-6. 生成 `dist/`
-7. 发布 GitHub Release（标题 `MTUN-XD v<版本>`）
-8. 部署 Cloudflare 静态资产
+完整步骤见 [docs/RELEASE-CHECKLIST.md](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/blob/main/docs/RELEASE-CHECKLIST.md)。摘要如下。
 
-`dist/latest.txt` 与 GitHub Release 必须同时到位才算「发过」。若 `dist/` 已提交到 `v<版本>` 而 Release 还没建，push 触发的发布会判定为本地抢跑并直接失败（避免 Release 与包内容脱钩）；确需补发时，用 `workflow_dispatch` 传 `force=true` 重跑一次。
+### 本地职责
 
-**已发布的 tag 不覆盖、不修改。** 重新发布只允许对尚未成功发完的同一版本做补齐；已经对外发布的版本如需修复，必须递增版本号并发布新版本。
+1. 按 SemVer 选择版本，更新 `APP_VERSION`、`PKG_VERSION`、`CHANGELOG.md`、README/docs 中的版本或测试计数。
+2. 在同一 source release commit 中提交源码、文档与测试；**不包含 `dist/`**，**不建 tag、不建 Release、不传附件**。
+3. 完成本地发布前门禁（见下方）。
+4. `git push origin main` 触发 release workflow。
+
+### CI 职责（`.github/workflows/release.yml`）
+
+1. **准备（`prepare` / 查版本）**：从 `python3 build.py version` 取唯一版本号；比较 `dist/latest.txt` 与 Release，防止本地抢跑（dist 已是本版但 Release 不存在时直接失败）；若 dist 与 Release 均已存在且非 `force`，则跳过发布。
+2. **测试（`test`）**：生成器单测、shell/前端语法、YAML/复制完整性、文档一致性、共享锁同步、测试环境自检、兼容模拟、revision 并发回归、打包自检、测试后工作区洁净。
+3. **构建（`build-ipk` / `build-apk`）**：并行生成当前版本 IPK 与 APK 并上传 artifact。
+4. **已发布检查（`published_check`）**：tag 已存在时核对核心 APK/IPK 附件是否齐全；半截状态直接失败，不跳过。
+5. **发布（`publish`）**，必须按顺序通过：
+   1. `make-router-kit`（`KIT_PUBLISH=1`，并发发布 genkit）
+   2. `python3 build.py kit /tmp/mihomo-deploy`
+   3. `python3 build.py dist`
+   4. **dist 自洽硬闸门**：`python3 tools/check-dist-consistency.py --version "v$VERSION"`（latest / 首页链接与包文件 / SHA256SUMS 全量 / install.sh 与 generator.sh 同源）
+   5. **kit 源码同步闸门**：`python3 tools/check-kit-dist.py /tmp/mihomo-deploy dist "v$VERSION"`
+   6. **同源闸门**：`sh tools/check-kit-sync.sh`（dist ↔ genkit）
+   7. bot 提交 `dist: vX.Y.Z`（含 dist 与 install.sh）——这是与 source release commit 分开的**第二次提交**
+   8. `python3 build.py release`：建 tag `vX.Y.Z` 与 GitHub Release `MTUN-XD vX.Y.Z`
+   9. `force` 专属：Release 正文 sha 与附件列表对账
+   10. **CF 线上对账（无条件）**：`python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10`，轮询 `latest.txt`、`SHA256SUMS`、全部 SemVer 核心包与 `install.sh`
+   11. Telegram 通知
+6. **发布后验收**：`git pull --ff-only` 同步 bot 的 `dist: vX.Y.Z`；核对 dist、Release/tag、旧版本未变、CF 与 genkit 同源，并记录 dist commit 与 workflow run。
+
+**发布失败与 `force`：** 第 5 步 4–6 任一闸门失败时不得提交 dist、不得建 Release；已发布 tag/Release 永不改写。仅“同一版本尚未发完”的半发布状态可在用户明确同意后使用 `workflow_dispatch(force=true)`；已经对外发布的版本需要修复时必须发新 patch。详见手册第 6 节。
+
+**滚动 kit 不属于正式发版：** 本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 验证，禁止单独提交半更新 `dist/index.html` / `SHA256SUMS`；滚动 genkit + dist 必须单独获得用户授权并同批原子更新。详见手册第 7 节。
 
 ### 发布说明格式
 
@@ -65,10 +87,12 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 
 ### 旧日期版本迁移
 
-- opkg 按自身版本顺序会把旧日期版本（如 `2027.01.28`）判为高于 `1.0.x`，普通 `opkg install` 会打印 `Not downgrading ...` 并跳过安装
-- 安装器仅在「当前是旧日期版本、目标是 SemVer 版本」时给 `opkg install` 加 `--force-downgrade`；opkg 仍走升级路径，旧包 `prerm` 收到 `upgrade <新版本>`
-- apk 的本地包安装天然允许降级（实测输出 `Downgrading ...`），旧日期→SemVer 走普通 `apk add`，不叠加 `--force-reinstall`
+- 旧日期格式版本的维护中心仍是旧代码，不会自动提示升级；用户需手动重新执行一次 `install.sh` 升级到当前最新版本
+- opkg 按自身版本顺序会把旧日期格式版本判为高于首个 SemVer 版本，普通 `opkg install` 会打印 `Not downgrading ...` 并跳过安装
+- 安装器仅在「当前是旧日期格式、目标是 SemVer 版本」的首次迁移中给 `opkg install` 加 `--force-downgrade`；opkg 仍走升级路径，旧包 `prerm` 收到 `upgrade <新版本>`
+- apk 的本地包安装天然允许降级（实测输出 `Downgrading ...`），首次迁移走普通 `apk add`，不叠加 `--force-reinstall`
 - 安装完成后立即校验实际包版本；未达到目标版本就失败停止，不继续 setup，避免留下「旧套件 + 新配置工具」的半更新状态
+- 从首个 SemVer 版本起，维护中心按 SemVer 规则比较版本与预发布
 
 ## 资产
 
@@ -84,16 +108,23 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 
 Cloudflare 部署期间可能短暂回退至 GitHub，属设计内的容错，不视为故障。
 
-## 发布前检查
+## 本地发布前门禁
 
-以下命令要求 bun ≥ 1.1（见 `generator/package.json` 的 `engines`）。
+以下命令在仓库根执行；进入子目录必须用子 shell，避免改变后续命令的工作目录。完整列表与勾选标准见 [RELEASE-CHECKLIST.md](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/blob/main/docs/RELEASE-CHECKLIST.md) 第 2 节。
 
 ```sh
-python tests/test_package.py
-cd generator && bun test tests/unit
-bun scripts/make-router-kit.mjs /tmp/mihomo-deploy
+(cd generator && bun test tests/unit)
+python3 tests/test_package.py
+sh tests/test_compat_env.sh
+sh tests/test_apply_revision.sh
 sh tools/check-shell.sh
+node tools/check-yaml-tokens.mjs
+node tools/check-copy-integrity.mjs
+node tools/check-docs-consistency.mjs
+python3 tools/sync-lock.py --check
+sh tools/check-test-env.sh
 git diff --check
+git status --short
 ```
 
-发布相关改动以仓库 CI 与 Release 工作流结果为准。
+Windows 本地先设 `$env:SUITE_DESKTOP=$env:TEMP` 并用 `py -3` 替代 `python3`；最终以 Linux CI 与 Release workflow 结果为准。本地只做校验，不运行 `build.py kit` / `build.py dist` / `build.py release` 写仓库 `dist/`，不手动建 tag/Release。

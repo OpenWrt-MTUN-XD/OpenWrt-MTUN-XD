@@ -11,6 +11,7 @@
 | --- | --- |
 | `README.md` | 安装、功能、推荐环境 |
 | `AGENTS.md` | 仓库级约定：目录职责、修改纪律、80 端口规则、发布流程 |
+| `docs/RELEASE-CHECKLIST.md` | **唯一权威发版执行手册**：版本同步、门禁、workflow、验收与失败处理 |
 | `TRADEMARK.md` | 发布渠道与品牌使用声明 |
 | `CHANGELOG.md` | 每个版本改了什么 |
 
@@ -38,10 +39,9 @@ ci(release): notify Telegram after publishing
 
 ```sh
 # 生成器单测（需要 Bun）
-cd generator && bun test tests/unit
+(cd generator && bun test tests/unit)
 
 # 打包 + 可复现性 + 安装脚本自检（需要 Python 3.8+）
-cd ..
 python tests/test_package.py
 
 # Shell 语法
@@ -82,6 +82,7 @@ P1E 证书夹具在 Git Bash / MSYS2 下会自动处理 openssl 路径转换，�
 ```sh
 node tools/check-yaml-tokens.mjs      # 语法高亮 17 项
 node tools/check-copy-integrity.mjs   # 复制完整性 4 项
+node tools/check-docs-consistency.mjs # 文档一致性
 ```
 
 ---
@@ -103,6 +104,34 @@ node tools/check-copy-integrity.mjs   # 复制完整性 4 项
 - 用户可见输出统一 `▶ / ✔ / ⚠️ / ✘`；
 - 写盘前必须 `mihomo -t` 校验，失败不得替换现有配置；
 - 不得把密码、token、私钥写进仓库、日志或命令输出。
+
+---
+
+## 发布（维护者）
+
+完整执行步骤、命令与失败处理以 [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) 为**唯一权威手册**；版本格式与产物说明见 [发布与校验](docs-site/reference/release.md)。贡献者不要在 PR 里改 `APP_VERSION` / `PKG_VERSION`，不要提交 `dist/`，也不要手动创建 tag 或 Release。
+
+只有用户明确说「发」才发版。维护者提交 **source release commit**（`APP_VERSION` / `PKG_VERSION` / `CHANGELOG.md` 与源码、文档、测试；**不含 dist**）并 push `main`，随后 release workflow 自动执行：
+
+```text
+push main（source release commit）
+  → prepare：版本 / 防本地抢跑 / 已发布检查
+  → test：生成器单测 + shell/前端语法 + YAML/copy + docs 一致性 + sync-lock
+          + test-env + compat + apply-revision + 打包自检 + 工作区洁净
+  → build-ipk ∥ build-apk → published_check
+  → publish：
+      make-router-kit（KIT_PUBLISH=1，并发 genkit）
+        → build.py kit → build.py dist
+        → dist 自洽硬闸门 → check-kit-dist → check-kit-sync
+        → bot 提交 dist: vX.Y.Z（第二次提交）→ 建 tag / GitHub Release
+        → force 专属正文/附件对账 → CF 线上对账（无条件）→ Telegram
+  → 发布后：git pull --ff-only 同步 bot dist 提交并验收
+```
+
+- **source release commit 与 CI bot 的 `dist: vX.Y.Z` 提交是两次提交**；本地 release commit 不带 dist。
+- 不手动 `git tag` / `git push --tags` / 建 Release；已发布 tag/Release 永不改写，已发布版本有问题只能发新 patch。
+- 只有同一版本处于半发布状态且用户明确同意时，才可用 `workflow_dispatch(force=true)` 补齐；CF 对账在正常发布路径也会执行。
+- 本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 做验证；禁止只跑 `build.py kit` 后提交半更新 `dist/index.html` / `SHA256SUMS`。滚动 genkit + dist 必须单独获得用户授权并同批原子更新（见手册第 7 节）。
 
 ---
 

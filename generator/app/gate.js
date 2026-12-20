@@ -261,20 +261,25 @@
     }
   }
 
-  /** 直接打开 /ui/config/ 的访客：不提供登录，只显示入口关闭提示。 */
+  /** 直接打开 /ui/config/ 的访客：只显示「无法访问」，不提供登录。 */
   function deny() {
     blocked = true;
     disarmReveal();
     setBusy(false);
     reveal();
+    var title = doc.querySelector ? doc.querySelector('.gate-title') : null;
+    if (title) title.hidden = true;
     var desc = $('gate-desc');
-    if (desc) desc.textContent = '此入口不提供登录，请从 MTUN-XD 的配置工具入口进入';
+    if (desc) desc.textContent = '无法访问';
     var t = $('gate-tool');
     if (t) { t.hidden = true; t.disabled = true; }
     var ok = $('gate-ok');
     if (ok) { ok.hidden = true; ok.disabled = true; }
     var err = $('gate-err');
     if (err) { err.textContent = ''; err.hidden = true; }
+    var app = doc.querySelector ? doc.querySelector('.app') : null;
+    if (app) app.hidden = true;
+    try { doc.title = '无法访问'; } catch (e) { /* 忽略 */ }
   }
 
   /**

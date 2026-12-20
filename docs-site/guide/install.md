@@ -48,7 +48,7 @@ mtun-xd doctor
 MTUN-XD 系统诊断
 
 [正常] 全部检查通过（12/12）
-[正常] Mihomo 1.19.35 | MetaCubeXD 1.280.2
+[正常] Mihomo 1.19.35 | MetaCubeXD 1.280.3
 [正常] 配置 / TUN / 转发 / GEO / 磁盘 / 日志
 [正常] 残留检查通过
 

@@ -103,7 +103,7 @@ return baseclass.extend({
 			timer = setTimeout(function () {
 				if (ctrl) { try { ctrl.abort(); } catch (e) {} }
 				finish(false, '连接失败');
-			}, 3000);
+			}, 2000);
 			var probe = function () {
 				var t0 = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
 				var url = it.url + (it.url.indexOf('?') < 0 ? '?' : '&') + '_mh=' + Date.now() +

@@ -221,6 +221,7 @@ function buildFixtures() {
   splitCase('fake-ip-mainland', { redir_host: false, mainland: true });
   splitCase('fake-ip-return', { redir_host: false, return_mode: true });
   splitCase('no-webrtc', { webrtc_protect: false });
+  splitCase('ss-uot', { ss_uot: true });
   splitCase('listen-127', { controller_listen: '127.0.0.1' });
   splitCase('stack-gvisor', { stack: 'gvisor' });
   splitCase('direct-rules', {
@@ -258,6 +259,7 @@ function buildFixtures() {
         anydesk: eng.anydesk, tg: eng.tg,
         return_mode: eng.return_mode, mainland: eng.mainland,
         redir_host: eng.redir_host, controller_listen: eng.controller_listen,
+        ss_uot: eng.ss_uot,
         direct_ips: eng.direct_ips.slice(),
         direct_domains: eng.direct_domains.slice(),
       },
@@ -276,6 +278,7 @@ function buildFixtures() {
   oneipCase('mainland', { mainland: true });
   oneipCase('both-flags', { return_mode: true, mainland: true });
   oneipCase('anydesk-tg', { anydesk: true, tg: true, return_mode: true });
+  oneipCase('ss-uot', { ss_uot: true });
   oneipCase('fake-ip', { redir_host: false });
   oneipCase('listen-127', { controller_listen: '127.0.0.1' });
   oneipCase('direct', { direct_ips: ['1.1.1.1'], direct_domains: ['a.com'] });

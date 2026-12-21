@@ -87,11 +87,11 @@
       logLevel: 'info',
       unifiedDelay: true,
       tcpConcurrent: true,
-      // UOT（UDP over TCP）开关：默认开（规避 SS 节点原始 UDP 丢包/限速）。
+      // UOT（UDP over TCP）开关：默认关；需要规避 SS 节点原始 UDP 丢包/限速且服务端支持 UOT 时再开启。
       // Mihomo 里只有 SS 有 udp-over-tcp 配置项；
       // VMess/VLESS/Trojan 等本身支持 UOT，无需该字段。打开后所有 type: ss 节点输出
       // udp-over-tcp: true；YAML 里已带的字段不动。
-      ssUot: true,
+      ssUot: false,
       // 两个调度策略开关（各自只管自己那类组）：autoRoundRobin → 「智能选择」组，
       // lbRoundRobin → 自定义规则生成的「负载均衡」组。勾上 = round-robin（按连接轮流），
       // 默认 consistent-hashing（同站固定出口）；只建议在「同组同 IP 出口」时勾。

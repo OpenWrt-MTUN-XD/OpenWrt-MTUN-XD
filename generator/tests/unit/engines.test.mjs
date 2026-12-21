@@ -37,6 +37,7 @@ describe('精准分流（对齐基线）', () => {
     'fake-ip-mainland': { redir_host: false, mainland: true },
     'fake-ip-return': { redir_host: false, return_mode: true },
     'no-webrtc': { webrtc_protect: false },
+    'ss-uot': { ss_uot: true },
     'listen-127': { controller_listen: '127.0.0.1' },
     'stack-gvisor': { stack: 'gvisor' },
     'direct-rules': {

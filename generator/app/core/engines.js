@@ -443,9 +443,9 @@
     this.log_level = 'info';
     this.unified_delay = true;
     this.tcp_concurrent = true;
-    // UOT（UDP over TCP）开关：默认开（规避 SS 节点原始 UDP 丢包/限速；可手动关闭）。
+    // UOT（UDP over TCP）开关：默认关（需服务端支持 UOT，由用户按需开启）。
     // 只有 SS 需要显式写 udp-over-tcp；其它协议本身已支持。
-    this.ss_uot = true;
+    this.ss_uot = false;
     // 「智能选择」组的调度策略：false = consistent-hashing（默认，同站固定出口），true = round-robin
     // （按连接轮流）。只在成员同 IP 出口时才有意义；只管这个组，负载均衡组各自独立。
     this.auto_group_round_robin = false;

@@ -1297,15 +1297,15 @@ describe('buildConfig：单栈 IPv6 走节点出口', () => {
 });
 
 describe('buildConfig：UDP 转 TCP', () => {
-  test('默认勾选：SS 节点默认写 udp-over-tcp', () => {
+  test('默认不勾选：SS 节点默认不写 udp-over-tcp', () => {
     reset({ mode: 'oneip' });
-    expect(MH.defaultState().ssUot).toBe(true);
-    expect(MH.ui.buildConfig()).toContain('    udp-over-tcp: true');
+    expect(MH.defaultState().ssUot).toBe(false);
+    expect(MH.ui.buildConfig()).not.toContain('udp-over-tcp: true');
   });
 
-  test('取消勾选：SS 节点不写 udp-over-tcp', () => {
-    reset({ mode: 'oneip', ssUot: false });
-    expect(MH.ui.buildConfig()).not.toContain('udp-over-tcp: true');
+  test('勾选：SS 节点写 udp-over-tcp', () => {
+    reset({ mode: 'oneip', ssUot: true });
+    expect(MH.ui.buildConfig()).toContain('    udp-over-tcp: true');
   });
 
   test('勾上：仅 SS 节点写 udp-over-tcp，不误伤 ShadowTLS / 其它协议', () => {

@@ -102,7 +102,8 @@ return baseclass.extend({
 			state.textContent = '检测中…';
 			timer = setTimeout(function () {
 				if (ctrl) { try { ctrl.abort(); } catch (e) {} }
-				finish(false, '连接失败');
+				if (best >= 0) finish(true, best.toFixed(2) + ' ms');
+				else finish(false, '连接失败');
 			}, 2000);
 			var probe = function () {
 				var t0 = (window.performance && window.performance.now) ? window.performance.now() : Date.now();

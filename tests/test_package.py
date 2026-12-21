@@ -713,6 +713,54 @@ def main():
         node_ok = _nr.returncode == 0 and 'common.js syntax OK' in (_nr.stdout or '')
         node_err = (_nr.stderr or _nr.stdout or '')[-200:]
     check(node_ok, 'common.js 连接检测代码可被 Node 解析', node_err)
+    _probe_js = r'''
+const fs = require("fs");
+const src = fs.readFileSync(0, "utf8");
+const a = src.indexOf("var run = function");
+const b = src.indexOf("\t\tvar mount = function", a);
+if (a < 0 || b < 0) { console.log(JSON.stringify({error: "run block not found"})); process.exit(0); }
+const factory = new Function("window", "AbortController", "setTimeout", "clearTimeout", "fetch",
+  src.slice(a, b) + "\nreturn run;");
+class Btn {
+  constructor() { this.attrs = {}; this.state = {textContent: "点我检测"}; }
+  getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
+  querySelector() { return this.state; }
+}
+async function scenario(firstResolves) {
+  let timerCb = null, timerMs = 0, aborts = 0, calls = 0, tick = 0;
+  const ticks = [1000, 1012.34, 1020, 1030, 1040];
+  const win = {performance: {now: () => ticks[Math.min(tick++, ticks.length - 1)]}};
+  class AC { constructor() { this.signal = {aborted: false}; } abort() { this.signal.aborted = true; aborts++; } }
+  const fetch = function() { calls++; return (firstResolves && calls === 1) ? Promise.resolve({}) : new Promise(function() {}); };
+  const run = factory(win, AC, function(cb, ms) { timerCb = cb; timerMs = ms; return 1; }, function() {}, fetch);
+  const btn = new Btn();
+  run({url: "https://example.test/"}, btn);
+  await new Promise(function(resolve) { setImmediate(resolve); });
+  if (timerCb) timerCb();
+  return {state: btn.getAttribute("data-state"), text: btn.state.textContent, aborts: aborts, calls: calls, delay: timerMs};
+}
+(async function() {
+  const withBest = await scenario(true);
+  const noBest = await scenario(false);
+  console.log(JSON.stringify({withBest: withBest, noBest: noBest}));
+})().catch(function(e) { console.log(JSON.stringify({error: String(e && e.stack || e)})); });
+'''
+    timeout_res = {}
+    if node_exe:
+        _tr = subprocess.run([node_exe, '-e', _probe_js], input=common, capture_output=True,
+                             text=True, encoding='utf-8', errors='replace')
+        try:
+            timeout_res = json.loads((_tr.stdout or '').strip().splitlines()[-1])
+        except Exception:
+            timeout_res = {}
+    _wb, _nb = timeout_res.get('withBest', {}), timeout_res.get('noBest', {})
+    check(_wb.get('state') == 'ok' and _wb.get('text') == '12.34 ms'
+          and _wb.get('aborts') == 1 and _wb.get('delay') == 2000
+          and _nb.get('state') == 'err' and _nb.get('text') == '连接失败'
+          and _nb.get('aborts') == 1,
+          '连接超时优先用已有 best 成功收尾，无 best 才显示连接失败', str(timeout_res)[:160])
 
     # curl 失败时会把**完整 URL** 打到 stderr（`-S` 是 show-error）——
     # 所有 curl 调用都必须把 stderr 吃掉，不然域名就从这里漏给用户了。

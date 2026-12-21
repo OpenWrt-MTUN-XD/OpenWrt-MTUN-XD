@@ -279,6 +279,8 @@ def main():
 
     # 主脚本要真的会调随包的 nginx 适配（80 归 nginx 的固件）
     cli = open(os.path.join(ROOT, 'package', 'usr', 'sbin', 'mtun-xd'), encoding='utf-8').read()
+    check('[ "$restore" = 1 ]' not in cli,
+          'upgrade_ui 不再引用未定义 restore')
     subcgi = open(os.path.join(ROOT, 'generator', 'deploy', 'mihomo-sub'), encoding='utf-8').read()
     check("trap 'cleanup; exit 129' HUP" in cli
           and "trap 'cleanup_sub_files; exit 129' HUP" in subcgi,

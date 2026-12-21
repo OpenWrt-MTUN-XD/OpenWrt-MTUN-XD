@@ -32,7 +32,7 @@ predictable behaviour.
 - **Clear boundaries** — does not restart the core or delete files without user approval; control stays with the user.
 - **Restrained defaults** — ad blocking is off by default; no unnecessary runtime variables.
 - **Reliable deployment** — GEO data is pre-installed, reducing reliance on internet access during the first startup.
-- **Verifiable quality** — 296 self-checks and Golden baselines help verify changes.
+- **Verifiable quality** — 299 self-checks and Golden baselines help verify changes.
 - **User-controlled node sources** — no subscription hosting or automatic fetching; the node source stays in your hands.
 
 > Predictable behaviour, auditable changes, dependable operation.
@@ -40,7 +40,7 @@ predictable behaviour.
 ### Quality checks
 
 ```sh
-python tests/test_package.py      # 296 packaging checks (views, scripts, conventions)
+python tests/test_package.py      # 299 packaging checks (views, scripts, conventions)
 sh tests/test_compat_env.sh       # minimal BusyBox / missing-applet simulation regression
 sh tests/test_apply_revision.sh   # config apply revision optimistic-lock regression
 bun test generator/tests/unit     # 544 unit tests, including byte-exact Golden baselines
@@ -62,6 +62,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 ### Features
 
 - **Dashboard** — embedded MetaCubeXD, follows the LuCI light/dark theme.
+- **Connectivity checks** — one-click Baidu / Google / GitHub latency probes in the tab bar.
 - **Validated apply** — configs are checked with `mihomo -t` before writing; failures roll back and keep a backup.
 - **Config backup and restore** — export the live `config.yaml` (contains node credentials; keep it private), edit locally, then restore it through the same validation, rollback and revision protection.
 - **Single entry point** — LuCI, dashboard and config tool all behind port 80.

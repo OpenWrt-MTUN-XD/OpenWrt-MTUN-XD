@@ -682,6 +682,32 @@ def main():
                                'mtun-xd', 'common.js'), encoding='utf-8').read()
     check("window.location.origin + '/version'" in common and 'res.status === 401' in common,
           '面板通过同源 /version 检查 80 反代')
+    conn_labels = re.findall(r"label: '([^']+)', url:", common)
+    check('connTests: function' in common and 'this.connTests();' in common
+          and "document.querySelector('#tabmenu ul.tabs')" in common
+          and conn_labels == ['百度连接', '谷歌连接', 'GitHub连接']
+          and '点我检测' in common,
+          '顶部标签栏右侧注入百度 / 谷歌 / GitHub 三个连接检测', ','.join(conn_labels))
+    check("mode: 'no-cors'" in common and 'AbortController' in common
+          and '}, 9000);' in common and "'超时'" in common
+          and "'连接失败'" in common and 'AbortError' in common
+          and 'www.baidu.com/favicon.ico' in common
+          and 'www.google.com/generate_204' in common
+          and 'github.com/favicon.ico' in common
+          and 'var(--mh-warn)' in common and 'var(--mh-ok)' in common
+          and 'var(--mh-err)' in common,
+          '连接检测按目标计时，超时 / 失败态与明暗主题变量齐全')
+    node_exe = shutil.which('node')
+    node_ok = False
+    node_err = 'node not found'
+    if node_exe:
+        _nr = subprocess.run(
+            [node_exe, '-e',
+             "const fs=require('fs'); new Function(fs.readFileSync(0,'utf8')); console.log('common.js syntax OK');"],
+            input=common, capture_output=True, text=True, encoding='utf-8', errors='replace')
+        node_ok = _nr.returncode == 0 and 'common.js syntax OK' in (_nr.stdout or '')
+        node_err = (_nr.stderr or _nr.stdout or '')[-200:]
+    check(node_ok, 'common.js 连接检测代码可被 Node 解析', node_err)
 
     # curl 失败时会把**完整 URL** 打到 stderr（`-S` 是 show-error）——
     # 所有 curl 调用都必须把 stderr 吃掉，不然域名就从这里漏给用户了。

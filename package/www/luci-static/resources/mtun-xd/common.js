@@ -36,6 +36,7 @@ return baseclass.extend({
 			'body[data-page^="admin-services-mtun-xd"] #maincontent .container{padding:0}';
 		root.style.marginTop = '-13px';
 		this.fill(root);
+		this.connTests();
 		return root;
 	},
 
@@ -64,6 +65,80 @@ return baseclass.extend({
 		if (window.__mhFillApply) window.removeEventListener('resize', window.__mhFillApply);
 		window.__mhFillApply = apply;
 		window.addEventListener('resize', apply);
+	},
+
+	// 顶部标签栏右侧的三个连通性检测：百度 / 谷歌 / GitHub。
+	// 注入 Argon 原生 #tabmenu 的 ul.tabs 尾部（不重绘标签栏、不改变 menu.d）。
+	connTests: function () {
+		var ICON_BAIDU = '<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#2932e1"><ellipse cx="7.5" cy="15" rx="3.4" ry="4.7" transform="rotate(-28 7.5 15)"/><ellipse cx="15.5" cy="9.5" rx="3.5" ry="4.8" transform="rotate(-8 15.5 9.5)"/><ellipse cx="24.5" cy="9.5" rx="3.5" ry="4.8" transform="rotate(8 24.5 9.5)"/><ellipse cx="32.5" cy="15" rx="3.4" ry="4.7" transform="rotate(28 32.5 15)"/><path d="M20 17.5c-5.2 0-11.5 6.3-11.5 12.1 0 4.1 3 6.4 6.1 6.4 2 0 3.3-.9 5.4-.9s3.4.9 5.4.9c3.1 0 6.1-2.3 6.1-6.4 0-5.8-6.3-12.1-11.5-12.1z"/></g></svg>';
+		var ICON_GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+		var ICON_GITHUB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>';
+		var ITEMS = [
+			{ label: '百度连接', url: 'https://www.baidu.com/favicon.ico', icon: ICON_BAIDU },
+			{ label: '谷歌连接', url: 'https://www.google.com/generate_204', icon: ICON_GOOGLE },
+			{ label: 'GitHub连接', url: 'https://github.com/favicon.ico', icon: ICON_GITHUB }
+		];
+		var run = function (it, btn) {
+			if (btn.getAttribute('data-busy') === '1') return;
+			var state = btn.querySelector('.mh-conn-state');
+			var started = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+			var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+			var timer = 0;
+			var done = false;
+			var finish = function (ok, text) {
+				if (done) return;
+				done = true;
+				clearTimeout(timer);
+				btn.removeAttribute('data-busy');
+				btn.setAttribute('data-state', ok ? 'ok' : 'err');
+				state.textContent = text;
+			};
+			btn.setAttribute('data-busy', '1');
+			btn.setAttribute('data-state', 'busy');
+			state.textContent = '检测中…';
+			timer = setTimeout(function () {
+				if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+				finish(false, '超时');
+			}, 9000);
+			var url = it.url + (it.url.indexOf('?') < 0 ? '?' : '&') + '_mh=' + Date.now();
+			var opts = { mode: 'no-cors', cache: 'no-store', credentials: 'omit' };
+			if (ctrl) opts.signal = ctrl.signal;
+			fetch(url, opts).then(function () {
+				var now = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+				finish(true, Math.max(0, now - started).toFixed(2) + ' ms');
+			}, function (err) {
+				finish(false, (err && err.name === 'AbortError') ? '超时' : '连接失败');
+			});
+		};
+		var mount = function () {
+			var tabs = document.querySelector('#tabmenu ul.tabs');
+			if (!tabs) return false;
+			if (tabs.querySelector('.mh-conn-tests')) return true;
+			var li = document.createElement('li');
+			li.className = 'mh-conn-tests';
+			li.setAttribute('aria-label', '网络连接检测');
+			ITEMS.forEach(function (it) {
+				var btn = document.createElement('button');
+				btn.type = 'button';
+				btn.className = 'mh-conn-card';
+				btn.title = '点击检测' + it.label;
+				btn.setAttribute('aria-label', '检测' + it.label + '延迟');
+				btn.innerHTML = '<span class="mh-conn-ico">' + it.icon + '</span>' +
+					'<span class="mh-conn-txt"><span class="mh-conn-label">' + it.label + '</span>' +
+					'<span class="mh-conn-state" role="status">点我检测</span></span>';
+				btn.addEventListener('click', function () { run(it, btn); });
+				li.appendChild(btn);
+			});
+			tabs.appendChild(li);
+			return true;
+		};
+		if (mount()) return;
+		var tries = 0;
+		var wait = function () {
+			if (mount()) return;
+			if (tries++ < 50) setTimeout(wait, 100);
+		};
+		wait();
 	},
 
 	// 面板地址 / 端口 / secret / 外部前缀：交给套件脚本的 `panelinfo` 返回 JSON。
@@ -210,6 +285,22 @@ return baseclass.extend({
 				'.mh-hint-box.is-open{display:block;}' +
 				'.mh-hint-box h3{margin:0 0 6px;}' +
 				'.mh-hint-box h3.mh-hint-plain{margin:0;font-weight:400;}' +
+				'.mh-conn-tests{display:flex;align-items:center;gap:8px;}' +
+				'#tabmenu ul.tabs > li.mh-conn-tests{flex:0 1 auto;margin-left:auto;padding:0 2px;border:0;background:transparent;display:flex;align-items:center;}' +
+				'#tabmenu ul.tabs > li.mh-conn-tests:hover{border-bottom-color:transparent;background:transparent;cursor:default;}' +
+				'.mh-conn-card{display:flex;align-items:center;gap:8px;min-width:154px;height:44px;padding:5px 11px 5px 8px;border:1px solid var(--mh-border);border-radius:11px;background:var(--mh-card);color:var(--mh-text);font:inherit;text-align:left;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.05);transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease;}' +
+				'.mh-conn-card:hover{border-color:var(--mh-accent);box-shadow:0 3px 10px rgba(0,0,0,.08);}' +
+				'.mh-conn-card:active{transform:translateY(1px);}' +
+				'.mh-conn-card:focus-visible{outline:2px solid var(--mh-accent);outline-offset:2px;}' +
+				'.mh-conn-ico{display:inline-flex;align-items:center;justify-content:center;flex:0 0 28px;width:28px;height:28px;}' +
+				'.mh-conn-ico svg{display:block;width:26px;height:26px;}' +
+				'.mh-conn-txt{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.2;white-space:nowrap;}' +
+				'.mh-conn-label{font-size:11.5px;font-weight:600;color:var(--mh-muted);letter-spacing:.01em;}' +
+				'.mh-conn-state{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mh-warn);}' +
+				'.mh-conn-card[data-state="busy"] .mh-conn-state{color:var(--mh-busy);font-weight:600;}' +
+				'.mh-conn-card[data-state="ok"] .mh-conn-state{color:var(--mh-ok);}' +
+				'.mh-conn-card[data-state="err"] .mh-conn-state{color:var(--mh-err);}' +
+				'@media (max-width:1100px){#tabmenu ul.tabs > li.mh-conn-tests{display:none;}}' +
 				'.mh-muted{color:var(--mh-muted);}';
 			(document.head || document.documentElement).appendChild(shared);
 		}

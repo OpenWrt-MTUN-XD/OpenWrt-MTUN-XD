@@ -12,7 +12,7 @@
 # 退出码：0 一致；1 有差异或无法获取。
 
 set -u
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CF=https://mtun-xd.wxcircle.top
 API=https://api.github.com/repos/OpenWrt-MTUN-XD/genkit/releases/tags/genkit
 MODE=${1:-local}

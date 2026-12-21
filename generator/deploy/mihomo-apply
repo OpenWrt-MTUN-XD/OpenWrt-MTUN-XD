@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 目标 shell 为 BusyBox ash，支持 local
 # 把 POST 上来的整份 mihomo 配置写进配置文件，并让 mihomo 重载。
 #
 # 为什么需要它：mihomo 的 API 不能写文件 —— PUT /configs 只有 ParseWithBytes /

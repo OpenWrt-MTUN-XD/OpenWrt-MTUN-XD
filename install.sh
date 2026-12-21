@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 目标 shell 为 BusyBox ash，支持 local
 # Mihomo 管理套件 —— 一行装（OpenWrt / iStoreOS，root 跑）
 #
 #   curl -fsSL https://mtun-xd.wxcircle.top/install.sh \

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 目标 shell 为 BusyBox ash，支持 local
 # Mihomo Suite —— Kwrt / OpenWrt + nginx 前端的同源适配
 #
 # 适用：80/443 由 nginx（luci-nginx + uwsgi）提供，uhttpd 没有 iStoreOS 的
@@ -94,9 +95,8 @@ pick_addr() {
         c="$ip:$p"
         if probe "$c"; then printf '%s' "$c" > "$ADDR_CACHE"; printf '%s' "$c"; return 0; fi
     done
-    for c in "127.0.0.1:9090"; do
-        if probe "$c"; then printf '%s' "$c" > "$ADDR_CACHE"; printf '%s' "$c"; return 0; fi
-    done
+    c="127.0.0.1:9090"
+    if probe "$c"; then printf '%s' "$c" > "$ADDR_CACHE"; printf '%s' "$c"; return 0; fi
     for ip in $(lan_ips); do
         c="$ip:9090"
         if probe "$c"; then printf '%s' "$c" > "$ADDR_CACHE"; printf '%s' "$c"; return 0; fi
@@ -141,6 +141,7 @@ write_our_pfx() {
 UHTTPD_WAS_ENABLED=0
 UHTTPD_WAS_RUNNING=0
 MAIN_ENABLED_WAS=''
+# shellcheck source=/dev/null  # 运行时的状态文件内容由安装时生成
 [ -f "$STATE" ] && . "$STATE"
 
 save_state_once() {

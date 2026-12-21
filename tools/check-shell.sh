@@ -14,7 +14,7 @@
 # 退出码：0 全过；1 有 error / 语法错。
 
 set -u
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 STRICT=0
 [ "${1:-}" = "--strict" ] && STRICT=1
 

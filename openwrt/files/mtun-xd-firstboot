@@ -1,4 +1,5 @@
 #!/bin/sh /etc/rc.common
+# shellcheck disable=SC2034,SC3043  # START 由 rc.common 读取；BusyBox ash 支持 local
 # 固件集成专用：首次开机把核心 / 面板 / 配置工具拉齐。
 #
 # 为什么不在编译期装好：核心（约 22 MB，按架构不同）和面板（约 2.5 MB）不随包分发，

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 目标 shell 为 BusyBox ash，支持 local
 # iStoreOS 24.10 等固件的 uhttpd 没有原始流代理：
 # 用 HAProxy 在 80 做路径分流 —— /ui、/version 等给 mihomo，其余继续给 LuCI。
 #

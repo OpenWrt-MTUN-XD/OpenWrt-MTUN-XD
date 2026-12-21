@@ -1,4 +1,5 @@
 #!/bin/sh /etc/rc.common
+# shellcheck disable=SC2034  # START/STOP 由 /etc/rc.common 读取
 # 开机自检：固件升级重启后自动补齐。
 #
 # 固件升级最常见的后遗症是包的登记被刷掉 —— 文件还在磁盘上、内核照跑，

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 目标 shell 为 BusyBox ash，支持 local
 # Mihomo 管理套件（MTUN-XD）—— 面板 + 核心 + 配置工具，一件装齐。
 #
 #   mtun-xd setup        装机动作：拉核心、铺默认配置、起服务、装配置工具、铺面板配置
@@ -57,7 +58,6 @@ MIRRORS="https://github.com https://ghfast.top/https://github.com https://gh-pro
 KIT_REL="OpenWrt-MTUN-XD/genkit/releases/download/genkit"
 # 第一条路是 CF 静态站（见 wrangler.jsonc），GitHub + 镜像留着兜底（CF 抽风时用）。
 REPO_GH='OpenWrt-MTUN-XD/OpenWrt-MTUN-XD'
-GH='https://github.com'
 GH_API='https://api.github.com'
 GH_RAW='https://raw.githubusercontent.com/'"$REPO_GH"'/main'
 KIT_CF='https://mtun-xd.wxcircle.top'
@@ -1011,7 +1011,7 @@ upgrade_ui() {
     fi
     rm -rf "$UINEW"
     mkdir -p "$UINEW"
-    if ! cp -r "$TMP/ui/." "$UINEW/"; then
+    if ! cp -R "$TMP/ui/." "$UINEW/"; then
         say "✘ 铺暂存目录失败（$UINEW）"
         rm -rf "$UINEW"
         return 1
@@ -1060,8 +1060,6 @@ upgrade_ui() {
     rm -rf "$UIOLD"
     say "✔ 面板：已装 $(panel_version)"
     ensure_panel_tool
-    # 同版本恢复：chunk 文件名没变，浏览器手里可能还是改过的那份。
-    [ "$restore" = 1 ] && say "⚠️ 请在浏览器中按 Ctrl+F5 强制刷新"
     return 0
 }
 

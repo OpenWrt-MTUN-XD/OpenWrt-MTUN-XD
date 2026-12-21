@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 目标 shell 为 BusyBox ash，支持 local
 # Mihomo 配置生成器 —— 装 / 撤，一个脚本两个选项。
 #
 #   curl -fsSL https://mtun-xd.wxcircle.top/generator.sh | sh

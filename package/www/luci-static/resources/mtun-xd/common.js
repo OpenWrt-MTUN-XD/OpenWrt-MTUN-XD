@@ -80,6 +80,7 @@ return baseclass.extend({
 
 	// 顶部标签栏右侧的三个连通性检测：百度 / 谷歌 / GitHub。
 	// 每个服务用指定地址：HTTP 页面走 HTTP、HTTPS 页面走 HTTPS（实测 HTTP 首击更低）。
+	// 进入页面时自动检测一次（三张并行）；点击卡片可随时复测。
 	// 注入 Argon 原生 #tabmenu 的 ul.tabs 尾部（不重绘标签栏、不改变 menu.d）。
 	connTests: function () {
 		var ICON_BAIDU = '<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#2932e1"><ellipse cx="7.5" cy="15" rx="3.4" ry="4.7" transform="rotate(-28 7.5 15)"/><ellipse cx="15.5" cy="9.5" rx="3.5" ry="4.8" transform="rotate(-8 15.5 9.5)"/><ellipse cx="24.5" cy="9.5" rx="3.5" ry="4.8" transform="rotate(8 24.5 9.5)"/><ellipse cx="32.5" cy="15" rx="3.4" ry="4.7" transform="rotate(28 32.5 15)"/><path d="M20 17.5c-5.2 0-11.5 6.3-11.5 12.1 0 4.1 3 6.4 6.1 6.4 2 0 3.3-.9 5.4-.9s3.4.9 5.4.9c3.1 0 6.1-2.3 6.1-6.4 0-5.8-6.3-12.1-11.5-12.1z"/></g></svg>';
@@ -140,6 +141,11 @@ return baseclass.extend({
 			};
 			probe();
 		};
+		var autoRun = function (li) {
+			Array.prototype.forEach.call(li.querySelectorAll('.mh-conn-card'), function (btn, i) {
+				run(ITEMS[i], btn);
+			});
+		};
 		var mount = function () {
 			var tabs = document.querySelector('#tabmenu ul.tabs');
 			if (!tabs) return false;
@@ -151,15 +157,16 @@ return baseclass.extend({
 				var btn = document.createElement('button');
 				btn.type = 'button';
 				btn.className = 'mh-conn-card';
-				btn.title = '点击检测' + it.label + '（HEAD 探测 2 次取最低，按页面协议选 HTTP / HTTPS）';
+				btn.title = '进入页面自动检测' + it.label + '；点击可复测（HEAD 探测 2 次取最低，按页面协议选 HTTP / HTTPS）';
 				btn.setAttribute('aria-label', '检测' + it.label + '延迟');
 				btn.innerHTML = '<span class="mh-conn-ico">' + it.icon + '</span>' +
 					'<span class="mh-conn-txt"><span class="mh-conn-label">' + it.label + '</span>' +
-					'<span class="mh-conn-state" role="status">点我检测</span></span>';
+					'<span class="mh-conn-state" role="status">检测中…</span></span>';
 				btn.addEventListener('click', function () { run(it, btn); });
 				li.appendChild(btn);
 			});
 			tabs.appendChild(li);
+			autoRun(li);
 			return true;
 		};
 		if (mount()) return;

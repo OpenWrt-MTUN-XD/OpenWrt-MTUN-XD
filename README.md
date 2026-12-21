@@ -58,7 +58,7 @@ CI 结果：[Actions](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/actions
 ### 功能特性
 
 - **控制面板**：内嵌 MetaCubeXD，跟随 LuCI 明暗主题。
-- **连接检测**：顶部标签栏一键检测百度 / 谷歌 / GitHub 延迟；HTTP 页面走 HTTP、HTTPS 页面走 HTTPS，HEAD 探测取最低值。
+- **连接检测**：进入控制面板 / 配置工具 / 维护中心时自动检测百度 / 谷歌 / GitHub 延迟（可点击复测）；HTTP 页面走 HTTP、HTTPS 页面走 HTTPS，HEAD 探测取最低值。
 - **一键载入**：写盘前 `mihomo -t` 校验，失败回滚并保留备份。
 - **配置备份与恢复**：下载当前生效的 `config.yaml`（含节点与凭据，请妥善保管）；本地修改后可恢复，复用写盘校验、失败回滚与 revision 保护。
 - **统一入口**：LuCI、面板、配置工具同走 80 端口，无需记端口。

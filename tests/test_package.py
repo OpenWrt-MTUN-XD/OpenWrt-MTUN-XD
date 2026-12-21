@@ -688,8 +688,9 @@ def main():
     check('connTests: function' in common and 'this.connTests();' in common
           and "document.querySelector('#tabmenu ul.tabs')" in common
           and conn_labels == ['百度连接', '谷歌连接', 'GitHub连接']
-          and '点我检测' in common,
-          '顶部标签栏右侧注入百度 / 谷歌 / GitHub 三个连接检测', ','.join(conn_labels))
+          and 'var autoRun = function (li)' in common and 'autoRun(li);' in common
+          and '检测中…' in common and '点我检测' not in common,
+          '顶部标签栏自动注入并检测百度 / 谷歌 / GitHub 三个连接', ','.join(conn_labels))
     check("mode: 'no-cors'" in common and 'AbortController' in common
           and '}, 2000);' in common and "'超时'" not in common
           and common.count("finish(false, '连接失败')") >= 2

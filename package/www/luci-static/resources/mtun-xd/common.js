@@ -286,7 +286,7 @@ return baseclass.extend({
 				'.mh-hint-box h3{margin:0 0 6px;}' +
 				'.mh-hint-box h3.mh-hint-plain{margin:0;font-weight:400;}' +
 				'.mh-conn-tests{display:flex;align-items:center;gap:8px;}' +
-				'#tabmenu ul.tabs > li.mh-conn-tests{flex:0 1 auto;margin-left:auto;padding:0 2px;border:0;background:transparent;display:flex;align-items:center;}' +
+				'#tabmenu ul.tabs > li.mh-conn-tests{flex:0 1 auto;margin:0 auto;padding:0 2px;border:0;background:transparent;display:flex;align-items:center;}' +
 				'#tabmenu ul.tabs > li.mh-conn-tests:hover{border-bottom-color:transparent;background:transparent;cursor:default;}' +
 				'.mh-conn-card{display:flex;align-items:center;gap:8px;min-width:154px;height:44px;padding:5px 11px 5px 8px;border:1px solid var(--mh-border);border-radius:11px;background:var(--mh-card);color:var(--mh-text);font:inherit;text-align:left;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.05);transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease;}' +
 				'.mh-conn-card:hover{border-color:var(--mh-accent);box-shadow:0 3px 10px rgba(0,0,0,.08);}' +
@@ -300,7 +300,8 @@ return baseclass.extend({
 				'.mh-conn-card[data-state="busy"] .mh-conn-state{color:var(--mh-busy);font-weight:600;}' +
 				'.mh-conn-card[data-state="ok"] .mh-conn-state{color:var(--mh-ok);}' +
 				'.mh-conn-card[data-state="err"] .mh-conn-state{color:var(--mh-err);}' +
-				'@media (max-width:1100px){#tabmenu ul.tabs > li.mh-conn-tests{display:none;}}' +
+				'@media (max-width:1100px){#tabmenu ul.tabs{flex-wrap:wrap;row-gap:0;}#tabmenu ul.tabs > li.mh-conn-tests{flex:0 0 100%;width:100%;box-sizing:border-box;justify-content:center;margin:0;padding:4px 0 8px;}}' +
+				'@media (max-width:600px){.mh-conn-tests{gap:6px;}.mh-conn-card{flex:1 1 0;min-width:0;gap:5px;padding:4px 6px 4px 4px;height:42px;}.mh-conn-ico{flex-basis:22px;width:22px;height:22px;}.mh-conn-ico svg{width:22px;height:22px;}.mh-conn-label{font-size:10px;}.mh-conn-state{font-size:11.5px;}}' +
 				'.mh-muted{color:var(--mh-muted);}';
 			(document.head || document.documentElement).appendChild(shared);
 		}

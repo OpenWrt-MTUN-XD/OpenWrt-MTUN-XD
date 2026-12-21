@@ -695,8 +695,10 @@ def main():
           and 'www.google.com/generate_204' in common
           and 'github.com/favicon.ico' in common
           and 'var(--mh-warn)' in common and 'var(--mh-ok)' in common
-          and 'var(--mh-err)' in common,
-          '连接检测按目标计时，超时 / 失败态与明暗主题变量齐全')
+          and 'var(--mh-err)' in common
+          and 'margin:0 auto' in common and 'flex-wrap:wrap' in common
+          and 'max-width:600px' in common,
+          '连接检测按目标计时，超时 / 失败态、明暗主题与大屏居中/手机换行齐全')
     node_exe = shutil.which('node')
     node_ok = False
     node_err = 'node not found'

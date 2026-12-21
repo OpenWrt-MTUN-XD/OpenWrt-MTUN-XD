@@ -197,6 +197,11 @@ body:not(.headerless) .app {
 }
 .node-list-frame > .node-list::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
+/* 空节点时节点列表卡保持内容高度：手机 Safari 底部工具栏占高后，矮视口下
+   旧规则会把它压到卡片内容以下、底部被裁；交给外层 .step-scroll 正常滚动。
+   有节点时沿用原规则，列表仍在卡片内部滚动。 */
+body.no-nodes .step-scroll > #list-card { flex: 1 0 auto; }
+
 /* 每一步底部的「下一步」—— 三步向导得有个往前走的地方，
    只靠顶部那三颗药丸，导入完屏幕上没有任何前进引导。 */
 .step-foot { display: flex; justify-content: flex-end; margin-top: 14px; }

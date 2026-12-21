@@ -47,7 +47,13 @@ return baseclass.extend({
 			var fh = f ? f.getBoundingClientRect().height : 0;
 			// 注意：夹到 0 —— 页面滚下去之后 top 是负的，不夹的话每 resize 一次高度就多长一截。
 			var top = Math.max(0, node.getBoundingClientRect().top);
-			var h = Math.max(200, Math.floor(window.innerHeight - top - fh));
+			// iOS Safari 的底部工具栏会盖住布局视口下沿；window.innerHeight 仍包含被盖住的部分。
+			// 用 visualViewport.height 把 iframe 收到真正可见的底边，避免最后一张卡被浏览器栏遮住。
+			var vh = window.innerHeight;
+			if (window.visualViewport && window.visualViewport.height) {
+				vh = Math.min(vh, window.visualViewport.height);
+			}
+			var h = Math.max(200, Math.floor(vh - top - fh));
 			node.style.minHeight = h + 'px';
 			var sc = document.querySelector('.main');
 			var over = sc ? (sc.scrollHeight - sc.clientHeight) : 0;
@@ -65,6 +71,11 @@ return baseclass.extend({
 		if (window.__mhFillApply) window.removeEventListener('resize', window.__mhFillApply);
 		window.__mhFillApply = apply;
 		window.addEventListener('resize', apply);
+		if (window.visualViewport && window.visualViewport.addEventListener) {
+			if (window.__mhFillVVApply) window.visualViewport.removeEventListener('resize', window.__mhFillVVApply);
+			window.__mhFillVVApply = apply;
+			window.visualViewport.addEventListener('resize', apply);
+		}
 	},
 
 	// 顶部标签栏右侧的三个连通性检测：百度 / 谷歌 / GitHub。
@@ -360,6 +371,10 @@ return baseclass.extend({
 				if (window.__mhFillApply) {
 					window.removeEventListener('resize', window.__mhFillApply);
 					window.__mhFillApply = null;
+				}
+				if (window.visualViewport && window.__mhFillVVApply) {
+					window.visualViewport.removeEventListener('resize', window.__mhFillVVApply);
+					window.__mhFillVVApply = null;
 				}
 			};
 			window.addEventListener('pagehide', window.__mhThemePageHide);

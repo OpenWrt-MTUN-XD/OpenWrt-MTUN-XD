@@ -761,6 +761,13 @@ async function scenario(firstResolves) {
           and _nb.get('state') == 'err' and _nb.get('text') == '连接失败'
           and _nb.get('aborts') == 1,
           '连接超时优先用已有 best 成功收尾，无 best 才显示连接失败', str(timeout_res)[:160])
+    gen_css = open(os.path.join(ROOT, 'generator', 'app', 'style.css'), encoding='utf-8').read()
+    check('window.visualViewport.height' in common
+          and 'window.__mhFillVVApply' in common
+          and "window.visualViewport.addEventListener('resize', apply)" in common
+          and "window.visualViewport.removeEventListener('resize', window.__mhFillVVApply)" in common
+          and 'body.no-nodes .step-scroll > #list-card { flex: 1 0 auto; }' in gen_css,
+          '宿主按 visualViewport 定高、生成器空列表不压缩，适配 iOS Safari 底部工具栏')
 
     # curl 失败时会把**完整 URL** 打到 stderr（`-S` 是 show-error）——
     # 所有 curl 调用都必须把 stderr 吃掉，不然域名就从这里漏给用户了。

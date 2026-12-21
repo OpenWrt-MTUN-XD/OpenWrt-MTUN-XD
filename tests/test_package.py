@@ -682,7 +682,7 @@ def main():
                                'mtun-xd', 'common.js'), encoding='utf-8').read()
     check("window.location.origin + '/version'" in common and 'res.status === 401' in common,
           '面板通过同源 /version 检查 80 反代')
-    conn_labels = re.findall(r"label: '([^']+)', url:", common)
+    conn_labels = re.findall(r"label: '([^']+)', host:", common)
     check('connTests: function' in common and 'this.connTests();' in common
           and "document.querySelector('#tabmenu ul.tabs')" in common
           and conn_labels == ['百度连接', '谷歌连接', 'GitHub连接']
@@ -691,9 +691,11 @@ def main():
     check("mode: 'no-cors'" in common and 'AbortController' in common
           and '}, 9000);' in common and "'超时'" in common
           and "'连接失败'" in common and 'AbortError' in common
-          and 'www.baidu.com/favicon.ico' in common
-          and 'www.google.com/generate_204' in common
-          and 'github.com/favicon.ico' in common
+          and "host: 'www.baidu.com'" in common and "path: '/generate_204'" in common
+          and "host: 'www.google.com'" in common and "host: 'github.com'" in common
+          and "window.location.protocol === 'https:'" in common
+          and "method: 'HEAD'" in common and 'tryNo < 2' in common
+          and 'preconnect' not in common and '静默预热' not in common
           and 'var(--mh-warn)' in common and 'var(--mh-ok)' in common
           and 'var(--mh-err)' in common
           and 'position:absolute' in common and 'left:50%' in common

@@ -62,7 +62,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 ### Features
 
 - **Dashboard** — embedded MetaCubeXD, follows the LuCI light/dark theme.
-- **Connectivity checks** — one-click Baidu / Google / GitHub latency probes in the tab bar.
+- **Connectivity checks** — one-click Baidu / Google / GitHub latency probes in the tab bar; HTTP on HTTP pages and HTTPS on HTTPS pages, with two HEAD probes keeping the better latency.
 - **Validated apply** — configs are checked with `mihomo -t` before writing; failures roll back and keep a backup.
 - **Config backup and restore** — export the live `config.yaml` (contains node credentials; keep it private), edit locally, then restore it through the same validation, rollback and revision protection.
 - **Single entry point** — LuCI, dashboard and config tool all behind port 80.

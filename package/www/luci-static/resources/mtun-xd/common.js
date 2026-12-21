@@ -102,7 +102,7 @@ return baseclass.extend({
 			state.textContent = '检测中…';
 			timer = setTimeout(function () {
 				if (ctrl) { try { ctrl.abort(); } catch (e) {} }
-				finish(false, '超时');
+				finish(false, '连接失败');
 			}, 9000);
 			var probe = function () {
 				var t0 = (window.performance && window.performance.now) ? window.performance.now() : Date.now();
@@ -118,12 +118,12 @@ return baseclass.extend({
 					tryNo += 1;
 					if (tryNo < 2) probe();
 					else finish(true, best.toFixed(2) + ' ms');
-				}, function (err) {
+				}, function () {
 					if (done) return;
 					tryNo += 1;
 					if (tryNo < 2) probe();
 					else if (best >= 0) finish(true, best.toFixed(2) + ' ms');
-					else finish(false, (err && err.name === 'AbortError') ? '超时' : '连接失败');
+					else finish(false, '连接失败');
 				});
 			};
 			probe();

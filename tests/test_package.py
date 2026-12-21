@@ -689,8 +689,8 @@ def main():
           and '点我检测' in common,
           '顶部标签栏右侧注入百度 / 谷歌 / GitHub 三个连接检测', ','.join(conn_labels))
     check("mode: 'no-cors'" in common and 'AbortController' in common
-          and '}, 9000);' in common and "'超时'" in common
-          and "'连接失败'" in common and 'AbortError' in common
+          and '}, 9000);' in common and "'超时'" not in common
+          and common.count("finish(false, '连接失败')") >= 2
           and "host: 'www.baidu.com'" in common and "path: '/generate_204'" in common
           and "host: 'www.google.com'" in common and "host: 'github.com'" in common
           and "window.location.protocol === 'https:'" in common
@@ -701,7 +701,7 @@ def main():
           and 'position:absolute' in common and 'left:50%' in common
           and 'translate(-50%,-50%)' in common and 'flex-wrap:wrap' in common
           and 'max-width:1320px' in common and 'max-width:600px' in common,
-          '连接检测按目标计时，超时 / 失败态、明暗主题与大屏居中/手机换行齐全')
+          '连接检测按目标计时，连接失败态、明暗主题与大屏居中/手机换行齐全')
     node_exe = shutil.which('node')
     node_ok = False
     node_err = 'node not found'

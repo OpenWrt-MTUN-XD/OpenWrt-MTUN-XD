@@ -689,7 +689,7 @@ def main():
           and '点我检测' in common,
           '顶部标签栏右侧注入百度 / 谷歌 / GitHub 三个连接检测', ','.join(conn_labels))
     check("mode: 'no-cors'" in common and 'AbortController' in common
-          and '}, 9000);' in common and "'超时'" not in common
+          and '}, 3000);' in common and "'超时'" not in common
           and common.count("finish(false, '连接失败')") >= 2
           and "host: 'www.baidu.com'" in common and "path: '/generate_204'" in common
           and "host: 'www.google.com'" in common and "host: 'github.com'" in common

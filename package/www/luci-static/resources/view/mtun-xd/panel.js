@@ -37,6 +37,7 @@ return view.extend({
 				src: src,
 				class: 'mh-iframe',
 			});
+			C.panelFrame(frame);
 
 			// 三种"打不开"要分开说清楚：config.yaml 里没写 external-ui（面板压根没被发出来，9090
 			// 仅 API）、内核绑定回环（存活但浏览器无法访问）、其它（才可能是内核未运行）。

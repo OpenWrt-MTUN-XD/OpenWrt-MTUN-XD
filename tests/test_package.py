@@ -712,6 +712,13 @@ def main():
           and 'max-width:1320px' in common and 'max-width:600px' in common and 'max-width:380px' in common
           and 'data-argon-mode' in common and 'min-width:1321px' in common,
           '连接检测由主机侧 nettest 执行（组件自身不再直连三站）；失败态、整卡居中图标靠左、明暗主题与大屏居中/手机换行齐全')
+    panel_js = open(os.path.join(ROOT, 'package', 'www', 'luci-static', 'resources',
+                                'view', 'mtun-xd', 'panel.js'), encoding='utf-8').read()
+    check('panelFrame: function (frame)' in common
+          and 'mh-panel-frame-css' in common
+          and '#__nuxt nav.fixed.bottom-0 > div{box-shadow:none!important;}' in common
+          and 'C.panelFrame(frame);' in panel_js,
+          '控制面板 iframe 底部固定导航去阴影，底部 15px 留白不被 shadow-lg 污染')
     _n0 = cli.find('nettest() {')
     _n1 = cli.find('\n# 日志裁剪', _n0)
     _net = cli[_n0:_n1] if _n0 >= 0 and _n1 > _n0 else ''

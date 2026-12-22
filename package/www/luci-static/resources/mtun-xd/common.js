@@ -437,5 +437,27 @@ return baseclass.extend({
 		// 一页只有一个 iframe —— 直接替换，不要 push（重渲染时旧框已丢弃，
 		// 留着只会在每次切主题时对它做无用功）
 		this._mhFrames = [put];
+	},
+
+	// 控制面板 iframe：MetaCubeXD 在窄屏（<1280）会显示内部的底部固定导航，其卡片自带
+	// shadow-lg，阴影正落在 iframe 下沿，视觉上像漏进控制面板下面 15px 的留白。
+	// 只去掉这一条底部导航阴影，面板其它样式不动。
+	panelFrame: function (frame) {
+		if (!frame) return;
+		var put = function () {
+			try {
+				var d = frame.contentDocument;
+				if (!d || !d.documentElement) return;
+				var st = d.getElementById('mh-panel-frame-css');
+				if (!st) {
+					st = d.createElement('style');
+					st.id = 'mh-panel-frame-css';
+					(d.head || d.documentElement).appendChild(st);
+				}
+				st.textContent = '#__nuxt nav.fixed.bottom-0 > div{box-shadow:none!important;}';
+			} catch (e) { /* 跨源就当没这回事 */ }
+		};
+		put();
+		frame.addEventListener('load', put);
 	}
 });

@@ -10,13 +10,16 @@ const ALLOW = new Set([
   'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD',
 ]);
 
-function allowed(kind, path) {
-  let decoded;
+function decodePath(path) {
   try {
-    decoded = decodeURIComponent(path);
+    return decodeURIComponent(path);
   } catch {
-    return false;
+    return '';
   }
+}
+
+function allowed(kind, decoded) {
+  if (!decoded) return false;
   const seg = decoded.split('/').filter(Boolean);
   if (seg.some((s) => s === '.' || s === '..')) return false;
 
@@ -55,11 +58,15 @@ export default {
     }
 
     const path = rest.split('?')[0];
-    if (!allowed(kind, path)) return new Response('forbidden', { status: 403 });
+    const decoded = decodePath(path);
+    if (!allowed(kind, decoded)) return new Response('forbidden', { status: 403 });
 
-    const latest = kind === 'asset' && /\/releases\/latest$/.test(path);
+    const latest = kind === 'asset' && /\/releases\/latest(?:\/|$)/.test(decoded);
+    const latestAsset = kind === 'asset' && /\/releases\/download\/latest(?:\/|$)/.test(decoded);
     const origin = kind === 'api' ? 'https://api.github.com' : 'https://github.com';
-    const ttl = kind === 'api' ? 300 : (latest ? 60 : 86400);
+    // `latest` 是移动指针：元数据和 latest 下载资产都只缓存 60s，避免新 Release 发布后
+    // 安装器仍拿到旧的核心/面板/GEO；带版本号的资产不可变，继续缓存 24h。
+    const ttl = kind === 'api' ? 300 : (latest || latestAsset) ? 60 : 86400;
 
     try {
       const upstream = await fetch(origin + rest, {
@@ -73,6 +80,7 @@ export default {
       });
       const headers = new Headers(upstream.headers);
       headers.set('access-control-allow-origin', '*');
+      if (latest || latestAsset) headers.set('cache-control', 'public, max-age=60');
       return new Response(upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,

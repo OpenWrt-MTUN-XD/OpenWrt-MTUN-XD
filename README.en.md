@@ -32,7 +32,7 @@ predictable behaviour.
 - **Clear boundaries** — does not restart the core or delete files without user approval; control stays with the user.
 - **Restrained defaults** — ad blocking is off by default; no unnecessary runtime variables.
 - **Reliable deployment** — GEO data is pre-installed, reducing reliance on internet access during the first startup.
-- **Verifiable quality** — 302 self-checks and Golden baselines help verify changes.
+- **Verifiable quality** — 303 self-checks and Golden baselines help verify changes.
 - **User-controlled node sources** — no subscription hosting or automatic fetching; the node source stays in your hands.
 
 > Predictable behaviour, auditable changes, dependable operation.
@@ -40,10 +40,10 @@ predictable behaviour.
 ### Quality checks
 
 ```sh
-python tests/test_package.py      # 302 packaging checks (views, scripts, conventions)
+python tests/test_package.py      # 303 packaging checks (views, scripts, conventions)
 sh tests/test_compat_env.sh       # minimal BusyBox / missing-applet simulation regression
 sh tests/test_apply_revision.sh   # config apply revision optimistic-lock regression
-bun test generator/tests/unit     # 544 unit tests, including byte-exact Golden baselines
+bun test generator/tests/unit     # 546 unit tests, including byte-exact Golden baselines
 sh tools/check-shell.sh           # shell syntax check
 sh tools/check-test-env.sh        # local test environment check (missing jq/openssl/pgrep)
 ```
@@ -62,7 +62,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 ### Features
 
 - **Dashboard** — embedded MetaCubeXD, follows the LuCI light/dark theme.
-- **Connectivity checks** — Baidu / Google / GitHub latency probes run automatically when entering the Dashboard, Config Tool or Maintenance Center (click to re-test); HTTP on HTTP pages and HTTPS on HTTPS pages, with two HEAD probes keeping the better latency.
+- **Connectivity checks** — latency to Baidu / Google / GitHub is probed from the router itself (so remote administration still reflects the router's own uplink), runs automatically when entering the Dashboard, Config Tool or Maintenance Center (click to re-test), with two HTTP HEAD probes keeping the better latency.
 - **Validated apply** — configs are checked with `mihomo -t` before writing; failures roll back and keep a backup.
 - **Config backup and restore** — export the live `config.yaml` (contains node credentials; keep it private), edit locally, then restore it through the same validation, rollback and revision protection.
 - **Single entry point** — LuCI, dashboard and config tool all behind port 80.

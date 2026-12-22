@@ -684,21 +684,24 @@ def main():
                                'mtun-xd', 'common.js'), encoding='utf-8').read()
     check("window.location.origin + '/version'" in common and 'res.status === 401' in common,
           '面板通过同源 /version 检查 80 反代')
-    conn_labels = re.findall(r"label: '([^']+)', host:", common)
+    conn_labels = re.findall(r"label: '([^']+)', icon:", common)
     check('connTests: function' in common and 'this.connTests();' in common
           and "document.querySelector('#tabmenu ul.tabs')" in common
           and conn_labels == ['百度连接', '谷歌连接', 'GitHub连接']
           and 'var autoRun = function (li)' in common and 'autoRun(li);' in common
+          and "fs.exec(SCRIPT, ['nettest'])" in common
+          and "fs.exec(SCRIPT, ['nettest', it.key])" in common
           and '检测中…' in common and '点我检测' not in common,
-          '顶部标签栏自动注入并检测百度 / 谷歌 / GitHub 三个连接', ','.join(conn_labels))
-    check("mode: 'no-cors'" in common and 'AbortController' in common
-          and '}, 2000);' in common and "'超时'" not in common
-          and common.count("finish(false, '连接失败')") >= 2
-          and "host: 'www.baidu.com'" in common and "path: '/generate_204'" in common
-          and "host: 'www.google.com'" in common and "host: 'github.com'" in common
-          and "window.location.protocol === 'https:'" in common
-          and "method: 'HEAD'" in common and 'tryNo < 2' in common
-          and 'preconnect' not in common and '静默预热' not in common
+          '顶部标签栏自动注入并由路由器检测百度 / 谷歌 / GitHub 三个连接', ','.join(conn_labels))
+    _c0 = common.find('connTests: function')
+    _c1 = common.find('\n\t// 面板地址 / 端口', _c0)
+    _conn = common[_c0:_c1] if _c0 >= 0 and _c1 > _c0 else ''
+    check(_conn != '' and "fs.exec(SCRIPT, ['nettest'])" in _conn
+          and "fs.exec(SCRIPT, ['nettest', it.key])" in _conn
+          and 'res.stdout' in _conn and 'JSON.parse' in _conn
+          and 'fetch(' not in _conn and 'AbortController' not in _conn
+          and 'tryNo' not in _conn and 'window.location.protocol' not in _conn
+          and common.count('finish(btn, null)') >= 2
           and 'var(--mh-warn)' in common and 'var(--mh-ok)' in common
           and 'var(--mh-err)' in common
           and 'position:absolute' in common and 'left:50%' in common
@@ -707,7 +710,15 @@ def main():
           and '.mh-conn-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;' in common
           and 'text-align:center;' in common
           and 'max-width:1320px' in common and 'max-width:600px' in common and 'max-width:380px' in common,
-          '连接检测按目标计时，连接失败态、卡片文字整卡居中且图标靠左、明暗主题与大屏居中/手机换行齐全')
+          '连接检测由主机侧 nettest 执行（组件自身不再直连三站）；失败态、整卡居中图标靠左、明暗主题与大屏居中/手机换行齐全')
+    check('nettest()' in cli and 'nettest "${2:-}"' in cli
+          and "url='http://www.baidu.com/'" in cli
+          and "url='http://www.google.com/generate_204'" in cli
+          and "url='http://github.com/'" in cli
+          and '--connect-timeout 2 --max-time 2' in cli
+          and 'for n in 1 2; do' in cli and 'm*1000' in cli
+          and '{"baidu":%s,"google":%s,"github":%s}' in cli,
+          'CLI nettest 从路由器主机侧并发探测三站并输出毫秒 JSON')
     node_exe = shutil.which('node')
     node_ok = False
     node_err = 'node not found'
@@ -722,35 +733,51 @@ def main():
     _probe_js = r'''
 const fs = require("fs");
 const src = fs.readFileSync(0, "utf8");
-const a = src.indexOf("var run = function");
+const a = src.indexOf("var ICON_BAIDU");
 const b = src.indexOf("\t\tvar mount = function", a);
-if (a < 0 || b < 0) { console.log(JSON.stringify({error: "run block not found"})); process.exit(0); }
-const factory = new Function("window", "AbortController", "setTimeout", "clearTimeout", "fetch",
-  src.slice(a, b) + "\nreturn run;");
+if (a < 0 || b < 0) { console.log(JSON.stringify({error: "conn widget block not found"})); process.exit(0); }
+const factory = new Function("fs", "SCRIPT",
+  src.slice(a, b) + "\nreturn {run: run, autoRun: autoRun, ITEMS: ITEMS};");
 class Btn {
-  constructor() { this.attrs = {}; this.state = {textContent: "点我检测"}; }
+  constructor() { this.attrs = {}; this.state = {textContent: "检测中…"}; }
   getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   removeAttribute(k) { delete this.attrs[k]; }
   querySelector() { return this.state; }
 }
-async function scenario(firstResolves) {
-  let timerCb = null, timerMs = 0, aborts = 0, calls = 0, tick = 0;
-  const ticks = [1000, 1012.34, 1020, 1030, 1040];
-  const win = {performance: {now: () => ticks[Math.min(tick++, ticks.length - 1)]}};
-  class AC { constructor() { this.signal = {aborted: false}; } abort() { this.signal.aborted = true; aborts++; } }
-  const fetch = function() { calls++; return (firstResolves && calls === 1) ? Promise.resolve({}) : new Promise(function() {}); };
-  const run = factory(win, AC, function(cb, ms) { timerCb = cb; timerMs = ms; return 1; }, function() {}, fetch);
-  const btn = new Btn();
-  run({url: "https://example.test/"}, btn);
-  await new Promise(function(resolve) { setImmediate(resolve); });
-  if (timerCb) timerCb();
-  return {state: btn.getAttribute("data-state"), text: btn.state.textContent, aborts: aborts, calls: calls, delay: timerMs};
-}
+const tick = function() { return new Promise(function(resolve) { setImmediate(resolve); }); };
 (async function() {
-  const withBest = await scenario(true);
-  const noBest = await scenario(false);
-  console.log(JSON.stringify({withBest: withBest, noBest: noBest}));
+  let calls = [];
+  const ok = {code: 0, stdout: '{"baidu":12.34,"google":23.45,"github":34.56}\n'};
+  const fsMock = { exec: function(cmd, args) { calls.push([cmd].concat(args)); return Promise.resolve(ok); } };
+  const api = factory(fsMock, "/usr/sbin/mtun-xd");
+  const btns = [new Btn(), new Btn(), new Btn()];
+  const li = { querySelectorAll: function() { return btns; } };
+  api.autoRun(li);
+  const busy = btns.map(function(b) { return b.getAttribute("data-busy") || ""; });
+  await tick(); await tick();
+  const auto = {
+    calls: calls.slice(), busy: busy,
+    states: btns.map(function(b) { return b.getAttribute("data-state"); }),
+    texts: btns.map(function(b) { return b.state.textContent; })
+  };
+  calls = [];
+  const one = new Btn();
+  api.run(api.ITEMS[0], one);
+  await tick(); await tick();
+  const single = {calls: calls.slice(), state: one.getAttribute("data-state"), text: one.state.textContent};
+  calls = [];
+  fsMock.exec = function(cmd, args) { calls.push([cmd].concat(args)); return Promise.reject(new Error("rpc failed")); };
+  const fail = new Btn();
+  api.run(api.ITEMS[1], fail);
+  await tick(); await tick();
+  const failed = {calls: calls.slice(), state: fail.getAttribute("data-state"), text: fail.state.textContent};
+  fsMock.exec = function() { return Promise.resolve({code: 1, stdout: ""}); };
+  const bad = new Btn();
+  api.run(api.ITEMS[2], bad);
+  await tick(); await tick();
+  const codebad = {state: bad.getAttribute("data-state"), text: bad.state.textContent};
+  console.log(JSON.stringify({auto: auto, single: single, failed: failed, codebad: codebad}));
 })().catch(function(e) { console.log(JSON.stringify({error: String(e && e.stack || e)})); });
 '''
     timeout_res = {}
@@ -761,12 +788,18 @@ async function scenario(firstResolves) {
             timeout_res = json.loads((_tr.stdout or '').strip().splitlines()[-1])
         except Exception:
             timeout_res = {}
-    _wb, _nb = timeout_res.get('withBest', {}), timeout_res.get('noBest', {})
-    check(_wb.get('state') == 'ok' and _wb.get('text') == '12.34 ms'
-          and _wb.get('aborts') == 1 and _wb.get('delay') == 2000
-          and _nb.get('state') == 'err' and _nb.get('text') == '连接失败'
-          and _nb.get('aborts') == 1,
-          '连接超时优先用已有 best 成功收尾，无 best 才显示连接失败', str(timeout_res)[:160])
+    _au, _sg = timeout_res.get('auto', {}), timeout_res.get('single', {})
+    _fl, _cb = timeout_res.get('failed', {}), timeout_res.get('codebad', {})
+    check(_au.get('calls') == [['/usr/sbin/mtun-xd', 'nettest']]
+          and _au.get('busy') == ['1', '1', '1']
+          and _au.get('states') == ['ok', 'ok', 'ok']
+          and _au.get('texts') == ['12.34 ms', '23.45 ms', '34.56 ms']
+          and _sg.get('calls') == [['/usr/sbin/mtun-xd', 'nettest', 'baidu']]
+          and _sg.get('state') == 'ok' and _sg.get('text') == '12.34 ms'
+          and _fl.get('calls') == [['/usr/sbin/mtun-xd', 'nettest', 'google']]
+          and _fl.get('state') == 'err' and _fl.get('text') == '连接失败'
+          and _cb.get('state') == 'err' and _cb.get('text') == '连接失败',
+          '主机侧检测：自动一次取三项、点击单项复测、RPC 失败回显连接失败', str(timeout_res)[:160])
     gen_css = open(os.path.join(ROOT, 'generator', 'app', 'style.css'), encoding='utf-8').read()
     check('window.visualViewport.height' in common
           and 'window.__mhFillVVApply' in common

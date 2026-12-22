@@ -29,7 +29,7 @@ MTUN-XD 不以功能堆叠为目标，而是优先保证稳定性、可控性与
 - **边界清晰**：不擅自重启内核或删除文件，保留用户控制权。
 - **默认克制**：广告拦截默认关闭，不引入不必要的运行变量。
 - **部署可靠**：GEO 数据本地预置，降低首次启动对外网的依赖。
-- **质量可验证**：302 项自检与 Golden 基线，确保变更经过验证。
+- **质量可验证**：303 项自检与 Golden 基线，确保变更经过验证。
 - **节点自主**：不提供机场订阅托管与自动拉取，节点来源由用户掌控。
 
 > 让行为可预期，让变更可审计，让运行有保障。
@@ -37,10 +37,10 @@ MTUN-XD 不以功能堆叠为目标，而是优先保证稳定性、可控性与
 ### 质量验证
 
 ```sh
-python tests/test_package.py      # 302 项打包自检（含视图自愈、脚本约定）
+python tests/test_package.py      # 303 项打包自检（含视图自愈、脚本约定）
 sh tests/test_compat_env.sh       # 精简 BusyBox / 缺 applet 模拟回归
 sh tests/test_apply_revision.sh   # 载入配置 revision 乐观锁 / 写锁回归
-bun test generator/tests/unit     # 544 项单元测试（含 Golden 基线逐字节比对）
+bun test generator/tests/unit     # 546 项单元测试（含 Golden 基线逐字节比对）
 sh tools/check-shell.sh           # shell 语法检查
 sh tools/check-test-env.sh        # 本机测试环境自检（缺 jq/openssl/pgrep 单独说明）
 ```
@@ -58,7 +58,7 @@ CI 结果：[Actions](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/actions
 ### 功能特性
 
 - **控制面板**：内嵌 MetaCubeXD，跟随 LuCI 明暗主题。
-- **连接检测**：进入控制面板 / 配置工具 / 维护中心时自动检测百度 / 谷歌 / GitHub 延迟（可点击复测）；HTTP 页面走 HTTP、HTTPS 页面走 HTTPS，HEAD 探测取最低值。
+- **连接检测**：由路由器主机侧探测百度 / 谷歌 / GitHub 延迟（远程管理时看到的也是路由器自身出网），进入控制面板 / 配置工具 / 维护中心时自动检测一次，可点击卡片复测；HTTP HEAD 探测 2 次取最低值。
 - **一键载入**：写盘前 `mihomo -t` 校验，失败回滚并保留备份。
 - **配置备份与恢复**：下载当前生效的 `config.yaml`（含节点与凭据，请妥善保管）；本地修改后可恢复，复用写盘校验、失败回滚与 revision 保护。
 - **统一入口**：LuCI、面板、配置工具同走 80 端口，无需记端口。

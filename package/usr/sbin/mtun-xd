@@ -10,6 +10,8 @@
 #   mtun-xd tool --bg    重装 / 升级配置工具（从它自己那边拉）
 #   mtun-xd console --bg 升级控制台本体 + 配置工具（捆绑一次；核心 / 面板不碰）
 #   mtun-xd seed-panel   重写面板的 config.js（后端自动填）
+#   mtun-xd nettest [baidu|google|github]
+#                         路由器主机侧检测百度 / 谷歌 / GitHub 延迟（顶部卡片用）
 #   mtun-xd uninstall    全卸程序；配置和工具密码默认保留，交互时问一次
 #   mtun-xd uninstall --purge
 #                             连配置 / 工具密码 / GEO 一起删，一个字节都不留
@@ -1260,6 +1262,50 @@ panelinfo() {
 # 配置工具的登录密码（生成器那个 iframe 要用）。同样是「只给这一样」而不是整份文件。
 toolpass() {
     cat "$TOOLFILE" 2>/dev/null || true
+}
+
+# 顶部标签栏连接检测 —— 必须从路由器本机发探测：远程管理时浏览器测的是访问者自己的网络，
+# 看不出路由器这条线的真实延迟。输出一行 JSON（毫秒，失败为 null）。
+# 每个目标并发 2 次 HTTP HEAD 取最低；单次 2 秒上限，整轮最多约 2 秒。
+nettest() {
+    local want="${1:-all}" dir="$TMP/nettest" keys key url n t val
+    local baidu='null' google='null' github='null'
+    case "$want" in
+        all|baidu|google|github) ;;
+        *) echo "用法: $0 nettest [baidu|google|github]" >&2; return 2 ;;
+    esac
+    if ! command -v curl >/dev/null 2>&1; then
+        printf '{"baidu":null,"google":null,"github":null}\n'
+        return 0
+    fi
+    mkdir -p "$dir" || { printf '{"baidu":null,"google":null,"github":null}\n'; return 0; }
+    keys='baidu google github'
+    for key in $keys; do
+        [ "$want" = all ] || [ "$want" = "$key" ] || continue
+        case "$key" in
+            baidu)  url='http://www.baidu.com/' ;;
+            google) url='http://www.google.com/generate_204' ;;
+            github) url='http://github.com/' ;;
+        esac
+        for n in 1 2; do
+            (
+                t=$(curl -sS -I -o /dev/null --connect-timeout 2 --max-time 2 -w '%{time_total}' "$url" 2>/dev/null) || exit 0
+                [ -n "$t" ] && printf '%s\n' "$t" > "$dir/$key.$n"
+            ) &
+        done
+    done
+    wait
+    for key in $keys; do
+        [ "$want" = all ] || [ "$want" = "$key" ] || continue
+        val=$(awk 'BEGIN { m=-1 } { if ($1+0 >= 0 && (m < 0 || $1+0 < m)) m=$1+0 } END { if (m >= 0) printf "%.2f", m*1000 }' "$dir/$key".* 2>/dev/null)
+        [ -n "$val" ] || continue
+        case "$key" in
+            baidu)  baidu="$val" ;;
+            google) google="$val" ;;
+            github) github="$val" ;;
+        esac
+    done
+    printf '{"baidu":%s,"google":%s,"github":%s}\n' "$baidu" "$google" "$github"
 }
 
 # 日志裁剪：超过 512 KB 就只保留最后 128 KB（日志是排错用的，不是档案）。
@@ -2878,6 +2924,7 @@ case "${1:-}" in
     doctor) doctor "${2:-}" ;;
     corestate) corestate ;;
     panelinfo) panelinfo ;;
+    nettest) nettest "${2:-}" ;;
     toolpass) toolpass ;;
     core-state)
         # 给 LuCI「启动/停止核心」按钮查状态用：只回一行 running / stopped（别加花）
@@ -3012,7 +3059,7 @@ case "${1:-}" in
         echo "用法: $0 setup|status|version|ui|core|tool|console|seed-panel|expose"
         echo "      $0 uninstall [--purge|--keep-config]"
         echo "          默认保留 config.yaml / GEO；--purge 连这些一起删"
-        echo "      $0 update-panel | install-log | selfcheck | doctor [--verbose] | panelinfo | corestate"
+        echo "      $0 update-panel | install-log | selfcheck | doctor [--verbose] | panelinfo | nettest [baidu|google|github] | corestate"
         exit 2
         ;;
 esac

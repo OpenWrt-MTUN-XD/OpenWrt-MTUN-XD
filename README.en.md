@@ -62,7 +62,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 ### Features
 
 - **Dashboard** — embedded MetaCubeXD, follows the LuCI light/dark theme.
-- **Connectivity checks** — latency to Baidu / Google / GitHub is probed from the router itself (so remote administration still reflects the router's own uplink), runs automatically when entering the Dashboard, Config Tool or Maintenance Center (click to re-test), with two HTTP HEAD probes keeping the better latency.
+- **Connectivity checks** — latency to Baidu / Google / GitHub is probed from the router itself (so remote administration still reflects the router's own uplink), runs automatically when entering the Dashboard, Config Tool or Maintenance Center (click to re-test), with two HTTP HEAD probes on the same connection keeping the better latency.
 - **Validated apply** — configs are checked with `mihomo -t` before writing; failures roll back and keep a backup.
 - **Config backup and restore** — export the live `config.yaml` (contains node credentials; keep it private), edit locally, then restore it through the same validation, rollback and revision protection.
 - **Single entry point** — LuCI, dashboard and config tool all behind port 80.

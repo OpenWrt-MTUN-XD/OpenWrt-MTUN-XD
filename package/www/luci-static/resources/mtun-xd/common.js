@@ -140,7 +140,7 @@ return baseclass.extend({
 				var btn = document.createElement('button');
 				btn.type = 'button';
 				btn.className = 'mh-conn-card';
-				btn.title = '由路由器检测' + it.label + '延迟；进入页面自动检测，点击可复测（主机侧 HEAD 探测 2 次取最低）';
+				btn.title = '由路由器检测' + it.label + '延迟；进入页面自动检测，点击可复测（路由器主机侧、同一连接 2 次 HEAD 取最低）';
 				btn.setAttribute('aria-label', '检测' + it.label + '延迟');
 				btn.innerHTML = '<span class="mh-conn-ico">' + it.icon + '</span>' +
 					'<span class="mh-conn-txt"><span class="mh-conn-label">' + it.label + '</span>' +

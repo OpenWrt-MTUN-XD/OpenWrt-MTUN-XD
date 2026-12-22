@@ -1266,9 +1266,10 @@ toolpass() {
 
 # 顶部标签栏连接检测 —— 必须从路由器本机发探测：远程管理时浏览器测的是访问者自己的网络，
 # 看不出路由器这条线的真实延迟。输出一行 JSON（毫秒，失败为 null）。
-# 每个目标并发 2 次 HTTP HEAD 取最低；单次 2 秒上限，整轮最多约 2 秒。
+# 每个目标只起一个 curl：同一 keep-alive 连接连续 2 次 HTTP HEAD 取最低（第二次免握手）；
+# 只接受非 000 的 HTTP 响应。外层 timeout 2 秒兜底：首成功、次超时也能保留已写出的首次数值。
 nettest() {
-    local want="${1:-all}" dir="$TMP/nettest" keys key url n t val
+    local want="${1:-all}" dir="$TMP/nettest" keys key url val
     local baidu='null' google='null' github='null'
     case "$want" in
         all|baidu|google|github) ;;
@@ -1287,17 +1288,16 @@ nettest() {
             google) url='http://www.google.com/generate_204' ;;
             github) url='http://github.com/' ;;
         esac
-        for n in 1 2; do
-            (
-                t=$(curl -sS -I -o /dev/null --connect-timeout 2 --max-time 2 -w '%{time_total}' "$url" 2>/dev/null) || exit 0
-                [ -n "$t" ] && printf '%s\n' "$t" > "$dir/$key.$n"
-            ) &
-        done
+        (
+            timeout 2 curl -sS -I --connect-timeout 2 --max-time 2 \
+                -o /dev/null -w '%{time_total} %{http_code}\n' "$url" \
+                -o /dev/null "$url" > "$dir/$key" 2>/dev/null
+        ) &
     done
     wait
     for key in $keys; do
         [ "$want" = all ] || [ "$want" = "$key" ] || continue
-        val=$(awk 'BEGIN { m=-1 } { if ($1+0 >= 0 && (m < 0 || $1+0 < m)) m=$1+0 } END { if (m >= 0) printf "%.2f", m*1000 }' "$dir/$key".* 2>/dev/null)
+        val=$(awk 'BEGIN { m=-1 } $2 ~ /^[1-9][0-9][0-9]$/ && $1+0 > 0 { if (m < 0 || $1+0 < m) m=$1+0 } END { if (m >= 0) printf "%.2f", m*1000 }' "$dir/$key" 2>/dev/null)
         [ -n "$val" ] || continue
         case "$key" in
             baidu)  baidu="$val" ;;

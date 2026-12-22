@@ -711,14 +711,21 @@ def main():
           and 'text-align:center;' in common
           and 'max-width:1320px' in common and 'max-width:600px' in common and 'max-width:380px' in common,
           '连接检测由主机侧 nettest 执行（组件自身不再直连三站）；失败态、整卡居中图标靠左、明暗主题与大屏居中/手机换行齐全')
-    check('nettest()' in cli and 'nettest "${2:-}"' in cli
-          and "url='http://www.baidu.com/'" in cli
-          and "url='http://www.google.com/generate_204'" in cli
-          and "url='http://github.com/'" in cli
-          and '--connect-timeout 2 --max-time 2' in cli
-          and 'for n in 1 2; do' in cli and 'm*1000' in cli
-          and '{"baidu":%s,"google":%s,"github":%s}' in cli,
-          'CLI nettest 从路由器主机侧并发探测三站并输出毫秒 JSON')
+    _n0 = cli.find('nettest() {')
+    _n1 = cli.find('\n# 日志裁剪', _n0)
+    _net = cli[_n0:_n1] if _n0 >= 0 and _n1 > _n0 else ''
+    check(_net != '' and 'nettest "${2:-}"' in cli
+          and "url='http://www.baidu.com/'" in _net
+          and "url='http://www.google.com/generate_204'" in _net
+          and "url='http://github.com/'" in _net
+          and 'timeout 2 curl -sS -I --connect-timeout 2 --max-time 2' in _net
+          and "'%{time_total} %{http_code}\\n'" in _net
+          and _net.count('-o /dev/null') == 2 and _net.count('"$url"') == 2
+          and 'for n in 1 2' not in _net and '$dir/$key.$n' not in _net
+          and '$2 ~ /^[1-9][0-9][0-9]$/' in _net and '$1+0 > 0' in _net
+          and 'm*1000' in _net
+          and '{"baidu":%s,"google":%s,"github":%s}' in _net,
+          'CLI nettest：每目标单 curl 同连接连续 2 次 HEAD 取最低（2 秒总上限，失败不计）')
     node_exe = shutil.which('node')
     node_ok = False
     node_err = 'node not found'

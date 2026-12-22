@@ -43,16 +43,19 @@ assert.equal(post.status, 405);
 assert.ok(calls.some((c) => c.redirect === 'manual'));
 
 // latest 资产是移动指针，必须短缓存；固定版本资产才允许 24h。
-const latestAsset = calls.find((c) => c.url.endsWith('/releases/download/latest/geoip.metadb'));
+const latestAsset = calls.find((c) => c.url.includes('/releases/download/latest/geoip.metadb'));
 assert.equal(latestAsset && latestAsset.cacheTtl, 60, 'latest release asset uses short TTL');
+assert.ok(latestAsset && latestAsset.url.endsWith('/geoip.metadb?__mtun_ttl=60'), 'latest asset uses TTL-scoped cache key');
 const versioned = calls.find((c) => c.url.endsWith('/releases/download/v1.2.3/mihomo.gz'));
 assert.equal(versioned && versioned.cacheTtl, 86400, 'versioned release asset keeps long TTL');
+assert.ok(versioned && !versioned.url.includes('__mtun_ttl'), 'versioned asset keeps the original cache key');
 const latestMeta = calls.find((c) => c.url.startsWith('https://github.com/') && c.url.endsWith('/releases/latest'));
 assert.equal(latestMeta && latestMeta.cacheTtl, 60, 'latest release metadata uses short TTL');
 const slashLatestMeta = calls.find((c) => c.url.endsWith('/releases/latest/'));
 assert.equal(slashLatestMeta && slashLatestMeta.cacheTtl, 60, 'trailing-slash latest metadata uses short TTL');
-const encLatestAsset = calls.find((c) => c.url.endsWith('/releases/download/%6c%61test/geoip.metadb'));
+const encLatestAsset = calls.find((c) => c.url.includes('/releases/download/%6c%61test/geoip.metadb'));
 assert.equal(encLatestAsset && encLatestAsset.cacheTtl, 60, 'percent-encoded latest release asset uses short TTL');
+assert.ok(encLatestAsset && encLatestAsset.url.endsWith('/geoip.metadb?__mtun_ttl=60'), 'percent-encoded latest asset uses TTL-scoped cache key');
 const encLatestMeta = calls.find((c) => c.url.startsWith('https://github.com/') && c.url.endsWith('/releases/%6c%61test'));
 assert.equal(encLatestMeta && encLatestMeta.cacheTtl, 60, 'percent-encoded latest metadata uses short TTL');
 const apiCall = calls.find((c) => c.url.includes('/repos/MetaCubeX/mihomo/releases/tags/v1.2.3'));

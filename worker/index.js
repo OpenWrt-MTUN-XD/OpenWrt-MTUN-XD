@@ -69,7 +69,11 @@ export default {
     const ttl = kind === 'api' ? 300 : (latest || latestAsset) ? 60 : 86400;
 
     try {
-      const upstream = await fetch(origin + rest, {
+      // latest 资产用带 TTL 的查询参数作为缓存键：既绕开旧 worker 留下的 24h 子请求缓存，
+      // 也避免以后调整 TTL 时继续被旧键挡住。只影响上游 fetch，客户端 URL 不变。
+      let upstreamUrl = origin + rest;
+      if (latestAsset) upstreamUrl += (rest.indexOf('?') === -1 ? '?' : '&') + '__mtun_ttl=' + ttl;
+      const upstream = await fetch(upstreamUrl, {
         method: request.method,
         redirect: latest ? 'manual' : 'follow',
         headers: {

@@ -36,9 +36,9 @@ return baseclass.extend({
 		st.textContent = 'body[data-page^="admin-services-mtun-xd"] #tabmenu{margin-top:-7px} ' +
 			'html[data-argon-mode] body[data-page^="admin-services-mtun-xd"] footer{margin-top:-17px} ' +
 			'body[data-page^="admin-services-mtun-xd"] #maincontent .container{padding:0}';
-		// Argon 的标签条比检测卡片高，-13px 刚好；bootstrap 的标签条只有 29px 高，
-		// 卡片（44px，沿用主题下的尺寸）会探出下沿压住面板第一行 —— 不加主题时把内容起点让出 10px。
-		root.style.marginTop = document.documentElement.hasAttribute('data-argon-mode') ? '-13px' : '-3px';
+		// Argon 的标签条比检测卡片高，-13px 刚好；bootstrap 的标签条在 shared CSS 里加高了 20px
+		// 把 44px 卡片收进去，内容起点按 5px 的间隔接在标签条下面。
+		root.style.marginTop = document.documentElement.hasAttribute('data-argon-mode') ? '-13px' : '5px';
 		this.fill(root);
 		this.connTests();
 		return root;
@@ -339,8 +339,14 @@ return baseclass.extend({
 				'@media (max-width:600px){.mh-conn-tests{gap:6px;}.mh-conn-card{flex:1 1 0;min-width:0;gap:5px;padding:4px 5px 4px 3px;height:42px;}.mh-conn-ico{flex-basis:20px;width:20px;height:20px;}.mh-conn-ico svg{width:20px;height:20px;}.mh-conn-label{font-size:9.5px;}.mh-conn-state{font-size:11px;}}' +
 				'@media (max-width:380px){.mh-conn-card{gap:4px;padding:4px 4px 4px 2px;}.mh-conn-ico{flex-basis:18px;width:18px;height:18px;}.mh-conn-ico svg{width:18px;height:18px;}.mh-conn-label{font-size:9px;}.mh-conn-state{font-size:10.5px;}}' +
 				/* 非 Argon 主题沿用带主题时的卡片布局与尺寸（154×44，图标 28/26、两行文字 11.5/13px）。
-				   只有 bootstrap 的标签行比卡片矮，需要把整组下移 2.5px 让卡片中心对齐标签文字中心 */
-				'@media (min-width:1321px){html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{top:calc(50% + 2.5px);}}' +
+				   bootstrap 的标签条只有 29px 高，44px 卡片会上下探出 —— 按其自身的边距/字高把标签条
+				   上下各加 10px（与 Argon 的标签条一样能容纳卡片），标签与卡片都在其中垂直居中 */
+				'@media (min-width:1321px){' +
+				'html:not([data-argon-mode]) #tabmenu{padding:10px 0;}' +
+				'html:not([data-argon-mode]) #tabmenu ul.tabs{align-items:center;margin-bottom:0;}' +
+				'html:not([data-argon-mode]) #tabmenu ul.tabs > li:not(.mh-conn-tests){margin-top:0;}' +
+				'html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{top:50%;}' +
+				'}' +
 				/* bootstrap 的 .tabs li 带 max-width:48% / 固定高度，非 Argon 换行时会把卡片挤到标签行上：
 				   放开宽度上限并让高度自适应，三张卡片才能在标签下方独占一行 */
 				'@media (max-width:1320px){html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{max-width:none;height:auto;min-height:0;}}' +

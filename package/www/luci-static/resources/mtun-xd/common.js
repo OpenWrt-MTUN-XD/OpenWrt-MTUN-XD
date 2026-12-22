@@ -31,10 +31,14 @@ return baseclass.extend({
 			st.id = 'mh-layout-css';
 			document.head.appendChild(st);
 		}
+		// footer 的 -17px 只在 Argon 成立（它的 footer 在 #maincontent 里、自己带 17px 顶部 padding）；
+		// bootstrap 的 footer 是 #maincontent 外面的 body 子元素，照搬会把页脚压进面板底部。只给 Argon 用。
 		st.textContent = 'body[data-page^="admin-services-mtun-xd"] #tabmenu{margin-top:-7px} ' +
-			'body[data-page^="admin-services-mtun-xd"] footer{margin-top:-17px} ' +
+			'html[data-argon-mode] body[data-page^="admin-services-mtun-xd"] footer{margin-top:-17px} ' +
 			'body[data-page^="admin-services-mtun-xd"] #maincontent .container{padding:0}';
-		root.style.marginTop = '-13px';
+		// Argon 的标签条比检测卡片高，-13px 刚好；bootstrap 的标签条只有 29px 高，
+		// 卡片（44px，沿用主题下的尺寸）会探出下沿压住面板第一行 —— 不加主题时把内容起点让出 10px。
+		root.style.marginTop = document.documentElement.hasAttribute('data-argon-mode') ? '-13px' : '-3px';
 		this.fill(root);
 		this.connTests();
 		return root;
@@ -43,8 +47,18 @@ return baseclass.extend({
 	fill: function (node) {
 
 		var apply = function () {
+			// Argon 的页脚在 #maincontent 里；bootstrap 的 <footer> 是 body 的直接子元素。
+			// 后者还要扣掉 body 的底部 padding，否则页面会比视口多出 5px 滚动条。
 			var f = document.querySelector('#maincontent footer');
 			var fh = f ? f.getBoundingClientRect().height : 0;
+			var pad = 0;
+			if (!f) {
+				f = document.querySelector('footer');
+				if (f) {
+					fh = f.getBoundingClientRect().height;
+					pad = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+				}
+			}
 			// 注意：夹到 0 —— 页面滚下去之后 top 是负的，不夹的话每 resize 一次高度就多长一截。
 			var top = Math.max(0, node.getBoundingClientRect().top);
 			// iOS Safari 的底部工具栏会盖住布局视口下沿；window.innerHeight 仍包含被盖住的部分。
@@ -53,7 +67,7 @@ return baseclass.extend({
 			if (window.visualViewport && window.visualViewport.height) {
 				vh = Math.min(vh, window.visualViewport.height);
 			}
-			var h = Math.max(200, Math.floor(vh - top - fh));
+			var h = Math.max(200, Math.floor(vh - top - fh - pad));
 			node.style.minHeight = h + 'px';
 			var sc = document.querySelector('.main');
 			var over = sc ? (sc.scrollHeight - sc.clientHeight) : 0;

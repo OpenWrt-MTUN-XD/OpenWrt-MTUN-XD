@@ -730,6 +730,12 @@ def main():
           and "src += '&panel_entry=1'" in view_src
           and "else if (pw) src += '#tool=' + encodeURIComponent(pw)" in view_src,
           '配置工具同源 iframe 走面板入口且不读取工具密码，避免 #tool 被代理带进请求行（HAProxy 400）；跨源保留回退')
+    gate_src = open(os.path.join(ROOT, 'generator', 'app', 'gate.js'), encoding='utf-8').read()
+    check('if (earlyFromPanel && earlyPanelEntry && earlySecret) {' in gate_src
+          and 'verify(earlySecret).then(function (good) {' in gate_src
+          and 'armReveal();   // 卡住了才亮卡片' not in gate_src
+          and 'var REVEAL_MS' not in gate_src,
+          '配置工具可信入口立即开门、慢网不闪密码框（后台静默验密，无自动 reveal）')
     _n0 = cli.find('nettest() {')
     _n1 = cli.find('\n# 日志裁剪', _n0)
     _net = cli[_n0:_n1] if _n0 >= 0 and _n1 > _n0 else ''

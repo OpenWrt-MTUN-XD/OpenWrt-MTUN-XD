@@ -97,13 +97,9 @@
 
   function $(id) { return doc ? doc.getElementById(id) : null; }
 
-  // ── 防抖显形 ────────────────────────────────────────────────────────
-  // 卡片默认 hidden，只有两种情况亮出来：① 真要他输密码；② 超过 REVEAL_MS 还没结果。
-  // 注意：2500ms 是给隧道留的余量 —— 悄悄校验要打 /version，往返可能超过 400ms，计时器
-  // 先到再收回就是卡片闪一下；真断网时最多多等两秒看到「验证中…」。
-  var REVEAL_MS = 2500;
-  var revealTimer = null;
-
+  // ── 显形 ────────────────────────────────────────────────────────────
+  // 卡片默认 hidden；只在明确需要输入（ask）或直接访问被拒（deny）时亮出。
+  // ⚠️ 不要用计时器在慢网时自动 reveal：原先 2.5s 到点闪出的正是配置工具密码框。
   function reveal() {
     // 注意：id 是 `gate-form`（`gate-box` 是 class）—— 名字拿错卡片永远不显形，表现为一片空白。
     var box = $('gate-form');
@@ -111,15 +107,6 @@
     // 按钮出厂 disabled（防脚本未就绪就提交）；卡片显形时得放开，别让人对着点不动的「进入」干等。
     var ok = $('gate-ok');
     if (ok) ok.disabled = false;
-  }
-  function armReveal() {
-    if (revealTimer === null) revealTimer = root.setTimeout(reveal, REVEAL_MS);
-  }
-  function disarmReveal() {
-    if (revealTimer !== null) {
-      root.clearTimeout(revealTimer);
-      revealTimer = null;
-    }
   }
 
   /**
@@ -212,7 +199,6 @@
 
   /** 开门：放行所有等着的回调（只开一次）。 */
   function open() {
-    disarmReveal();      // 过了门就别让卡片再冒出来
     passed = true;
     setBusy(false);
     wrongTries = 0;      // 进来了就重新数（下次再连错 3 次才是新的一次「换密码」）
@@ -242,7 +228,6 @@
    */
   function ask(err, prefill) {
     if (blocked) return;
-    disarmReveal();      // 该他输密码了，防抖那个计时器没用了
     reveal();
     setBusy(false);
     var desc = $('gate-desc');
@@ -264,7 +249,6 @@
   /** 直接打开 /ui/config/ 的访客：只显示「无法访问」，不提供登录。 */
   function deny() {
     blocked = true;
-    disarmReveal();
     setBusy(false);
     reveal();
     var title = doc.querySelector ? doc.querySelector('.gate-title') : null;
@@ -405,7 +389,21 @@
     waiting.push(next);
     if (waiting.length > 1) return;   // 第一个已经在走流程了
 
-    armReveal();   // 卡住了才亮卡片；顺利的话这一趟根本看不见它
+    // 可信同源入口（LuCI iframe / 面板绿点）：同源 sessionStorage 记号 + panel_entry=1 + 面板密码
+    // 已经足够。立即开门，再把面板密码放到后台静默复核；慢网时既不挡界面，也绝不闪出密码框。
+    var earlySecret = (root.MHSecret && root.MHSecret.read) ? root.MHSecret.read() : '';
+    var earlyFromPanel = false;
+    try { earlyFromPanel = root.sessionStorage.getItem(FROM_PANEL_KEY) === '1'; } catch (e) { /* 忽略 */ }
+    var earlyPanelEntry = /[?&]panel_entry=1(?:&|$)/.test((root.location && root.location.search) || '');
+    if (earlyFromPanel && earlyPanelEntry && earlySecret) {
+      trustedEntry = true;
+      open();
+      verify(earlySecret).then(function (good) {
+        if (good) remember(earlySecret);
+        else forget();
+      }, function () { /* 网络差：保留本地 secret，后台静默失败，绝不弹密码框 */ });
+      return;
+    }
 
     Promise.all([probing, hashReady]).then(function (r) {
       var isMihomo = r[0];

@@ -123,4 +123,12 @@ describe('配置工具入口策略', () => {
     expect(luciView).toContain("src += '&panel_entry=1'")
     expect(luciView).toContain("else if (pw) src += '#tool=' + encodeURIComponent(pw)")
   })
+
+  test('慢网不闪密码框：可信入口立即放行，后台静默验密，无自动 reveal', () => {
+    expect(gate).toContain('if (earlyFromPanel && earlyPanelEntry && earlySecret) {')
+    expect(gate).toContain('verify(earlySecret).then(function (good) {')
+    expect(gate).toContain('网络差：保留本地 secret，后台静默失败，绝不弹密码框')
+    expect(gate).not.toContain('armReveal();   // 卡住了才亮卡片')
+    expect(gate).not.toContain('var REVEAL_MS')
+  })
 })

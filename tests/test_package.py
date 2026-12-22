@@ -709,7 +709,8 @@ def main():
           and '.mh-conn-card{position:relative;display:flex;align-items:center;justify-content:flex-start;' in common
           and '.mh-conn-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;' in common
           and 'text-align:center;' in common
-          and 'max-width:1320px' in common and 'max-width:600px' in common and 'max-width:380px' in common,
+          and 'max-width:1320px' in common and 'max-width:600px' in common and 'max-width:380px' in common
+          and 'data-argon-mode' in common and 'min-width:1321px' in common,
           '连接检测由主机侧 nettest 执行（组件自身不再直连三站）；失败态、整卡居中图标靠左、明暗主题与大屏居中/手机换行齐全')
     _n0 = cli.find('nettest() {')
     _n1 = cli.find('\n# 日志裁剪', _n0)

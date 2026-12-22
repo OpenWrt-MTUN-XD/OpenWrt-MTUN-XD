@@ -114,4 +114,13 @@ describe('配置工具入口策略', () => {
     expect(html).not.toContain('aria-label="工具密码"')
     expect(html).toContain('placeholder="密码"')
   })
+
+  test('LuCI 同源走面板入口，不让 #tool 被代理塞进请求行（HAProxy 400）', () => {
+    expect(luciView).toContain("window.sessionStorage.setItem('mihomo-gen-from-panel', '1')")
+    expect(luciView).toContain('if (viaHttp && panel.secret)')
+    expect(luciView).toContain("var loadPw = sameOriginEntry ? Promise.resolve('') : fs.exec(C.SCRIPT, ['toolpass'])")
+    expect(luciView).toContain("return loadPw.then(function (pw) {")
+    expect(luciView).toContain("src += '&panel_entry=1'")
+    expect(luciView).toContain("else if (pw) src += '#tool=' + encodeURIComponent(pw)")
+  })
 })

@@ -723,6 +723,13 @@ def main():
           '非 Argon 页面取消 Bootstrap 强制常驻滚动条，左右留白对称')
     check('html:not([data-argon-mode]) body[data-page^="admin-services-mtun-xd"] #maincontent.container{max-width:1180px;}' in common,
           'iStoreOS 24.10 Bootstrap 容器放宽到 1180px，MetaCubeXD 宽屏展开桌面布局')
+    check("window.sessionStorage.setItem('mihomo-gen-from-panel', '1')" in view_src
+          and 'if (viaHttp && panel.secret)' in view_src
+          and "var loadPw = sameOriginEntry ? Promise.resolve('') : fs.exec(C.SCRIPT, ['toolpass'])" in view_src
+          and "return loadPw.then(function (pw) {" in view_src
+          and "src += '&panel_entry=1'" in view_src
+          and "else if (pw) src += '#tool=' + encodeURIComponent(pw)" in view_src,
+          '配置工具同源 iframe 走面板入口且不读取工具密码，避免 #tool 被代理带进请求行（HAProxy 400）；跨源保留回退')
     _n0 = cli.find('nettest() {')
     _n1 = cli.find('\n# 日志裁剪', _n0)
     _net = cli[_n0:_n1] if _n0 >= 0 and _n1 > _n0 else ''

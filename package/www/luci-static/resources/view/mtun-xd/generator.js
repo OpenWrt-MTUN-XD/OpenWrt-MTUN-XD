@@ -5,8 +5,10 @@
 
 /*
  * MTUN-XD → 配置工具：生成器是另一个项目的东西，装在 /etc/mihomo/ui/config/ 里，这里原样嵌进来。
- * 注意：生成器的门认工具密码，跨源留不了 sessionStorage ⇒ 这页把 /etc/mihomo-toolpass 写进
- * iframe 的 `#tool=` 带过去；监听地址写死 127.0.0.1（内核口子已挂到 uhttpd 的同源路径）。
+ * 注意：生成器的门认工具密码。同源时（expose on）不能把工具密码放进 iframe 的 `#tool=`：
+ * 小火箭等代理可能把 fragment 一并送进请求行，HAProxy 严格拒绝含 # 的 URI（400）。同源改用
+ * 生成器现有的面板入口（同源 sessionStorage 记号 + panel_entry=1 + ?secret=）；跨源或存不下
+ * 才退回 `#tool=`。监听地址写死 127.0.0.1（内核口子已挂到 uhttpd 的同源路径）。
  */
 return view.extend({
 	render: function () {
@@ -21,8 +23,20 @@ return view.extend({
 			var baseDirect = window.location.protocol + '//' + window.location.hostname + ':' + port + C.uiPath(panel) + 'config/';
 			var base = viaHttp ? baseHttp : baseDirect;
 
+			// 同源时优先走生成器已有的「面板入口」信任：先在本标签页的 sessionStorage 留记号，再由
+			// URL 的 panel_entry=1 + ?secret= 面板密码走 gate 的 fromPanel 分支。这样 iframe URL 里
+			// 没有 #fragment，代理无法把它塞进请求行（HAProxy 不接受含 # 的 URI）；跨源或 sessionStorage
+			// 存不下时才退回原来的 #tool= 路径。
+			var sameOriginEntry = false;
+			if (viaHttp && panel.secret) {
+				try {
+					window.sessionStorage.setItem('mihomo-gen-from-panel', '1');
+					sameOriginEntry = true;
+				} catch (e) { /* 存不下就退回 #tool */ }
+			}
+
 			// 两把钥匙：`?secret=` 面板密码（生成器据此才显示「载入配置文件」）、`#tool=` 工具密码（门据此放行）。
-			// 注意：跨源时替它写不了 localStorage ⇒ 只能走地址栏（读完立刻抹掉）；拼地址只有这一处，pw 空也走它。
+			// 同源走 panel_entry=1（配合同源 sessionStorage 记号）；跨源/存不下才走 #tool（读完立刻抹掉）。
 			var mk = function (b, pw) {
 				var src = b;
 				if (panel.secret) src += '?secret=' + encodeURIComponent(panel.secret);
@@ -37,15 +51,19 @@ return view.extend({
 				// 一次性时间戳必须排在 `#tool=` 前面（那截是 fragment，挂后面就成了它的一部分）：
 				// mihomo 只发 Last-Modified，浏览器会把生成器那份 index.html 也缓存住（同 panel.js）。
 				src += '&_t=' + Date.now();
-				if (pw) src += '#tool=' + encodeURIComponent(pw);
+				if (sameOriginEntry) src += '&panel_entry=1';
+				else if (pw) src += '#tool=' + encodeURIComponent(pw);
 				return src;
 			};
 
-			return fs.exec(C.SCRIPT, ['toolpass']).then(function (res) {
-				return mk(base, String((res && res.stdout) || '').trim());
+			// 同源走面板入口时不再读取工具密码；仅跨源 / 存不下记号才需要 toolpass 拼 #tool。
+			var loadPw = sameOriginEntry ? Promise.resolve('') : fs.exec(C.SCRIPT, ['toolpass']).then(function (res) {
+				return String((res && res.stdout) || '').trim();
 			}).catch(function () {
-				return mk(base, '');
-			}).then(function (src) {
+				return '';
+			});
+			return loadPw.then(function (pw) {
+				var src = mk(base, pw);
 				var frame = E('iframe', {
 					src: src,
 					class: 'mh-iframe',

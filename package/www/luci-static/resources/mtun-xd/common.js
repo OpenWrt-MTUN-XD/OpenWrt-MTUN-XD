@@ -324,19 +324,9 @@ return baseclass.extend({
 				'@media (max-width:1320px){#tabmenu ul.tabs{flex-wrap:wrap;row-gap:0;}#tabmenu ul.tabs > li.mh-conn-tests{position:static;left:auto;top:auto;transform:none;flex:0 0 100%;width:100%;box-sizing:border-box;justify-content:center;margin:0;padding:4px 0 8px;}}' +
 				'@media (max-width:600px){.mh-conn-tests{gap:6px;}.mh-conn-card{flex:1 1 0;min-width:0;gap:5px;padding:4px 5px 4px 3px;height:42px;}.mh-conn-ico{flex-basis:20px;width:20px;height:20px;}.mh-conn-ico svg{width:20px;height:20px;}.mh-conn-label{font-size:9.5px;}.mh-conn-state{font-size:11px;}}' +
 				'@media (max-width:380px){.mh-conn-card{gap:4px;padding:4px 4px 4px 2px;}.mh-conn-ico{flex-basis:18px;width:18px;height:18px;}.mh-conn-ico svg{width:18px;height:18px;}.mh-conn-label{font-size:9px;}.mh-conn-state{font-size:10.5px;}}' +
-				/* 非 Argon（bootstrap 等原生主题）没有 Argon 的标签底色和大圆角，卡片式检测块会显得突兀：
-				   桌面宽度下改为单行状态字（图标 + 名称 + 延迟），字号略大于标签，手机仍用下方的换行布局 */
-				'@media (min-width:1321px){' +
-				'html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{top:auto;bottom:0;transform:translateX(-50%);gap:22px;}' +
-				'html:not([data-argon-mode]) .mh-conn-card{min-width:0;height:38px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;gap:6px;}' +
-				'html:not([data-argon-mode]) .mh-conn-card:hover{box-shadow:none;border-color:transparent;}' +
-				'html:not([data-argon-mode]) .mh-conn-card:hover .mh-conn-label{color:var(--mh-accent);}' +
-				'html:not([data-argon-mode]) .mh-conn-ico{flex:0 0 22px;width:22px;height:22px;}' +
-				'html:not([data-argon-mode]) .mh-conn-ico svg{width:22px;height:22px;}' +
-				'html:not([data-argon-mode]) .mh-conn-txt{position:static;transform:none;flex-direction:row;align-items:center;gap:4px;line-height:1;}' +
-				'html:not([data-argon-mode]) .mh-conn-label{font-size:15px;font-weight:400;color:var(--mh-muted);letter-spacing:0;}' +
-				'html:not([data-argon-mode]) .mh-conn-state{font-size:15px;font-weight:600;}' +
-				'}' +
+				/* 非 Argon 主题沿用带主题时的卡片布局与尺寸（154×44，图标 28/26、两行文字 11.5/13px）。
+				   只有 bootstrap 的标签行比卡片矮，需要把整组下移 2.5px 让卡片中心对齐标签文字中心 */
+				'@media (min-width:1321px){html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{top:calc(50% + 2.5px);}}' +
 				/* bootstrap 的 .tabs li 带 max-width:48% / 固定高度，非 Argon 换行时会把卡片挤到标签行上：
 				   放开宽度上限并让高度自适应，三张卡片才能在标签下方独占一行 */
 				'@media (max-width:1320px){html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{max-width:none;height:auto;min-height:0;}}' +

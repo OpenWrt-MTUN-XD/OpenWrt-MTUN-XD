@@ -339,11 +339,13 @@ return baseclass.extend({
 				'@media (max-width:600px){.mh-conn-tests{gap:6px;}.mh-conn-card{flex:1 1 0;min-width:0;gap:5px;padding:4px 5px 4px 3px;height:42px;}.mh-conn-ico{flex-basis:20px;width:20px;height:20px;}.mh-conn-ico svg{width:20px;height:20px;}.mh-conn-label{font-size:9.5px;}.mh-conn-state{font-size:11px;}}' +
 				'@media (max-width:380px){.mh-conn-card{gap:4px;padding:4px 4px 4px 2px;}.mh-conn-ico{flex-basis:18px;width:18px;height:18px;}.mh-conn-ico svg{width:18px;height:18px;}.mh-conn-label{font-size:9px;}.mh-conn-state{font-size:10.5px;}}' +
 				/* 非 Argon 主题沿用带主题时的卡片布局与尺寸（154×44，图标 28/26、两行文字 11.5/13px）。
-				   bootstrap 的标签条只有 29px 高，44px 卡片会上下探出 —— 按其自身的边距/字高把标签条
-				   上下各加 10px（与 Argon 的标签条一样能容纳卡片），标签与卡片都在其中垂直居中 */
+				   bootstrap 的标签条只有 29px 高，44px 卡片会上下探出 —— 上下各加 14px 把标签条加高，
+				   标签与卡片都在其中垂直居中（与 Argon 的标签条一样能容纳卡片）。
+				   bootstrap 那条灰色底线是 ul.tabs 的背景渐变（29px 高），ul 变矮后会横穿卡片：
+				   去掉它，改在 #tabmenu 的底边画同一条线（落在卡片下方） */
 				'@media (min-width:1321px){' +
-				'html:not([data-argon-mode]) #tabmenu{padding:10px 0;}' +
-				'html:not([data-argon-mode]) #tabmenu ul.tabs{align-items:center;margin-bottom:0;}' +
+				'html:not([data-argon-mode]) #tabmenu{padding:14px 0;border-bottom:1px solid var(--mh-border);}' +
+				'html:not([data-argon-mode]) #tabmenu ul.tabs{align-items:center;margin-bottom:0;background:none;}' +
 				'html:not([data-argon-mode]) #tabmenu ul.tabs > li:not(.mh-conn-tests){margin-top:0;}' +
 				'html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{top:50%;}' +
 				'}' +

@@ -886,6 +886,11 @@ body.headerless #status-version { display: none; }
 .step-scroll > #rules-card { flex: 0 0 auto; margin-bottom: 15px; }
 .step-scroll > #basic-panel { flex: 0 0 auto; }
 .step-scroll > #adv-panel { flex: 0 0 auto; margin-top: 0; margin-bottom: 8px; }
+/* 每一步最底下那张卡的 box-shadow 会漏进底部留白（无主题白底时看得出一层灰影）：
+   去掉它的阴影，页脚线前的 15px 才是干净的背景 */
+.step-scroll > #list-card,
+.step[data-step="1"] .step-scroll > :last-child,
+.step[data-step="2"].active > .card { box-shadow: none; }
 /* 未导入节点时：顶部四项铺满四列；导入节点后恢复五列。 */
 @media (min-width: 960px) {
   body.no-nodes #rules-card #role-grid {

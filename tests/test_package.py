@@ -719,6 +719,8 @@ def main():
           and '#__nuxt nav.fixed.bottom-0 > div{box-shadow:none!important;}' in common
           and 'C.panelFrame(frame);' in panel_js,
           '控制面板 iframe 底部固定导航去阴影，底部 15px 留白不被 shadow-lg 污染')
+    check('html:not([data-argon-mode]) body[data-page^="admin-services-mtun-xd"]{overflow-y:auto;}' in common,
+          '非 Argon 页面取消 Bootstrap 强制常驻滚动条，左右留白对称')
     _n0 = cli.find('nettest() {')
     _n1 = cli.find('\n# 日志裁剪', _n0)
     _net = cli[_n0:_n1] if _n0 >= 0 and _n1 > _n0 else ''

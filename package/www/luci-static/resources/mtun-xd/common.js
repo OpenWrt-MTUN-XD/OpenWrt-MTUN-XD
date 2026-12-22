@@ -360,6 +360,10 @@ return baseclass.extend({
 				/* bootstrap 的 .tabs li 带 max-width:48% / 固定高度，非 Argon 换行时会把卡片挤到标签行上：
 				   放开宽度上限并让高度自适应，三张卡片才能在标签下方独占一行 */
 				'@media (max-width:1320px){html:not([data-argon-mode]) #tabmenu ul.tabs > li.mh-conn-tests{max-width:none;height:auto;min-height:0;}}' +
+				/* Bootstrap 主题给 body 设了 overflow-y:scroll：内容本来刚好放下也永久占 15px 滚动条，
+				   满宽时左右留白变成 5px / 20px。MTUN 页面由 fill() 按视口取高，不溢出时无需滚动条；
+				   改为 auto 后左右对称，内容真的溢出时仍会自动出现滚动条。 */
+				'html:not([data-argon-mode]) body[data-page^="admin-services-mtun-xd"]{overflow-y:auto;}' +
 				'.mh-muted{color:var(--mh-muted);}';
 			(document.head || document.documentElement).appendChild(shared);
 		}

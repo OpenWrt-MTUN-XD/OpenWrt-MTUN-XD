@@ -364,6 +364,10 @@ return baseclass.extend({
 				   满宽时左右留白变成 5px / 20px。MTUN 页面由 fill() 按视口取高，不溢出时无需滚动条；
 				   改为 auto 后左右对称，内容真的溢出时仍会自动出现滚动条。 */
 				'html:not([data-argon-mode]) body[data-page^="admin-services-mtun-xd"]{overflow-y:auto;}' +
+				/* iStoreOS 24.10 的 Bootstrap .container 只有 940px，iframe 不足 MetaCubeXD 的桌面
+				   断点时会退化成手机布局（底部导航、无侧栏）；非 Argon 的 MTUN 页面把容器上限统一到
+				   与 iStoreOS 25.12 的 Bootstrap 一致的 1180px，宽屏即可展开侧栏桌面布局。 */
+				'html:not([data-argon-mode]) body[data-page^="admin-services-mtun-xd"] #maincontent.container{max-width:1180px;}' +
 				'.mh-muted{color:var(--mh-muted);}';
 			(document.head || document.documentElement).appendChild(shared);
 		}

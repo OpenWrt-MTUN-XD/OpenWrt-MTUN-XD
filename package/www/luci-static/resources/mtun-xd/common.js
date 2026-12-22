@@ -314,6 +314,9 @@ return baseclass.extend({
 			shared.id = 'mh-shared-css';
 			shared.textContent =
 				'.mh-column{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}' +
+				/* 控制面板的 iframe 底边也留 15px 到页脚分隔线，与其它若干处间距一致
+				   （配置工具同款间距在生成器 iframe 自己的 .app padding 里） */
+				'body[data-page="admin-services-mtun-xd-panel"] .mh-column{margin-bottom:15px;}' +
 				'.mh-iframe{display:block;width:100%;flex:1 1 auto;min-height:320px;border:0;background:var(--mh-iframe-bg);}' +
 				'.mh-hint-box{display:none;padding:28px 32px;line-height:1.9;}' +
 				'.mh-hint-box.is-open{display:block;}' +

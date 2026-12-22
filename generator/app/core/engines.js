@@ -572,9 +572,10 @@
     A('geo-auto-update: true');
     A('geo-update-interval: 24');
     A('geox-url:');
-    // jsDelivr 的 release 分支（内核 24h 自动更新是直连，GitHub 国内经常拉不动）
-    A('  mmdb: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.metadb"');
-    A('  geosite: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"');
+    // 自动更新是内核直连：运行期已有外网，直接用 GitHub Release 的 latest（与 Mihomo 默认一致），
+    // 避开 jsDelivr @release 分支最长 12h 的 CDN 缓存；安装时的 GEO 另走 CF /gh → GitHub latest。
+    A('  mmdb: "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb"');
+    A('  geosite: "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"');
     // 用了 IP-ASN 规则就必须有 ASN.mmdb：没有的话内核会现场去这个地址下，
     // 下载失败将直接无法启动（并非跳过该规则）。因此仅在确实用到时才写入此行。
     if (this.need_asn) {

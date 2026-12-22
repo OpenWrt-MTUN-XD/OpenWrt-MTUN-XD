@@ -312,7 +312,8 @@ return view.extend({
 		var MH_CSS = E('style', { id: 'mh-upgrade-css' },
 			'.mh-root{background:radial-gradient(1100px 520px at 50% -20%,var(--mh-page-glow),transparent 65%);' +
 			'min-height:100%;}' +
-			'.mh-page{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin:0 -16px -16px;}' +
+			// 底边别顶到页脚：日志卡下沿到页脚分隔线与配置工具（iframe 内最后一张卡）一样留 8px
+			'.mh-page{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin:0 -16px -7px;}' +
 			'.mh-corebar-wrap{margin:15px 0;}' +
 			'.mh-core-actions{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;}' +
 			'.mh-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;}' +

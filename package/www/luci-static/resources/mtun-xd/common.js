@@ -318,6 +318,9 @@ return baseclass.extend({
 				   （配置工具同款间距在生成器 iframe 自己的 .app padding 里） */
 				'body[data-page="admin-services-mtun-xd-panel"] .mh-column{margin-bottom:15px;}' +
 				'.mh-iframe{display:block;width:100%;flex:1 1 auto;min-height:320px;border:0;background:var(--mh-iframe-bg);}' +
+				/* 配置工具的 iframe 用透明底，透出宿主页面底色（Argon 下是浅灰、Bootstrap 下是白）；
+				   否则 iframe 自带白底，Argon 里会跟有底色的维护中心不一致 */
+				'body[data-page="admin-services-mtun-xd-config"] .mh-iframe{background:transparent;}' +
 				'.mh-hint-box{display:none;padding:28px 32px;line-height:1.9;}' +
 				'.mh-hint-box.is-open{display:block;}' +
 				'.mh-hint-box h3{margin:0 0 6px;}' +

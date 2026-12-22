@@ -120,6 +120,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 嵌在 LuCI 的 headerless iframe 里时不带自己的底色，透出宿主页面（与维护中心同一张白底）；
+   独立打开时保持原来的 --bg。--bg 只有 body / .topbar / 一处提示块在用，一并变透明 */
+body.headerless {
+  --bg: transparent;
+}
+
 /* 竖排 flex + 满屏高：下面「导入节点」那页要吃掉剩余高度（跟预览那块一个感觉），
    否则节点少的时候底下空一大片。box-sizing 已是 border-box，min-height 含 padding。
    底部 7px 把原来 8px 的收尾留白补到 15px（headerless iframe 的底边紧贴页脚分隔线），

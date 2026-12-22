@@ -121,10 +121,12 @@ body {
 }
 
 /* 竖排 flex + 满屏高：下面「导入节点」那页要吃掉剩余高度（跟预览那块一个感觉），
-   否则节点少的时候底下空一大片。box-sizing 已是 border-box，min-height 含 padding。 */
+   否则节点少的时候底下空一大片。box-sizing 已是 border-box，min-height 含 padding。
+   底部 7px 把原来 8px 的收尾留白补到 15px（headerless iframe 的底边紧贴页脚分隔线），
+   与卡片间 / 卡片到列表 / 宿主页各处 15px 间距统一。 */
 .app {
   max-width: 1088px;
-  margin: 0 auto; padding: 8px 0 0;
+  margin: 0 auto; padding: 8px 0 7px;
   display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0;
   overflow: hidden; box-sizing: border-box;
 }

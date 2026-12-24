@@ -375,7 +375,9 @@
     http: ['80', '8080-8880'],
     tls: ['443', '8443'],
     quic: ['443', '8443'],
-    skip: ['miui.com', 'xiaomi.com', 'mijia.cloud', 'ot.io.mi.com', 'api.io.mi.com']
+    // skip-domain 同样走域名通配：裸域名只匹配精确值，必须带 +. 才含子域；
+    // +.io.mi.com 一条合并原来的 ot.io.mi.com + api.io.mi.com。
+    skip: ['+.miui.com', '+.io.mi.com', '+.xiaomi.com', '+.mijia.cloud']
   };
 
   /**

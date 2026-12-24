@@ -330,6 +330,13 @@ describe('buildConfig：选项搬运', () => {
     expect(text).toContain('store-fake-ip: true');
   });
 
+  test('sniffer skip-domain 用 4 条 +. 通配（覆盖子域并合并 io.mi.com）', () => {
+    reset({ mode: 'split' });
+    expect(yamlOf().sniffer['skip-domain']).toEqual([
+      '+.miui.com', '+.io.mi.com', '+.xiaomi.com', '+.mijia.cloud',
+    ]);
+  });
+
   test('fake-ip-filter 用 5 个 GeoSite 分类，不再保留手写 wildcard', () => {
     reset({ mode: 'split' });
     const full = yamlOf().dns['fake-ip-filter'];

@@ -1,5 +1,10 @@
 # 变更记录
 
+## 1.1.13
+
+- **功能优化**：配置生成器 fake-ip-filter 改用 xiaomi、private、category-ntp、category-stun、connectivity-check 五个官方 GeoSite 分类，不再维护手写域名清单
+- **问题修复**：配置生成器 sniffer 的 skip-domain 改为 `+.` 域名通配，使小米、米家相关子域也能跳过 sniff，并合并 io.mi.com 条目
+
 ## 1.1.12
 
 - **问题修复**：配置生成器 GEO 自动更新地址改用 GitHub Release latest，避开 jsDelivr 分支缓存导致的 GEO 滞后

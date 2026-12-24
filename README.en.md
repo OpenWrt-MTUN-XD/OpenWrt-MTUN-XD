@@ -43,7 +43,7 @@ predictable behaviour.
 python tests/test_package.py      # 308 packaging checks (views, scripts, conventions)
 sh tests/test_compat_env.sh       # minimal BusyBox / missing-applet simulation regression
 sh tests/test_apply_revision.sh   # config apply revision optimistic-lock regression
-bun test generator/tests/unit     # 550 unit tests, including byte-exact Golden baselines
+bun test generator/tests/unit     # 552 unit tests, including byte-exact Golden baselines
 sh tools/check-shell.sh           # shell syntax check
 sh tools/check-test-env.sh        # local test environment check (missing jq/openssl/pgrep)
 ```

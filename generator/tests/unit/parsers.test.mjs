@@ -643,7 +643,7 @@ describe('Snell v6（mihomo 1.19.34）', () => {
 /**
  * Clash YAML 里 `type` 内核不认（漏写 / 新协议 / 机场写错）会让**整份配置**加载失败
  * —— 不是跳过那个节点。所以解析阶段就要挡掉，并数出来给界面提示。
- * 允许清单对齐 mihomo v1.19.32 adapter/parser.go 的 switch。
+ * 允许清单对齐 mihomo v1.19.36 adapter/parser.go 的 switch。
  */
 describe('Clash YAML 的出站类型校验', () => {
   const yaml = [
@@ -653,12 +653,13 @@ describe('Clash YAML 的出站类型校验', () => {
     '  - {name: no-type, server: 9.9.9.9, port: 443, password: p}',
     '  - {name: new-masque, type: masque, server: m.example.com, port: 443}',
     '  - {name: st, type: shadowtls, server: s.example.com, port: 443, password: p}',
+    '  - {name: new-naive, type: naive, server: n.example.com, port: 443, username: u, password: p}',
     '',
   ].join('\n');
 
   test('不认识的 type / 没写 type 的节点被丢掉，并计数', () => {
     const n = MH.parseAnyInput(yaml);
-    expect(n.map((x) => x.name)).toEqual(['ok-ss', 'new-masque', 'st']);
+    expect(n.map((x) => x.name)).toEqual(['ok-ss', 'new-masque', 'st', 'new-naive']);
     expect(MH.yamlDropped()).toBe(2);
   });
 
@@ -673,6 +674,82 @@ describe('Clash YAML 的出站类型校验', () => {
     expect(MH.yamlDropped()).toBe(2);
     MH.parseAnyInput('proxies:\n  - {name: y, type: ss, server: a.com, port: 443, cipher: aes-256-gcm, password: p}\n');
     expect(MH.yamlDropped()).toBe(0);
+  });
+});
+
+describe('mihomo v1.19.36 新增出站 / 字段', () => {
+  const yaml = [
+    'proxies:',
+    '  - name: naive-node',
+    '    type: naive',
+    '    server: naive.example.com',
+    '    port: 443',
+    '    username: u',
+    '    password: p',
+    '    protocol: https',
+    '    udp: true',
+    '    udp-over-tcp: true',
+    '    udp-over-tcp-version: 2',
+    '    sni: naive.example.com',
+    '    insecure-concurrency: 2',
+    '    extra-headers: "X-Test: 1"',
+    '    ip-version: dual',
+    '    dialer-proxy: PROXY',
+    '  - name: sudoku-v2',
+    '    type: sudoku',
+    '    server: sudoku.example.com',
+    '    port: 443',
+    '    key: private-key',
+    '    server-key: server-key',
+    '    aead-method: aes-128-gcm',
+    '    padding-rate: 0.25',
+    '    udp-mode: force',
+    '    conns: 4',
+    '  - name: ts-tags',
+    '    type: tailscale',
+    '    hostname: ts-node',
+    '    advertise-tags:',
+    '      - tag:server',
+    '      - tag:exit',
+    '',
+  ].join('\n');
+
+  test('naive 被接受，Naive UoT 等字段按官方顺序透传', () => {
+    const nodes = MH.parseAnyInput(yaml);
+    expect(MH.yamlDropped()).toBe(0);
+    expect(nodes.map((n) => n.name)).toEqual(['naive-node', 'sudoku-v2', 'ts-tags']);
+    const text = MH.proxyToYaml(nodes[0], true).join('\n');
+    expect(text).toContain('type: naive');
+    expect(text).toContain('protocol: https');
+    expect(text).toContain('udp-over-tcp: true');
+    expect(text).toContain('udp-over-tcp-version: 2');
+    expect(text).toContain('insecure-concurrency: 2');
+    expect(text).toContain('dialer-proxy: PROXY');
+    expect(text.indexOf('protocol: https')).toBeLessThan(text.indexOf('udp-over-tcp-version: 2'));
+    expect(text.indexOf('udp-over-tcp-version: 2')).toBeLessThan(text.indexOf('sni: naive.example.com'));
+    expect(text.indexOf('sni: naive.example.com')).toBeLessThan(text.indexOf('insecure-concurrency: 2'));
+  });
+
+  test('sudoku v2 字段与 tailscale advertise-tags 透传，旧 padding-min/max 不再排位', () => {
+    const nodes = MH.parseAnyInput(yaml);
+    const sudoku = MH.proxyToYaml(nodes[1], true).join('\n');
+    expect(sudoku).toContain('server-key: server-key');
+    expect(sudoku).toContain('padding-rate: 0.25');
+    expect(sudoku).toContain('udp-mode: force');
+    expect(sudoku).toContain('conns: 4');
+    expect(sudoku.indexOf('padding-rate: 0.25')).toBeLessThan(sudoku.indexOf('udp-mode: force'));
+    expect(sudoku.indexOf('udp-mode: force')).toBeLessThan(sudoku.indexOf('conns: 4'));
+    expect(sudoku).not.toContain('padding-min');
+    expect(sudoku).not.toContain('padding-max');
+    const tailscale = MH.proxyToYaml(nodes[2], true).join('\n');
+    expect(tailscale).toContain('advertise-tags:');
+    expect(tailscale).toContain('tag:server');
+    expect(tailscale).toContain('tag:exit');
+    expect(MH.DOC_KEY_ORDER.naive).toContain('udp-over-tcp-version');
+    expect(MH.DOC_KEY_ORDER.sudoku).not.toContain('padding-min');
+    expect(MH.DOC_KEY_ORDER.sudoku).not.toContain('padding-max');
+    expect(MH.DOC_KEY_ORDER.tailscale).toContain('advertise-tags');
+    expect(MH.DOC_KEY_ORDER.tailscale.indexOf('advertise-tags')).toBeLessThan(MH.DOC_KEY_ORDER.tailscale.indexOf('control-url'));
   });
 });
 

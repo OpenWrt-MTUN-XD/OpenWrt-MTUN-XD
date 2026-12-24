@@ -1010,7 +1010,7 @@
   // 这些出站类型本来就没有 server 字段（组网 / 路由标记类）。
   var NO_SERVER_TYPES = ['tailscale', 'zerotier', 'easytier', 'rematch'];
 
-  // mihomo（v1.19.32 的 adapter/parser.go `switch proxyType`）认的全量出站类型。
+  // mihomo（v1.19.36 的 adapter/parser.go `switch proxyType`）认的全量出站类型。
   // 注意：不在这张表里的 type 会让整份配置加载失败（不是跳过那个节点）—— 订阅里混进一条
   // `type: hysteria3` 就能把整台机器打瘫，这里直接挡掉。`shadowtls` 不是 mihomo 的 type，
   // 是我们链接解析器自己的中间形态（render.js 会改写成 ss + shadow-tls 插件），所以也放进来；
@@ -1019,7 +1019,7 @@
     'ss', 'ssr', 'socks5', 'http', 'vmess', 'vless', 'snell', 'trojan',
     'hysteria', 'hysteria2', 'wireguard', 'tuic', 'shadowquic', 'gost-relay',
     'direct', 'dns', 'reject', 'rematch', 'ssh', 'mieru', 'anytls', 'sudoku',
-    'masque', 'trusttunnel', 'openvpn', 'tailscale', 'zerotier', 'easytier',
+    'masque', 'trusttunnel', 'naive', 'openvpn', 'tailscale', 'zerotier', 'easytier',
     'shadowtls'
   ];
 

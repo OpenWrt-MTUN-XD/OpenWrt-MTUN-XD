@@ -36,7 +36,7 @@ mtun-xd doctor
 `mtun-xd status` 正常输出示例（版本号以实际安装为准）：
 
 ```text
-内核：1.19.35（运行中）
+内核：1.19.36（运行中）
 面板：<版本>
 MTUN-XD：v1.0.0
 ```
@@ -47,7 +47,7 @@ MTUN-XD：v1.0.0
 MTUN-XD 系统诊断
 
 [正常] 全部检查通过（12/12）
-[正常] Mihomo 1.19.35 | MetaCubeXD <版本>
+[正常] Mihomo 1.19.36 | MetaCubeXD <版本>
 [正常] 配置 / TUN / 转发 / GEO / 磁盘 / 日志
 [正常] 残留检查通过
 

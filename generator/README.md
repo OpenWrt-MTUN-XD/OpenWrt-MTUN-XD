@@ -27,7 +27,7 @@ bun run build        → 产出 dist/（纯静态，可托管于任意位置）
 - **上传文件**（`.txt` / `.yaml` / `.yml` / `.json` / `.conf`）—— 链接、整份 Clash 配置（含
   `proxies:` 段）、base64 订阅串都认
 
-订阅 YAML 里本工具没有专门解析的类型（`mieru` / `sudoku` / `tailscale` / `zerotier` …）
+订阅 YAML 里本工具没有专门解析的类型（`mieru` / `naive` / `sudoku` / `tailscale` / `zerotier` …）
 也能原样穿过，字段按 mihomo 官方键序重排。
 
 ## 界面

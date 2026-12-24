@@ -1,5 +1,10 @@
 # 变更记录
 
+## 1.1.14
+
+- **功能优化**：配置生成器支持 mihomo 1.19.36 新增的 Naive 出站，订阅 YAML 中的 naive 节点可直接透传
+- **问题修复**：配置生成器同步 sudoku v2（server-key、padding-rate、udp-mode、conns）与 tailscale（advertise-tags）字段及排序，并更新内核版本示例
+
 ## 1.1.13
 
 - **功能优化**：配置生成器 fake-ip-filter 改用 xiaomi、private、category-ntp、category-stun、connectivity-check 五个官方 GeoSite 分类，不再维护手写域名清单

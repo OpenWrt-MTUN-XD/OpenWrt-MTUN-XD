@@ -330,6 +330,22 @@ describe('buildConfig：选项搬运', () => {
     expect(text).toContain('store-fake-ip: true');
   });
 
+  test('fake-ip-filter 用 5 个 GeoSite 分类，不再保留手写 wildcard', () => {
+    reset({ mode: 'split' });
+    const full = yamlOf().dns['fake-ip-filter'];
+    expect(full.slice(0, 5)).toEqual([
+      'geosite:xiaomi', 'geosite:private', 'geosite:category-ntp',
+      'geosite:category-stun', 'geosite:connectivity-check',
+    ]);
+    expect(full.filter((x) => x.startsWith('+.') || x.includes('*'))).toEqual([]);
+
+    reset({ mode: 'oneip', oneipMainland: true });
+    expect(yamlOf().dns['fake-ip-filter'].slice(0, 5)).toEqual(full.slice(0, 5));
+
+    reset({ mode: 'split', redirHost: true });
+    expect(yamlOf().dns['fake-ip-filter']).toBeUndefined();
+  });
+
   test('面板密码会先洗掉引号/空白/控制字符', () => {
     reset({ mode: 'split', secret: '  pa"ss\tword\n ' });
     expect(yamlOf().secret).toBe('password');

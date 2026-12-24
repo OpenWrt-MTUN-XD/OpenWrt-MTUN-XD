@@ -35,27 +35,15 @@
    */
   var DEFAULT_REDIR_HOST = false;
 
-  // fake-ip-filter 两套名单：
-  //   FULL     —— 软路由 / 精准分流用：把 STUN、米家这些会自己解析本地地址的服务排除掉。
-  //   MAINLAND —— 「国内使用国内节点」用（原单机国内版），只留系统级的几条。
-  var FAKE_IP_FILTER_FULL = [
-    '+.lan', '+.test', '+.local', '+.ts.net', '+.nip.io', '+.ntp.org',
-    '+.invalid', '+.oray.com', '+.internal', '+.miui.com', '+.sslip.io',
-    '+.stun.*.*', '+.home.arpa', '+.ntp.*.com', '+.localhost', '+.inband.com',
-    '+.xiaomi.com', '+.miwifi.com', '+.time.*.com', '+.time.*.gov',
-    '+.stun.*.*.*', '+.ntsc.ac.cn', '+.ntp.org.cn', '+.localdomain',
-    '+.mijia.cloud', 'time.*.edu.cn', '+.time.edu.cn', '+.orayimg.com',
-    '+.stun.*.*.*.*', '+.l.google.com', '+.msftncsi.com', '+.ot.io.mi.com',
-    '+.api.io.mi.com', '+.push.apple.com', 'captive.apple.com',
-    '+.3gppnetwork.org', 'time-ios.apple.com', 'time-macos.apple.com',
-    '+.dyn.blackberry.net', '+.turn.cloudflare.com', '+.msftconnecttest.com',
-    '+.services.mozilla.com', '+.openrelay.metered.ca',
-    'connectivitycheck.gstatic.com', 'connectivitycheck.platform.hicloud.com'
+  // fake-ip-filter 只保留 5 个 GeoSite 分类：内网/loopback（含微信 localhost.weixin.qq.com）、
+  // NTP、STUN、小米与联网检测/Captive Portal。分类由 GeoSite 数据统一维护；实现/国内模式一致；
+  // 代理节点域名仍按实际节点动态追加在名单末尾。
+  var FAKE_IP_FILTER_CATEGORIES = [
+    'geosite:xiaomi', 'geosite:private', 'geosite:category-ntp',
+    'geosite:category-stun', 'geosite:connectivity-check'
   ];
-  var FAKE_IP_FILTER_MAINLAND = [
-    '+.lan', '+.local', '+.home.arpa', '+.ntp.org',
-    '+.msftncsi.com', '+.time.windows.com', '+.msftconnecttest.com'
-  ];
+  var FAKE_IP_FILTER_FULL = FAKE_IP_FILTER_CATEGORIES;
+  var FAKE_IP_FILTER_MAINLAND = FAKE_IP_FILTER_CATEGORIES;
 
   // 代理组健康检查地址，按出口位置二选一：
   //   出国（普通分流 / 全局代理）→ INTERL：内核与面板的默认值，海外节点就近命中 Google 边缘。

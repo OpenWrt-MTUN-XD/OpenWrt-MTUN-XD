@@ -40,7 +40,7 @@ tun:
 - 生成器不输出 `congestion-controller`（上游默认 `cubic`，仅对 `mips` 的 TCP-TUN 生效）
 - 单栈 IPv6 走节点时输出的 `inet6-address` 位于 `auto-redirect` 与 `auto-detect-interface` 之间
 - 手动改过的 MTU 不会被切栈覆盖；只有仍为默认值时才自动跟随
-- `auto-redirect: true` 时自动配置防火墙规则重定向 TCP 流量（需开启 auto-route）；TUN 栈与 MTU 设置只作用于走 TUN 的流量（如 UDP / ICMP）
+- `auto-redirect: true` 时自动配置防火墙规则重定向 TCP 流量；TUN 栈与 MTU 设置只作用于走 TUN 的流量（如 UDP / ICMP）
 
 ## auto-route 与 auto-redirect
 

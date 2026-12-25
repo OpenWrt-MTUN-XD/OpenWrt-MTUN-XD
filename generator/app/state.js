@@ -13,7 +13,7 @@
   var MH = (root.MH = root.MH || {});
 
   // MTUN-XD 唯一版本号（SemVer，带 v 供界面与 tag 使用）；配置工具随套件发布，不再单独设版本。
-  var APP_VERSION = 'v1.1.18';
+  var APP_VERSION = 'v1.1.19';
   /** 老版本的设置存档键 —— 打开时清一次，让老访客也别留着上次那份。 */
   var STORAGE_KEY = 'mihomo-config-web:settings:v1';
 

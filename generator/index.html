@@ -341,17 +341,17 @@
         <div class="field">
           <label class="field-label" for="stack">TUN 栈</label>
           <select class="field-input" id="stack">
+            <option value="mips">mips</option>
+            <option value="mixed">mixed</option>
             <option value="system">system</option>
             <option value="gvisor">gvisor</option>
-            <option value="mixed">mixed</option>
-            <option value="mips">mips</option>
           </select>
-          <p class="hint">默认mixed，mips 需内核 v1.19.31+</p>
+          <p class="hint">默认mips，mips 需内核 v1.19.31+</p>
         </div>
         <div class="field">
           <label class="field-label" for="mtu">MTU</label>
           <input class="field-input" id="mtu" type="number" min="1" max="65535" step="1">
-          <p class="hint">默认1400，mips 1492，可合理调整</p>
+          <p class="hint">默认1492，其余栈 1400，可合理调整</p>
         </div>
         <div class="field">
           <label class="field-label" for="dns-hijack">劫持 DNS</label>

@@ -399,22 +399,25 @@ describe('buildConfig：选项搬运', () => {
     expect(d.dns.nameserver).toContain('https://223.5.5.5/dns-query');
   });
 
-  test('非法 TUN 栈回落到 mixed', () => {
+  test('非法 TUN 栈回落到 mips', () => {
     reset({ mode: 'split', stack: '不存在的栈' });
-    expect(yamlOf().tun.stack).toBe('mixed');
+    expect(yamlOf().tun.stack).toBe('mips');
   });
 
-  test('切换 TUN 栈时 MTU 跟随：mixed→mips 1492，mips→mixed 1400，手改保留', () => {
+  test('切换 TUN 栈时 MTU 跟随：默认 mips 1492，mips↔mixed 自动 1400/1492，手改保留', () => {
     const s = MH.defaultState();
+    expect(s.stack).toBe('mips');
+    expect(s.mtu).toBe('1492');
     expect(MH.tunMtuDefault('mips')).toBe('1492');
     expect(MH.tunMtuDefault('mixed')).toBe('1400');
+    MH.switchTunStack(s, 'mixed');
+    expect(s.stack).toBe('mixed');
+    expect(s.mtu).toBe('1400');
     MH.switchTunStack(s, 'mips');
     expect(s.stack).toBe('mips');
     expect(s.mtu).toBe('1492');
-    MH.switchTunStack(s, 'mixed');
-    expect(s.mtu).toBe('1400');
     s.mtu = '1480';
-    MH.switchTunStack(s, 'mips');
+    MH.switchTunStack(s, 'mixed');
     expect(s.mtu).toBe('1480');
   });
 
@@ -1035,7 +1038,7 @@ describe('buildConfig：进阶参数', () => {
     expect(text).toContain('keep-alive-interval: 30');
     expect(text).toContain('unified-delay: true');
     expect(text).toContain('tcp-concurrent: true');
-    expect(text).toContain('  mtu: 1400');
+    expect(text).toContain('  mtu: 1492');
     expect(text).toContain('  listen: 127.0.0.1:1053');
     expect(text).toContain('        - "8080-8880"');
   });
@@ -1148,7 +1151,7 @@ describe('buildConfig：进阶参数', () => {
     expect(text).toContain('  listen: 0.0.0.0:5353');
     // 一机一IP 自己的两条规矩不能被带歪
     expect(text).toContain('ipv6: false');
-    expect(text).toContain('  stack: mixed');
+    expect(text).toContain('  stack: mips');
   });
 
   test('新参数不会把 YAML 结构写坏', () => {

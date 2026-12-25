@@ -6,9 +6,9 @@ MTUN-XD 默认生成开启 TUN 的配置：
 
 ```yaml
 tun:
-  mtu: 1400
+  mtu: 1492
   gso: true
-  stack: mixed
+  stack: mips
   enable: true
   auto-route: true
   dns-hijack:
@@ -29,12 +29,12 @@ tun:
 
 ## TUN 栈与生成器联动
 
-生成器可以选 `system / gvisor / mixed / mips` 四种 TUN 栈，默认仍是 `mixed`、`mtu: 1400`。切到 `mips` 时会按栈同步输出对应字段：
+生成器可以选 `mips / mixed / system / gvisor` 四种 TUN 栈，默认 `mips`、`mtu: 1492`。切到其它栈时会按栈同步输出对应字段：
 
 | TUN 栈 | 生成器输出 |
 | --- | --- |
-| `system` / `gvisor` / `mixed` | 保持 `mtu: 1400` |
-| `mips` | 若 MTU 仍是原默认 `1400`，切栈时自动改为 `1492`（常见 PPPoE WAN MTU，可在 MTU 字段按实际 WAN 修改） |
+| `mips` | 默认 `mtu: 1492`（常见 PPPoE WAN MTU，可在 MTU 字段按实际 WAN 修改） |
+| `system` / `gvisor` / `mixed` | 若 MTU 仍是原默认 `1492`，切栈时自动改为 `1400`（可在 MTU 字段按实际 WAN 调整） |
 
 - `mips` 是 mihomo 自研用户态 IP 栈，需要内核 **v1.19.31+**（推荐 v1.19.32+，当前套件内核 1.19.36 已支持）
 - 生成器不输出 `congestion-controller`（上游默认 `cubic`，仅对 `mips` 的 TCP-TUN 生效）

@@ -43,7 +43,7 @@
       // 键从 fakeIp 翻成 redirHost，跟界面上的控件一一对应（勾了就是 true）。
       redirHost: MH.DEFAULT_REDIR_HOST,
 
-      stack: 'mixed',
+      stack: 'mips',
       ipv6: true,
       // 单栈 IPv6 走节点出口：默认关；开着时 TUN 才分配 IPv6 并接管 IPv6 默认路由。
       ipv6ViaNode: false,
@@ -104,7 +104,7 @@
       autoRedirect: true,
       autoDetectInterface: true,
       strictRoute: true,
-      mtu: '1400',
+      mtu: '1492',
       dnsHijack: ['any:53', 'tcp://any:53'],
 
       dnsListen: MH.DNS_DEFAULTS.listen,

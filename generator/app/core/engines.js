@@ -402,7 +402,7 @@
     this.return_mode = false;
     this.default_node = '';
     this.custom_rules = [];
-    this.stack = 'mixed';
+    this.stack = 'mips';
     this.direct_domains = [];
     this.direct_ips = [];
     this.webrtc_protect = true;
@@ -450,7 +450,7 @@
     this.auto_redirect = true;
     this.auto_detect_interface = true;
     this.strict_route = true;
-    this.mtu = 1400;
+    this.mtu = 1492;
     this.dns_hijack = ['any:53', 'tcp://any:53'];
     this.dns_listen = DNS_DEFAULTS.listen;
     this.dns_default_ns = DNS_DEFAULTS.defaultNs.slice();
@@ -465,7 +465,7 @@
     this.sniffer_quic_ports = SNIFFER_DEFAULTS.quic.slice();
     this.sniffer_skip_domains = SNIFFER_DEFAULTS.skip.slice();
   }
-  SplitEngine.STACKS = ['system', 'gvisor', 'mixed', 'mips'];
+  SplitEngine.STACKS = ['mips', 'mixed', 'system', 'gvisor'];
 
   /**
    * 智能选择模式下那个 fallback 测速组的名字。

@@ -1470,7 +1470,7 @@
       one.anydesk = state.anydesk;
       one.tg = state.tg;
       one.controller_listen = listen;
-      one.stack = MH.SplitEngine.STACKS.indexOf(state.stack) !== -1 ? state.stack : 'mixed';
+      one.stack = MH.SplitEngine.STACKS.indexOf(state.stack) !== -1 ? state.stack : 'mips';
       one.direct_ips = rules.ips;
       one.direct_domains = rules.domains;
       one.custom_rules = rules.nodeRules;
@@ -1499,7 +1499,7 @@
     eng.controller_listen = listen;
     eng.ipv6_enabled = state.ipv6;
     eng.ipv6_via_node = !!(state.ipv6 && state.ipv6ViaNode);
-    eng.stack = MH.SplitEngine.STACKS.indexOf(state.stack) !== -1 ? state.stack : 'mixed';
+    eng.stack = MH.SplitEngine.STACKS.indexOf(state.stack) !== -1 ? state.stack : 'mips';
     eng.direct_ips = rules.ips;
     eng.direct_domains = rules.domains;
     eng.custom_rules = rules.nodeRules;

@@ -318,8 +318,14 @@ describe('单栈 IPv6 走节点出口', () => {
   test('只有 IPv6 和走节点同时开启才输出 TUN IPv6 地址', () => {
     const y = makeSplit({ ipv6_enabled: true, ipv6_via_node: true }).generate();
     expect(y).toContain('  inet6-address:\n    - fdfe:dcba:9876::1/126');
-    // 官方 TUN 模板把 inet6-address 排在路由字段之后
-    expect(y.indexOf('  strict-route:')).toBeLessThan(y.indexOf('  inet6-address:'));
+    // inet6-address 插在 auto-redirect 与 auto-detect-interface 之间
+    expect(y.indexOf('  auto-redirect:')).toBeLessThan(y.indexOf('  inet6-address:'));
+    expect(y.indexOf('  inet6-address:')).toBeLessThan(y.indexOf('  auto-detect-interface:'));
+
+    const m = makeSplit({ stack: 'mips', congestion_controller: 'cubic', ipv6_enabled: true, ipv6_via_node: true }).generate();
+    expect(m.indexOf('  auto-redirect:')).toBeLessThan(m.indexOf('  inet6-address:'));
+    expect(m.indexOf('  inet6-address:')).toBeLessThan(m.indexOf('  auto-detect-interface:'));
+    expect(m.indexOf('  auto-detect-interface:')).toBeLessThan(m.indexOf('  congestion-controller:'));
 
     expect(makeSplit().generate()).not.toContain('inet6-address:');
     expect(makeSplit({ ipv6_enabled: false, ipv6_via_node: true }).generate()).not.toContain('inet6-address:');

@@ -38,6 +38,7 @@ tun:
 
 - `mips` 是 mihomo 自研用户态 IP 栈，需要内核 **v1.19.31+**（推荐 v1.19.32+，当前套件内核 1.19.36 已支持）
 - `congestion-controller` 只在 `mips` 栈生效；默认 `cubic`，`bbr` / `bbr3` 可按需尝试
+- 单栈 IPv6 走节点时输出的 `inet6-address` 位于 `auto-redirect` 与 `auto-detect-interface` 之间
 - 手动改过的 MTU 不会被切栈覆盖；只有仍为默认值时才自动跟随
 - `auto-redirect: true` 时 TCP 由 tproxy 接管、不经过 TUN 栈；`mips` / `congestion-controller` 只作用于走 TUN 的流量（如 UDP / ICMP）
 

@@ -588,17 +588,17 @@
     A('  strict-route: ' + (this.strict_route ? 'true' : 'false'));
     A('  gso-max-size: 65536');
     A('  auto-redirect: ' + (this.auto_redirect ? 'true' : 'false'));
-    A('  auto-detect-interface: ' + (this.auto_detect_interface ? 'true' : 'false'));
-    if (this.stack === 'mips') {
-      var congestion = SplitEngine.CONGESTION_CONTROLLERS.indexOf(this.congestion_controller) !== -1
-        ? this.congestion_controller : 'cubic';
-      A('  congestion-controller: ' + congestion);
-    }
     // 这个值与 mihomo DefaultRawConfig 的默认 inet6-address 完全相同，
     // 显式写出只为阅读清楚；不写内核也会补同一个地址
     if (this.ipv6_enabled && this.ipv6_via_node) {
       A('  inet6-address:');
       A('    - fdfe:dcba:9876::1/126');
+    }
+    A('  auto-detect-interface: ' + (this.auto_detect_interface ? 'true' : 'false'));
+    if (this.stack === 'mips') {
+      var congestion = SplitEngine.CONGESTION_CONTROLLERS.indexOf(this.congestion_controller) !== -1
+        ? this.congestion_controller : 'cubic';
+      A('  congestion-controller: ' + congestion);
     }
     A('  route-exclude-address:');
     // mihomo 的 parseIPV6() 在 ipv6: false 时会把 tun 的 inet6-address 清成 nil，

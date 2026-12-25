@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/banner.jpg" alt="MTUN-XD"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/main/docs/assets/banner.jpg" alt="MTUN-XD"></p>
 
 <h1 align="center">墨枢云境</h1>
 
@@ -50,7 +50,7 @@ CI 结果：[Actions](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/actions
 ### 界面预览
 
 <p align="center">
-  <img src="docs/panel-2026.png" alt="控制面板（MetaCubeXD）" width="100%">
+  <img src="https://raw.githubusercontent.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/main/docs/panel-2026.png" alt="控制面板（MetaCubeXD）" width="100%">
 </p>
 
 <p align="center"><sub>控制面板：流量、内存、连接数实时视图，支持代理 / 规则 / 连接管理</sub></p>

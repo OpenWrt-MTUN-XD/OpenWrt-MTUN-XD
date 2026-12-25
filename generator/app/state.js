@@ -105,8 +105,6 @@
       autoDetectInterface: true,
       strictRoute: true,
       mtu: '1400',
-      // 仅 mips 栈输出；上游默认 cubic，可选 reno / bbr / bbr3
-      congestionController: 'cubic',
       dnsHijack: ['any:53', 'tcp://any:53'],
 
       dnsListen: MH.DNS_DEFAULTS.listen,

@@ -346,22 +346,12 @@
             <option value="mixed">mixed</option>
             <option value="mips">mips</option>
           </select>
-          <p class="hint">mips 需内核 v1.19.31+，切到 mips 会同步 MTU 并显示拥塞控制</p>
+          <p class="hint">mips 需内核 v1.19.31+，切到 mips 会同步 MTU</p>
         </div>
         <div class="field">
           <label class="field-label" for="mtu">MTU</label>
           <input class="field-input" id="mtu" type="number" min="1" max="65535" step="1">
           <p class="hint">mips 默认 1492（常见 PPPoE WAN MTU），请按实际 WAN MTU 调整</p>
-        </div>
-        <div class="field" id="congestion-field" hidden>
-          <label class="field-label" for="congestion-controller">拥塞控制</label>
-          <select class="field-input" id="congestion-controller">
-            <option value="cubic">cubic</option>
-            <option value="reno">reno</option>
-            <option value="bbr">bbr</option>
-            <option value="bbr3">bbr3</option>
-          </select>
-          <p class="hint">仅 mips 栈生效，默认 cubic；bbr / bbr3 可按需尝试</p>
         </div>
         <div class="field">
           <label class="field-label" for="dns-hijack">劫持 DNS</label>

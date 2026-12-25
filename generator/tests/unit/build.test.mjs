@@ -418,32 +418,21 @@ describe('buildConfig：选项搬运', () => {
     expect(s.mtu).toBe('1480');
   });
 
-  test('mips 输出 mips 专属的 MTU 与 congestion-controller；其他栈不输出', () => {
-    reset({ mode: 'split', stack: 'mips', mtu: '1492', congestionController: 'bbr' });
+  test('mips 使用专属 MTU 1492，不输出 congestion-controller', () => {
+    reset({ mode: 'split', stack: 'mips', mtu: '1492' });
     let tun = yamlOf().tun;
     expect(tun.mtu).toBe(1492);
-    expect(tun['congestion-controller']).toBe('bbr');
+    expect(tun['congestion-controller']).toBeUndefined();
     expect(Object.keys(tun)).toEqual([
       'mtu', 'gso', 'stack', 'enable', 'auto-route', 'dns-hijack',
       'strict-route', 'gso-max-size', 'auto-redirect', 'auto-detect-interface',
-      'congestion-controller', 'route-exclude-address',
+      'route-exclude-address',
     ]);
 
-    reset({ mode: 'split', stack: 'mixed', mtu: '1400', congestionController: 'bbr' });
+    reset({ mode: 'split', stack: 'mixed', mtu: '1400' });
     tun = yamlOf().tun;
     expect(tun.mtu).toBe(1400);
     expect(tun['congestion-controller']).toBeUndefined();
-  });
-
-  test('mips 拥塞控制默认 cubic、非法值回落；一机一IP 同样输出', () => {
-    reset({ mode: 'split', stack: 'mips', mtu: '1492' });
-    expect(yamlOf().tun['congestion-controller']).toBe('cubic');
-
-    reset({ mode: 'split', stack: 'mips', mtu: '1492', congestionController: 'bogus' });
-    expect(yamlOf().tun['congestion-controller']).toBe('cubic');
-
-    reset({ mode: 'oneip', stack: 'mips', mtu: '1492', congestionController: 'bbr3' });
-    expect(yamlOf().tun['congestion-controller']).toBe('bbr3');
   });
 
   test('自定义规则：动作是直连时，按 IP / 域名分两类落地', () => {

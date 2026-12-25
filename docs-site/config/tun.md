@@ -33,14 +33,14 @@ tun:
 
 | TUN 栈 | 生成器输出 |
 | --- | --- |
-| `system` / `gvisor` / `mixed` | 保持 `mtu: 1400`，不输出 `congestion-controller` |
-| `mips` | 若 MTU 仍是原默认 `1400`，切栈时自动改为 `1492`（常见 PPPoE WAN MTU，可在 MTU 字段按实际 WAN 修改）；并输出 `congestion-controller`，可选 `cubic`（默认）/ `reno` / `bbr` / `bbr3` |
+| `system` / `gvisor` / `mixed` | 保持 `mtu: 1400` |
+| `mips` | 若 MTU 仍是原默认 `1400`，切栈时自动改为 `1492`（常见 PPPoE WAN MTU，可在 MTU 字段按实际 WAN 修改） |
 
 - `mips` 是 mihomo 自研用户态 IP 栈，需要内核 **v1.19.31+**（推荐 v1.19.32+，当前套件内核 1.19.36 已支持）
-- `congestion-controller` 只在 `mips` 栈生效；默认 `cubic`，`bbr` / `bbr3` 可按需尝试
+- 生成器不输出 `congestion-controller`（上游默认 `cubic`，仅对 `mips` 的 TCP-TUN 生效）
 - 单栈 IPv6 走节点时输出的 `inet6-address` 位于 `auto-redirect` 与 `auto-detect-interface` 之间
 - 手动改过的 MTU 不会被切栈覆盖；只有仍为默认值时才自动跟随
-- `auto-redirect: true` 时 TCP 由 tproxy 接管、不经过 TUN 栈；`mips` / `congestion-controller` 只作用于走 TUN 的流量（如 UDP / ICMP）
+- `auto-redirect: true` 时 TCP 由 tproxy 接管、不经过 TUN 栈；`mips` 只作用于走 TUN 的流量（如 UDP / ICMP）
 
 ## auto-route 与 auto-redirect
 

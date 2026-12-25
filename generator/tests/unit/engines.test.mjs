@@ -322,10 +322,10 @@ describe('单栈 IPv6 走节点出口', () => {
     expect(y.indexOf('  auto-redirect:')).toBeLessThan(y.indexOf('  inet6-address:'));
     expect(y.indexOf('  inet6-address:')).toBeLessThan(y.indexOf('  auto-detect-interface:'));
 
-    const m = makeSplit({ stack: 'mips', congestion_controller: 'cubic', ipv6_enabled: true, ipv6_via_node: true }).generate();
+    const m = makeSplit({ stack: 'mips', ipv6_enabled: true, ipv6_via_node: true }).generate();
     expect(m.indexOf('  auto-redirect:')).toBeLessThan(m.indexOf('  inet6-address:'));
     expect(m.indexOf('  inet6-address:')).toBeLessThan(m.indexOf('  auto-detect-interface:'));
-    expect(m.indexOf('  auto-detect-interface:')).toBeLessThan(m.indexOf('  congestion-controller:'));
+    expect(m.indexOf('  auto-detect-interface:')).toBeLessThan(m.indexOf('  route-exclude-address:'));
 
     expect(makeSplit().generate()).not.toContain('inet6-address:');
     expect(makeSplit({ ipv6_enabled: false, ipv6_via_node: true }).generate()).not.toContain('inet6-address:');

@@ -1,0 +1,19 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "墨枢云境"
+msgstr "MTUN-XD"
+
+msgid "首页"
+msgstr "Home"
+
+msgid "向导"
+msgstr "QuickStart"
+
+msgid "蜂窝"
+msgstr "Cellular"
+
+msgid "网络存储"
+msgstr "NAS"

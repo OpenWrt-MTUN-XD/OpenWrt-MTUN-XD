@@ -15,6 +15,20 @@ tun:
   mtu: 1400
 ```
 
+## TUN 栈与生成器联动
+
+生成器可以选 `system / gvisor / mixed / mips` 四种 TUN 栈，默认仍是 `mixed`、`mtu: 1400`。切到 `mips` 时会按栈同步输出对应字段：
+
+| TUN 栈 | 生成器输出 |
+| --- | --- |
+| `system` / `gvisor` / `mixed` | 保持 `mtu: 1400`，不输出 `congestion-controller` |
+| `mips` | 若 MTU 仍是原默认 `1400`，切栈时自动改为 `1492`（常见 PPPoE WAN MTU，可在 MTU 字段按实际 WAN 修改）；并输出 `congestion-controller`，可选 `cubic`（默认）/ `reno` / `bbr` / `bbr3` |
+
+- `mips` 是 mihomo 自研用户态 IP 栈，需要内核 **v1.19.31+**（推荐 v1.19.32+，当前套件内核 1.19.36 已支持）
+- `congestion-controller` 只在 `mips` 栈生效；默认 `cubic`，`bbr` / `bbr3` 可按需尝试
+- 手动改过的 MTU 不会被切栈覆盖；只有仍为默认值时才自动跟随
+- `auto-redirect: true` 时 TCP 由 tproxy 接管、不经过 TUN 栈；`mips` / `congestion-controller` 只作用于走 TUN 的流量（如 UDP / ICMP）
+
 ## auto-route 与 auto-redirect
 
 | 选项 | 作用 |

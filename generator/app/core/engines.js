@@ -451,6 +451,7 @@
     this.auto_detect_interface = true;
     this.strict_route = true;
     this.mtu = 1400;
+    this.congestion_controller = 'cubic';
     this.dns_hijack = ['any:53', 'tcp://any:53'];
     this.dns_listen = DNS_DEFAULTS.listen;
     this.dns_default_ns = DNS_DEFAULTS.defaultNs.slice();
@@ -466,6 +467,7 @@
     this.sniffer_skip_domains = SNIFFER_DEFAULTS.skip.slice();
   }
   SplitEngine.STACKS = ['system', 'gvisor', 'mixed', 'mips'];
+  SplitEngine.CONGESTION_CONTROLLERS = ['cubic', 'reno', 'bbr', 'bbr3'];
 
   /**
    * 智能选择模式下那个 fallback 测速组的名字。
@@ -589,6 +591,11 @@
     A('  strict-route: ' + (this.strict_route ? 'true' : 'false'));
     A('  gso: true');
     A('  gso-max-size: 65536');
+    if (this.stack === 'mips') {
+      var congestion = SplitEngine.CONGESTION_CONTROLLERS.indexOf(this.congestion_controller) !== -1
+        ? this.congestion_controller : 'cubic';
+      A('  congestion-controller: ' + congestion);
+    }
     // 这个值与 mihomo DefaultRawConfig 的默认 inet6-address 完全相同，
     // 显式写出只为阅读清楚；不写内核也会补同一个地址
     if (this.ipv6_enabled && this.ipv6_via_node) {
@@ -1217,7 +1224,7 @@
     'log_level', 'unified_delay', 'tcp_concurrent', 'keep_alive_idle',
     'keep_alive_interval', 'find_process_mode',
     'auto_route', 'auto_redirect', 'auto_detect_interface', 'strict_route',
-    'mtu', 'dns_hijack',
+    'mtu', 'congestion_controller', 'dns_hijack',
     'dns_listen', 'dns_default_ns', 'dns_nameserver', 'dns_proxy_server_ns',
     'dns_direct_ns', 'dns_policy_cn', 'dns_policy_geo',
     'sniffer_enable', 'sniffer_http_ports', 'sniffer_tls_ports',

@@ -105,6 +105,8 @@
       autoDetectInterface: true,
       strictRoute: true,
       mtu: '1400',
+      // 仅 mips 栈输出；上游默认 cubic，可选 reno / bbr / bbr3
+      congestionController: 'cubic',
       dnsHijack: ['any:53', 'tcp://any:53'],
 
       dnsListen: MH.DNS_DEFAULTS.listen,
@@ -204,6 +206,31 @@
     applyListenHint(state);
   }
 
+  /**
+   * 不同 TUN 栈的默认 MTU：
+   * mips 按常见 PPPoE WAN MTU 带出 1492（仍可在界面改），其余栈维持原默认 1400。
+   * 真正的 WAN MTU 因线路而异，这里只做「切栈时的顺手默认」，不充当探测。
+   */
+  var TUN_MTU_DEFAULTS = { system: '1400', gvisor: '1400', mixed: '1400', mips: '1492' };
+
+  function tunMtuDefault(stack) {
+    return TUN_MTU_DEFAULTS[stack] || '1400';
+  }
+
+  /**
+   * 切换 TUN 栈时同步 MTU：只有当前 MTU 还是旧栈的默认值（或空）才跟着换，
+   * 用户手改过的 MTU 保留。界面与测试都走这一处，避免两边各写一套。
+   */
+  function switchTunStack(state, nextStack) {
+    var prevStack = state.stack;
+    if (prevStack === nextStack) return state;
+    if (!state.mtu || String(state.mtu) === tunMtuDefault(prevStack)) {
+      state.mtu = tunMtuDefault(nextStack);
+    }
+    state.stack = nextStack;
+    return state;
+  }
+
   MH.APP_VERSION = APP_VERSION;
   MH.MODES = MODES;
   MH.STORAGE_KEY = STORAGE_KEY;
@@ -225,6 +252,8 @@
   MH.addNodes = addNodes;
   MH.splitRuleTargets = splitRuleTargets;
   MH.loadSettings = loadSettings;
+  MH.tunMtuDefault = tunMtuDefault;
+  MH.switchTunStack = switchTunStack;
   MH.applyListenHint = applyListenHint;
   MH.readListenHint = readListenHint;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

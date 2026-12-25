@@ -614,6 +614,8 @@
     withField('mtu', function () {
       eng.mtu = intInRange(String(state.mtu || '').trim() || '1400', 'MTU');
     });
+    eng.congestion_controller = MH.SplitEngine.CONGESTION_CONTROLLERS.indexOf(state.congestionController) !== -1
+      ? state.congestionController : 'cubic';
     withField('dns-hijack', function () { eng.dns_hijack = hijackItems(state.dnsHijack); });
 
     // DNS
@@ -1573,7 +1575,7 @@
    * 那一整块默认收起，藏起来的改动不能没人知道，所以标题右边要标「N 项已改」。
    */
   var ADV_KEYS = [
-    'stack', 'mtu', 'dnsHijack',
+    'stack', 'mtu', 'congestionController', 'dnsHijack',
     'autoRoute', 'autoRedirect', 'autoDetectInterface', 'strictRoute',
     'dnsListen', 'dnsDefaultNs', 'dnsNameserver', 'dnsProxyServerNs',
     'dnsDirectNs', 'dnsPolicyCn', 'dnsPolicyGeo',
@@ -1601,6 +1603,12 @@
     var n = advChangedCount();
     badge.hidden = !n;
     badge.textContent = n ? n + ' 项已改' : '';
+  }
+
+  /** mips 专属的拥塞控制字段跟着 TUN 栈显示 / 隐藏 */
+  function syncTunStackUI() {
+    var field = $('congestion-field');
+    if (field) field.hidden = state.stack !== 'mips';
   }
 
   /**
@@ -2279,7 +2287,18 @@
     bindCheckbox('redir-host', 'redirHost');
 
     // 分流设置
-    bindInput('stack', 'stack');
+    // TUN 栈切换：MTU 若仍是旧栈默认值则跟着换（mips → 1492），并显示 mips 专属拥塞控制
+    (function () {
+      var stackEl = $('stack');
+      stackEl.value = state.stack;
+      on(stackEl, 'input', function () {
+        MH.switchTunStack(state, stackEl.value);
+        $('mtu').value = state.mtu;
+        syncTunStackUI();
+        renderIpPreview();
+        refresh();
+      });
+    })();
     bindCheckbox('ipv6', 'ipv6', renderMode);
     bindCheckbox('ipv6-node', 'ipv6ViaNode');
     bindCheckbox('webrtc', 'webrtc');
@@ -2365,6 +2384,8 @@
     bindCheckbox('strict-route', 'strictRoute');
     bindCheckbox('ss-uot', 'ssUot');
     bindInput('mtu', 'mtu');
+    bindInput('congestion-controller', 'congestionController');
+    syncTunStackUI();
     bindTextareaList('dns-hijack', 'dnsHijack');
     // DNS
     bindInput('dns-listen', 'dnsListen');

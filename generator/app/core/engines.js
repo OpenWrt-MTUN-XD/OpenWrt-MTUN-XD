@@ -573,7 +573,7 @@
     }
     A('');
     // TUN 输出键序：先参数（mtu / gso / 栈），再接管与 DNS，再到 gso / 严格路由 /
-    // 重定向 / 自动探测；mips 专属拥塞控制紧跟 auto-detect-interface，最后是地址排除
+    // 重定向 / 自动探测，最后是地址排除
     A('tun:');
     A('  mtu: ' + this.mtu);
     A('  gso: true');

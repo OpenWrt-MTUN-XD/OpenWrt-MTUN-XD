@@ -2279,7 +2279,7 @@
     bindCheckbox('redir-host', 'redirHost');
 
     // 分流设置
-    // TUN 栈切换：MTU 若仍是旧栈默认值则跟着换（mips → 1492），并显示 mips 专属拥塞控制
+    // TUN 栈切换：MTU 若仍是旧栈默认值则跟着换（mips → 1492）
     (function () {
       var stackEl = $('stack');
       stackEl.value = state.stack;

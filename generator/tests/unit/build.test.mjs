@@ -417,6 +417,9 @@ describe('buildConfig：选项搬运', () => {
     let tun = yamlOf().tun;
     expect(tun.mtu).toBe(1492);
     expect(tun['congestion-controller']).toBe('bbr');
+    const keys = Object.keys(tun);
+    expect(keys.indexOf('congestion-controller')).toBe(keys.indexOf('auto-detect-interface') + 1);
+    expect(keys.indexOf('dns-hijack')).toBe(keys.indexOf('congestion-controller') + 1);
 
     reset({ mode: 'split', stack: 'mixed', mtu: '1400', congestionController: 'bbr' });
     tun = yamlOf().tun;

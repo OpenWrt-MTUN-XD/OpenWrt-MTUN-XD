@@ -584,6 +584,11 @@
     A('  auto-route: ' + (this.auto_route ? 'true' : 'false'));
     A('  auto-redirect: ' + (this.auto_redirect ? 'true' : 'false'));
     A('  auto-detect-interface: ' + (this.auto_detect_interface ? 'true' : 'false'));
+    if (this.stack === 'mips') {
+      var congestion = SplitEngine.CONGESTION_CONTROLLERS.indexOf(this.congestion_controller) !== -1
+        ? this.congestion_controller : 'cubic';
+      A('  congestion-controller: ' + congestion);
+    }
     A('  dns-hijack:');
     var hijack = listOr(this.dns_hijack, ['any:53', 'tcp://any:53']);
     for (var hi = 0; hi < hijack.length; hi++) A('    - ' + listScalar(hijack[hi]));
@@ -591,11 +596,6 @@
     A('  strict-route: ' + (this.strict_route ? 'true' : 'false'));
     A('  gso: true');
     A('  gso-max-size: 65536');
-    if (this.stack === 'mips') {
-      var congestion = SplitEngine.CONGESTION_CONTROLLERS.indexOf(this.congestion_controller) !== -1
-        ? this.congestion_controller : 'cubic';
-      A('  congestion-controller: ' + congestion);
-    }
     // 这个值与 mihomo DefaultRawConfig 的默认 inet6-address 完全相同，
     // 显式写出只为阅读清楚；不写内核也会补同一个地址
     if (this.ipv6_enabled && this.ipv6_via_node) {

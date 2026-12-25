@@ -259,7 +259,7 @@ ver_base() {
 # 装完要验的几样：命令行、LuCI 菜单、LuCI 的三个 view + 它们的公共件 ——
 # 缺 menu 项时该页 404；缺 view / common.js 时相应页面空白或 404。
 # ⚠️ 定义在这儿（不是装完才用）：判断"要不要装"的时候就得先看它们在不在。
-NEED="/usr/sbin/mtun-xd /etc/init.d/mihomo /usr/share/luci/menu.d/$PKG.json /usr/share/rpcd/acl.d/$PKG.json
+NEED="/usr/sbin/mtun-xd /etc/init.d/mihomo /etc/hotplug.d/iface/90-mtun-xd-wan /usr/share/luci/menu.d/$PKG.json /usr/share/rpcd/acl.d/$PKG.json
       /www/luci-static/resources/mtun-xd/common.js
       /www/luci-static/resources/view/mtun-xd/panel.js
       /www/luci-static/resources/view/mtun-xd/generator.js
@@ -503,7 +503,7 @@ ipk_overlay() {
         echo "✘ 套件：data.tar.gz 内含不安全路径"; return 1
     fi
     tar -xzf "$TMP/ipk/data.tar.gz" -C / || { echo "✘ 套件：铺文件失败"; return 1; }
-    chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo 2>/dev/null
+    chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo /etc/hotplug.d/iface/90-mtun-xd-wan 2>/dev/null
     rm -rf "$TMP/ipk"
     return 0
 }
@@ -626,7 +626,7 @@ fi
 if [ -f /etc/init.d/mihomo.apk-new ]; then
     mv -f /etc/init.d/mihomo.apk-new /etc/init.d/mihomo
 fi
-chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo /etc/init.d/mtun-xd-selfcheck 2>/dev/null
+chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo /etc/init.d/mtun-xd-selfcheck /etc/hotplug.d/iface/90-mtun-xd-wan 2>/dev/null
 /etc/init.d/mtun-xd-selfcheck enable >/dev/null 2>&1 || true
 ui_ok "已安装 luci-app-mtun-xd $(ver_base "$(installed_ver)")"
 

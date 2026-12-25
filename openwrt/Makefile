@@ -75,6 +75,7 @@ define Package/$(PKG_NAME)/install
 	$(CP) $(PKG_BUILD_DIR)/package/. $(1)/
 	chmod 0755 $(1)/usr/sbin/mtun-xd
 	chmod 0755 $(1)/etc/init.d/mihomo $(1)/etc/init.d/mtun-xd-selfcheck
+	chmod 0755 $(1)/etc/hotplug.d/iface/90-mtun-xd-wan
 
 	# 固件专用：首次开机把核心 / 面板 / 配置工具拉齐（单机安装走 install.sh，用不到它）
 	$(INSTALL_DIR) $(1)/etc/init.d $(1)/etc/config

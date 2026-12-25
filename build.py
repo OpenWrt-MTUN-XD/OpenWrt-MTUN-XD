@@ -76,6 +76,7 @@ EXEC = {
     'usr/sbin/mtun-xd': 0o755,
     'etc/init.d/mihomo': 0o755,
     'etc/init.d/mtun-xd-selfcheck': 0o755,
+    'etc/hotplug.d/iface/90-mtun-xd-wan': 0o755,
     'www/luci-static/resources/mtun-xd/common.js': 0o644,
 }
 DEFAULT_MODE = 0o644

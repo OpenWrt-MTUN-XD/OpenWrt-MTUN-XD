@@ -123,6 +123,7 @@ def main():
 
         for rel in ('usr/sbin/mtun-xd', 'etc/init.d/mihomo',
                     'etc/init.d/mtun-xd-selfcheck',
+                    'etc/hotplug.d/iface/90-mtun-xd-wan',
                     'usr/share/luci/menu.d/%s.json' % NAME,
                     'usr/share/rpcd/acl.d/%s.json' % NAME,
                     'usr/share/mtun-xd/mihomo-kwrt-nginx.sh',
@@ -131,6 +132,7 @@ def main():
             check(rel in names, '包里在 %s' % rel)
         for rel in ('usr/sbin/mtun-xd', 'etc/init.d/mihomo',
                     'etc/init.d/mtun-xd-selfcheck',
+                    'etc/hotplug.d/iface/90-mtun-xd-wan',
                     'usr/share/mtun-xd/mihomo-kwrt-nginx.sh',
                     'usr/share/mtun-xd/mihomo-haproxy.sh'):
             if rel in names:
@@ -184,6 +186,15 @@ def main():
         junk = [n for n in names if n.endswith(('.md', '.py', '.mjs', '.test.js'))
                 or '/tests/' in n or n.startswith('tests/')]
         check(not junk, '包里没有开发文件', ','.join(junk[:3]))
+
+        wan_rel = 'etc/hotplug.d/iface/90-mtun-xd-wan'
+        wan_src = ''
+        if wan_rel in dm:
+            wan_src = dat.extractfile(dm[wan_rel]).read().decode('utf-8')
+        check('ifup' in wan_src and 'ifupdate' in wan_src
+              and 'nft add element' in wan_src and 'core-state' in wan_src
+              and 'mihomo restart' in wan_src,
+              'WAN hotplug guard 在地址变化时补 mihomo 本地地址集合，失败才重启')
 
     # N-12/N-13/N-17/N-18：状态三分支、失败原因、禁用态类名
     ui_src = open(os.path.join(ROOT, 'package/www/luci-static/resources/view/mtun-xd/upgrade.js'),
@@ -600,6 +611,9 @@ def main():
     check('NGINX_PREV' in cli and 'mv -f "$NGINX_PREV" "$NGINX_LOC"' in cli,
           'uninstall 会处理 nginx 遗留的 locations 与备份')
     check('rm -rf "$TMP"' in cli, 'uninstall 会清运行期暂存目录（prerm 路径）')
+    check('/etc/hotplug.d/iface/90-mtun-xd-wan' in cli
+          and '/tmp/mtun-xd-wan-guard.lock' in cli,
+          'uninstall 包登记丢失时会清 WAN guard 与锁文件')
     # 核心 / 面板从官方 Release 下载前拿到 digest，第三方镜像也必须逐份校验
     check('release_asset_sha()' in cli and 'dl <github 路径> <落地文件> [期望 SHA-256]' in cli,
           '下载支持 SHA-256 校验')

@@ -23,6 +23,7 @@ FILES="
 $ROOT/package/usr/sbin/mtun-xd
 $ROOT/package/etc/init.d/mihomo
 $ROOT/package/etc/init.d/mtun-xd-selfcheck
+$ROOT/package/etc/hotplug.d/iface/90-mtun-xd-wan
 $ROOT/install.sh
 $ROOT/deploy/mihomo-haproxy.sh
 $ROOT/deploy/mihomo-kwrt-nginx.sh

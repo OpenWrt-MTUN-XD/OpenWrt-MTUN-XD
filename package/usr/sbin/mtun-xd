@@ -2814,7 +2814,7 @@ uninstall_all() {
 
     ui_step "2/4 删除核心"
     rm -f "$BIN" "$BIN.bak"
-    rm -f /tmp/mtun-xd.log* /tmp/mtun-xd.done 2>/dev/null
+    rm -f /tmp/mtun-xd.log* /tmp/mtun-xd.done /tmp/mtun-xd-wan-guard.lock 2>/dev/null
     rm -rf /tmp/mtun-xd.self.* /tmp/mtun-xd.install.lock /tmp/mtun-xd-apply.lock /tmp/mtun-xd.pkg-only 2>/dev/null
     ui_ok "核心已删除"
 
@@ -2916,6 +2916,7 @@ uninstall_all() {
             rm -f /usr/share/luci/menu.d/luci-app-mtun-xd.json \
                   /usr/share/rpcd/acl.d/luci-app-mtun-xd.json \
                   /etc/init.d/mihomo /etc/init.d/mtun-xd-selfcheck \
+                  /etc/hotplug.d/iface/90-mtun-xd-wan \
                   /etc/rc.d/S99mihomo /etc/rc.d/K10mihomo \
                   /etc/rc.d/S99mtun-xd-selfcheck
             rm -rf /usr/share/mtun-xd /www/luci-static/resources/mtun-xd

@@ -74,7 +74,7 @@ jobs:
         run: bun test tests/unit
       - name: 静态检查（shell / 语法 / 文档 / 锁 / 环境）
         run: |
-          # 走统一脚本：15 个 shell 全覆盖（以后加文件不用改 CI）
+          # 走统一脚本：16 个 shell 全覆盖（以后加文件不用改 CI）
           sh tools/check-shell.sh
           # 发出去的四个前端文件必须能过语法检查
           node --check package/www/luci-static/resources/mtun-xd/common.js

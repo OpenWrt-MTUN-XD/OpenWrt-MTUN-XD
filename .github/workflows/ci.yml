@@ -34,7 +34,7 @@ jobs:
         run: node worker/test.mjs
       - name: shell 语法
         run: |
-          # 走统一脚本：15 个 shell 全覆盖（以后加文件不用改 CI）
+          # 走统一脚本：16 个 shell 全覆盖（以后加文件不用改 CI）
           # -S error 是硬门禁；warning（如 SC3043 local）只打印，不阻塞
           sh tools/check-shell.sh
           sh -n generator/deploy/mihomo-sub

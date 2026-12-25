@@ -7,7 +7,7 @@
 # ── 0) 先补执行位 ─────────────────────────────────────────────────────────
 # ⚠️ 包是在 Windows 上编的，tar 里那个权限不可靠（见过 0664）→ 装完必须自己补上，
 #    不然下面那句 -x 判断直接跳过，整套都不会装。
-chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo /etc/init.d/mtun-xd-selfcheck 2>/dev/null
+chmod +x /usr/sbin/mtun-xd /etc/init.d/mihomo /etc/init.d/mtun-xd-selfcheck /etc/hotplug.d/iface/90-mtun-xd-wan 2>/dev/null
 
 # ── 0.5) 视图文件自愈：menu.d 里是**带戳**文件名，缺了会整页 404 ─────────────
 # 症状：点菜单空白 / 「更新」按钮没反应 —— 其实是 view 或它 require 的模块取不到。

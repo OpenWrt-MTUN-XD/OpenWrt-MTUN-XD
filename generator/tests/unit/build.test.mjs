@@ -365,7 +365,13 @@ describe('buildConfig：选项搬运', () => {
 
   test('TUN 栈传到了引擎', () => {
     reset({ mode: 'split', stack: 'gvisor' });
-    expect(yamlOf().tun.stack).toBe('gvisor');
+    const tun = yamlOf().tun;
+    expect(tun.stack).toBe('gvisor');
+    expect(Object.keys(tun)).toEqual([
+      'mtu', 'gso', 'stack', 'enable', 'auto-route', 'dns-hijack',
+      'gso-max-size', 'strict-route', 'auto-redirect', 'auto-detect-interface',
+      'route-exclude-address',
+    ]);
   });
 
   test('WebRTC 开关两种模式都生效；回国模式下 stun 走默认出口', () => {
@@ -417,9 +423,11 @@ describe('buildConfig：选项搬运', () => {
     let tun = yamlOf().tun;
     expect(tun.mtu).toBe(1492);
     expect(tun['congestion-controller']).toBe('bbr');
-    const keys = Object.keys(tun);
-    expect(keys.indexOf('congestion-controller')).toBe(keys.indexOf('auto-detect-interface') + 1);
-    expect(keys.indexOf('dns-hijack')).toBe(keys.indexOf('congestion-controller') + 1);
+    expect(Object.keys(tun)).toEqual([
+      'mtu', 'gso', 'stack', 'enable', 'auto-route', 'dns-hijack',
+      'gso-max-size', 'strict-route', 'auto-redirect', 'auto-detect-interface',
+      'congestion-controller', 'route-exclude-address',
+    ]);
 
     reset({ mode: 'split', stack: 'mixed', mtu: '1400', congestionController: 'bbr' });
     tun = yamlOf().tun;

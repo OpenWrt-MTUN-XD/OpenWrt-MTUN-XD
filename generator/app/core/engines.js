@@ -574,14 +574,19 @@
       A('  asn: "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb"');
     }
     A('');
-    // 字段顺序按官方 tun 模板：
-    // enable → stack → auto-route → auto-redirect → auto-detect-interface
-    // → dns-hijack → device → mtu → strict-route → gso → inet6-address
-    // → route-exclude-address
+    // TUN 输出键序：先参数（mtu / gso / 栈），再接管与 DNS，再到 gso / 严格路由 /
+    // 重定向 / 自动探测；mips 专属拥塞控制紧跟 auto-detect-interface，最后是地址排除
     A('tun:');
-    A('  enable: true');
+    A('  mtu: ' + this.mtu);
+    A('  gso: true');
     A('  stack: ' + this.stack);
+    A('  enable: true');
     A('  auto-route: ' + (this.auto_route ? 'true' : 'false'));
+    A('  dns-hijack:');
+    var hijack = listOr(this.dns_hijack, ['any:53', 'tcp://any:53']);
+    for (var hi = 0; hi < hijack.length; hi++) A('    - ' + listScalar(hijack[hi]));
+    A('  gso-max-size: 65536');
+    A('  strict-route: ' + (this.strict_route ? 'true' : 'false'));
     A('  auto-redirect: ' + (this.auto_redirect ? 'true' : 'false'));
     A('  auto-detect-interface: ' + (this.auto_detect_interface ? 'true' : 'false'));
     if (this.stack === 'mips') {
@@ -589,13 +594,6 @@
         ? this.congestion_controller : 'cubic';
       A('  congestion-controller: ' + congestion);
     }
-    A('  dns-hijack:');
-    var hijack = listOr(this.dns_hijack, ['any:53', 'tcp://any:53']);
-    for (var hi = 0; hi < hijack.length; hi++) A('    - ' + listScalar(hijack[hi]));
-    A('  mtu: ' + this.mtu);
-    A('  strict-route: ' + (this.strict_route ? 'true' : 'false'));
-    A('  gso: true');
-    A('  gso-max-size: 65536');
     // 这个值与 mihomo DefaultRawConfig 的默认 inet6-address 完全相同，
     // 显式写出只为阅读清楚；不写内核也会补同一个地址
     if (this.ipv6_enabled && this.ipv6_via_node) {

@@ -6,13 +6,25 @@ MTUN-XD 默认生成开启 TUN 的配置：
 
 ```yaml
 tun:
-  enable: true
+  mtu: 1400
+  gso: true
   stack: mixed
+  enable: true
   auto-route: true
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+  gso-max-size: 65536
+  strict-route: true
   auto-redirect: true
   auto-detect-interface: true
-  strict-route: true
-  mtu: 1400
+  route-exclude-address:
+    - fc00::/7
+    - fe80::/10
+    - 10.0.0.0/8
+    - 100.64.0.0/10
+    - 172.16.0.0/12
+    - 192.168.0.0/16
 ```
 
 ## TUN 栈与生成器联动

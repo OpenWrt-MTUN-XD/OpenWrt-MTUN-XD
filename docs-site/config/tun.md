@@ -14,8 +14,8 @@ tun:
   dns-hijack:
     - any:53
     - tcp://any:53
-  gso-max-size: 65536
   strict-route: true
+  gso-max-size: 65536
   auto-redirect: true
   auto-detect-interface: true
   route-exclude-address:

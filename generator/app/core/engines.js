@@ -585,8 +585,8 @@
     A('  dns-hijack:');
     var hijack = listOr(this.dns_hijack, ['any:53', 'tcp://any:53']);
     for (var hi = 0; hi < hijack.length; hi++) A('    - ' + listScalar(hijack[hi]));
-    A('  gso-max-size: 65536');
     A('  strict-route: ' + (this.strict_route ? 'true' : 'false'));
+    A('  gso-max-size: 65536');
     A('  auto-redirect: ' + (this.auto_redirect ? 'true' : 'false'));
     A('  auto-detect-interface: ' + (this.auto_detect_interface ? 'true' : 'false'));
     if (this.stack === 'mips') {

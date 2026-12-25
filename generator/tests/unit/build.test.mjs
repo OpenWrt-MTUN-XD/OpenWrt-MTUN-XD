@@ -369,7 +369,7 @@ describe('buildConfig：选项搬运', () => {
     expect(tun.stack).toBe('gvisor');
     expect(Object.keys(tun)).toEqual([
       'mtu', 'gso', 'stack', 'enable', 'auto-route', 'dns-hijack',
-      'gso-max-size', 'strict-route', 'auto-redirect', 'auto-detect-interface',
+      'strict-route', 'gso-max-size', 'auto-redirect', 'auto-detect-interface',
       'route-exclude-address',
     ]);
   });
@@ -425,7 +425,7 @@ describe('buildConfig：选项搬运', () => {
     expect(tun['congestion-controller']).toBe('bbr');
     expect(Object.keys(tun)).toEqual([
       'mtu', 'gso', 'stack', 'enable', 'auto-route', 'dns-hijack',
-      'gso-max-size', 'strict-route', 'auto-redirect', 'auto-detect-interface',
+      'strict-route', 'gso-max-size', 'auto-redirect', 'auto-detect-interface',
       'congestion-controller', 'route-exclude-address',
     ]);
 

@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/main/docs/assets/banner.jpg" alt="MTUN-XD"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD@main/docs/assets/banner.jpg" alt="MTUN-XD"></p>
 
 <h1 align="center">MTUN-XD</h1>
 
@@ -54,7 +54,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 ### Screenshot
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/main/docs/panel-2026.png" alt="MetaCubeXD dashboard" width="100%">
+  <img src="https://cdn.jsdelivr.net/gh/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD@main/docs/panel-2026.png" alt="MetaCubeXD dashboard" width="100%">
 </p>
 
 <p align="center"><sub>Dashboard: live traffic, memory and connections; proxy, rule and connection management</sub></p>

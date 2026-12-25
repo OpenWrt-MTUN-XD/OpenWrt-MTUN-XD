@@ -701,7 +701,7 @@ def main():
     conn_labels = re.findall(r"label: '([^']+)', icon:", common)
     check('connTests: function' in common and 'this.connTests();' in common
           and "document.querySelector('#tabmenu ul.tabs')" in common
-          and conn_labels == ['百度连接', '谷歌连接', 'GitHub连接']
+          and conn_labels == ['百度', '谷歌', 'GitHub']
           and 'var autoRun = function (li)' in common and 'autoRun(li);' in common
           and "fs.exec(SCRIPT, ['nettest'])" in common
           and "fs.exec(SCRIPT, ['nettest', it.key])" in common

@@ -1,5 +1,10 @@
 # 变更记录
 
+## 1.1.22
+
+- **问题修复**：配置生成器 `fake-ip-filter` 新增 `geosite:pinduoduo` 及 `localhost.qq.com`、`localhost.sina.com`、`localhost.sina.com.cn`、`localhost.bytedance.com`，避免拼多多等客户端本地回环域名被 fake-ip 接管后连回路由器本机导致连接失败
+- **配置输出**：`fake-ip-filter` 按本地回环域名、GeoSite 分类、节点域名分组并空行分隔，便于排查
+
 ## 1.1.21
 
 - **功能优化**：配置生成器默认 TUN 栈改为 `mips`（需内核 v1.19.31+），选项顺序调整为 mips / mixed / system / gvisor；MTU 默认同步为 1492，其余栈默认 1400，可按实际 WAN 合理调整

@@ -40,7 +40,7 @@ MTUN-XD 不以功能堆叠为目标，而是优先保证稳定性、可控性与
 python tests/test_package.py      # 312 项打包自检（含视图自愈、脚本约定）
 sh tests/test_compat_env.sh       # 精简 BusyBox / 缺 applet 模拟回归
 sh tests/test_apply_revision.sh   # 载入配置 revision 乐观锁 / 写锁回归
-bun test generator/tests/unit     # 554 项单元测试（含 Golden 基线逐字节比对）
+bun test generator/tests/unit     # 556 项单元测试（含 Golden 基线逐字节比对）
 sh tools/check-shell.sh           # shell 语法检查
 sh tools/check-test-env.sh        # 本机测试环境自检（缺 jq/openssl/pgrep 单独说明）
 ```

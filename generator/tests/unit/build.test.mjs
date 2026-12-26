@@ -340,19 +340,21 @@ describe('buildConfig：选项搬运', () => {
   test('fake-ip-filter 覆盖 GeoSite 分类与本地回环域名，不保留手写 wildcard', () => {
     reset({ mode: 'split' });
     const full = yamlOf().dns['fake-ip-filter'];
-    expect(full.slice(0, 6)).toEqual([
+    expect(full).toEqual([
+      'localhost.qq.com', 'localhost.sina.com',
+      'localhost.sina.com.cn', 'localhost.bytedance.com',
       'geosite:xiaomi', 'geosite:private', 'geosite:pinduoduo',
       'geosite:category-ntp', 'geosite:category-stun', 'geosite:connectivity-check',
     ]);
-    expect(full.slice(6)).toEqual([
-      'localhost.sina.com', 'localhost.sina.com.cn',
-      'localhost.bytedance.com', 'localhost.qq.com',
-    ]);
     expect(full.filter((x) => x.startsWith('+.') || x.includes('*'))).toEqual([]);
+    const text = MH.ui.buildConfig();
+    expect(text).toContain("    - 'localhost.bytedance.com'\n\n    - 'geosite:xiaomi'");
 
     reset({ mode: 'oneip', oneipMainland: true });
-    // 一机一IP 会在分类/本地域名之后追加节点域名；前缀必须与默认列表一致
-    expect(yamlOf().dns['fake-ip-filter'].slice(0, full.length)).toEqual(full);
+    // 一机一IP 会在分类之后追加节点域名；前缀必须与默认列表一致
+    const mainlandText = MH.ui.buildConfig();
+    expect(MH.yamlLoad(mainlandText).dns['fake-ip-filter'].slice(0, full.length)).toEqual(full);
+    expect(mainlandText).toContain("    - 'geosite:connectivity-check'\n\n    # 节点 域名");
 
     reset({ mode: 'split', redirHost: true });
     expect(yamlOf().dns['fake-ip-filter']).toBeUndefined();

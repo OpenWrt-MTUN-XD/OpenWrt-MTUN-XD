@@ -35,23 +35,21 @@
    */
   var DEFAULT_REDIR_HOST = false;
 
-  // fake-ip-filter 使用官方 GeoSite 分类覆盖内网/loopback（微信、QQ 本地登录域名）、拼多多、
-  // NTP、STUN、小米与联网检测/Captive Portal；再补少量 GeoSite 未覆盖的客户端本地回环域名。
-  // 实现/国内模式一致；代理节点域名仍按实际节点动态追加在名单末尾。
+  // fake-ip-filter 先用精确域名覆盖 GeoSite 未收录的客户端本地回环域名，再用官方 GeoSite
+  // 分类覆盖内网/loopback（微信、QQ 本地登录域名）、拼多多、NTP、STUN、小米与联网检测；
+  // 实现/国内模式一致；代理节点域名仍按实际节点动态追加在名单末尾，各组之间空一行便于排查。
+  // 以下域名公网解析到 127.0.0.1（localhost.qq.com 为 0.0.0.1），属于客户端本地服务；
+  // geosite:private 未覆盖，若走 fake-ip 会被带回路由器本地拨号而失败。
+  var FAKE_IP_FILTER_LOCAL_DOMAINS = [
+    'localhost.qq.com',
+    'localhost.sina.com',
+    'localhost.sina.com.cn',
+    'localhost.bytedance.com'
+  ];
   var FAKE_IP_FILTER_CATEGORIES = [
     'geosite:xiaomi', 'geosite:private', 'geosite:pinduoduo',
     'geosite:category-ntp', 'geosite:category-stun', 'geosite:connectivity-check'
   ];
-  // 以下域名公网解析到 127.0.0.1（localhost.qq.com 为 0.0.0.1），属于客户端本地服务；
-  // geosite:private 未覆盖，若走 fake-ip 会被带回路由器本地拨号而失败。
-  var FAKE_IP_FILTER_LOCAL_DOMAINS = [
-    'localhost.sina.com',
-    'localhost.sina.com.cn',
-    'localhost.bytedance.com',
-    'localhost.qq.com'
-  ];
-  var FAKE_IP_FILTER_FULL = FAKE_IP_FILTER_CATEGORIES.concat(FAKE_IP_FILTER_LOCAL_DOMAINS);
-  var FAKE_IP_FILTER_MAINLAND = FAKE_IP_FILTER_CATEGORIES.concat(FAKE_IP_FILTER_LOCAL_DOMAINS);
 
   // 代理组健康检查地址，按出口位置二选一：
   //   出国（普通分流 / 全局代理）→ INTERL：内核与面板的默认值，海外节点就近命中 Google 边缘。
@@ -631,8 +629,13 @@
       A('  fake-ip-range: 198.18.0.1/16');
       if (!this.mainland) A('  fake-ip-filter-mode: blacklist');
       A('  fake-ip-filter:');
-      var filters = this.mainland ? FAKE_IP_FILTER_MAINLAND : FAKE_IP_FILTER_FULL;
-      for (var fi = 0; fi < filters.length; fi++) A("    - '" + filters[fi] + "'");
+      for (var li = 0; li < FAKE_IP_FILTER_LOCAL_DOMAINS.length; li++) {
+        A("    - '" + FAKE_IP_FILTER_LOCAL_DOMAINS[li] + "'");
+      }
+      A('');
+      for (var fi = 0; fi < FAKE_IP_FILTER_CATEGORIES.length; fi++) {
+        A("    - '" + FAKE_IP_FILTER_CATEGORIES[fi] + "'");
+      }
       var nodeDomains = active.length ? extractDomains(active) : [];
       if (nodeDomains.length) {
         // 全是 IP 节点时一个域名都没有：空挂一个 "# 节点域名" 注释比不写还难看

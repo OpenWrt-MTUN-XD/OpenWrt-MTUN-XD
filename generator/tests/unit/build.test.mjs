@@ -1131,6 +1131,17 @@ describe('buildConfig：进阶参数', () => {
     expect(MH.yamlLoad(text).tun['dns-hijack']).toEqual(['any:53']);
   });
 
+  test('自动路由关闭时强制输出 auto-redirect: false', () => {
+    reset({ mode: 'split', autoRoute: false, autoRedirect: true });
+    let text = MH.ui.buildConfig();
+    expect(text).toContain('  auto-route: false');
+    expect(text).toContain('  auto-redirect: false');
+
+    reset({ mode: 'split', autoRoute: true, autoRedirect: true });
+    text = MH.ui.buildConfig();
+    expect(text).toContain('  auto-redirect: true');
+  });
+
   test('保活间隔固定 30 秒：旧的 keepAliveInterval state 值不再生效', () => {
     reset({ mode: 'split', keepAliveInterval: '11' });
     expect(MH.ui.buildConfig()).toContain('keep-alive-interval: 30');

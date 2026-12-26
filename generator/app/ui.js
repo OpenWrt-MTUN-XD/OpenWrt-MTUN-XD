@@ -607,7 +607,7 @@
 
     // TUN
     eng.auto_route = !!state.autoRoute;
-    eng.auto_redirect = !!state.autoRedirect;
+    eng.auto_redirect = eng.auto_route && !!state.autoRedirect;
     eng.auto_detect_interface = !!state.autoDetectInterface;
     eng.strict_route = !!state.strictRoute;
     eng.ss_uot = !!state.ssUot;
@@ -676,6 +676,12 @@
     $('auto-select-hint').textContent = '勾选：已知节点自动创建自动优选组';
     // 成员框跟着一起刷新（藏/显、节点增减、黑名单清理都在里面）
     renderAutoPool();
+
+    // 自动重定向依赖自动路由：关闭自动路由时同步取消并禁用
+    var redirectOff = !state.autoRoute;
+    if (redirectOff) state.autoRedirect = false;
+    $('auto-redirect').disabled = redirectOff;
+    $('auto-redirect').checked = !redirectOff && !!state.autoRedirect;
 
     // IPv6：一机一IP 按 IPv4 源 IP 分流，引擎里恒关 —— 那一格直接不显示。
     // state.ipv6 不动，切回精准分流就照原样恢复。

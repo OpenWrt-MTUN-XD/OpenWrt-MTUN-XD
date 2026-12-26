@@ -331,3 +331,11 @@ describe('单栈 IPv6 走节点出口', () => {
     expect(makeSplit({ ipv6_enabled: false, ipv6_via_node: true }).generate()).not.toContain('inet6-address:');
   });
 });
+
+describe('auto-redirect 依赖 auto-route', () => {
+  test('auto_route 关闭时强制输出 auto-redirect: false', () => {
+    const y = MH.yamlLoad(makeSplit({ auto_route: false, auto_redirect: true }).generate());
+    expect(y.tun['auto-route']).toBe(false);
+    expect(y.tun['auto-redirect']).toBe(false);
+  });
+});

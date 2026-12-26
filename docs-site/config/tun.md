@@ -51,6 +51,8 @@ tun:
 
 `auto-redirect` 仅 Linux 支持，依赖 nftables 或 iptables，并要求 `auto-route: true`。
 
+配置工具中关闭「自动路由」时会自动取消并禁用「自动重定向」；生成器兜底输出 `auto-redirect: false`。
+
 ## 常见启动失败
 
 ```text

@@ -337,17 +337,22 @@ describe('buildConfig：选项搬运', () => {
     ]);
   });
 
-  test('fake-ip-filter 用 5 个 GeoSite 分类，不再保留手写 wildcard', () => {
+  test('fake-ip-filter 覆盖 GeoSite 分类与本地回环域名，不保留手写 wildcard', () => {
     reset({ mode: 'split' });
     const full = yamlOf().dns['fake-ip-filter'];
-    expect(full.slice(0, 5)).toEqual([
-      'geosite:xiaomi', 'geosite:private', 'geosite:category-ntp',
-      'geosite:category-stun', 'geosite:connectivity-check',
+    expect(full.slice(0, 6)).toEqual([
+      'geosite:xiaomi', 'geosite:private', 'geosite:pinduoduo',
+      'geosite:category-ntp', 'geosite:category-stun', 'geosite:connectivity-check',
+    ]);
+    expect(full.slice(6)).toEqual([
+      'localhost.sina.com', 'localhost.sina.com.cn',
+      'localhost.bytedance.com', 'localhost.qq.com',
     ]);
     expect(full.filter((x) => x.startsWith('+.') || x.includes('*'))).toEqual([]);
 
     reset({ mode: 'oneip', oneipMainland: true });
-    expect(yamlOf().dns['fake-ip-filter'].slice(0, 5)).toEqual(full.slice(0, 5));
+    // 一机一IP 会在分类/本地域名之后追加节点域名；前缀必须与默认列表一致
+    expect(yamlOf().dns['fake-ip-filter'].slice(0, full.length)).toEqual(full);
 
     reset({ mode: 'split', redirHost: true });
     expect(yamlOf().dns['fake-ip-filter']).toBeUndefined();

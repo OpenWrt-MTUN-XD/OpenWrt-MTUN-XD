@@ -35,15 +35,23 @@
    */
   var DEFAULT_REDIR_HOST = false;
 
-  // fake-ip-filter 只保留 5 个 GeoSite 分类：内网/loopback（含微信 localhost.weixin.qq.com）、
-  // NTP、STUN、小米与联网检测/Captive Portal。分类由 GeoSite 数据统一维护；实现/国内模式一致；
-  // 代理节点域名仍按实际节点动态追加在名单末尾。
+  // fake-ip-filter 使用官方 GeoSite 分类覆盖内网/loopback（微信、QQ 本地登录域名）、拼多多、
+  // NTP、STUN、小米与联网检测/Captive Portal；再补少量 GeoSite 未覆盖的客户端本地回环域名。
+  // 实现/国内模式一致；代理节点域名仍按实际节点动态追加在名单末尾。
   var FAKE_IP_FILTER_CATEGORIES = [
-    'geosite:xiaomi', 'geosite:private', 'geosite:category-ntp',
-    'geosite:category-stun', 'geosite:connectivity-check'
+    'geosite:xiaomi', 'geosite:private', 'geosite:pinduoduo',
+    'geosite:category-ntp', 'geosite:category-stun', 'geosite:connectivity-check'
   ];
-  var FAKE_IP_FILTER_FULL = FAKE_IP_FILTER_CATEGORIES;
-  var FAKE_IP_FILTER_MAINLAND = FAKE_IP_FILTER_CATEGORIES;
+  // 以下域名公网解析到 127.0.0.1（localhost.qq.com 为 0.0.0.1），属于客户端本地服务；
+  // geosite:private 未覆盖，若走 fake-ip 会被带回路由器本地拨号而失败。
+  var FAKE_IP_FILTER_LOCAL_DOMAINS = [
+    'localhost.sina.com',
+    'localhost.sina.com.cn',
+    'localhost.bytedance.com',
+    'localhost.qq.com'
+  ];
+  var FAKE_IP_FILTER_FULL = FAKE_IP_FILTER_CATEGORIES.concat(FAKE_IP_FILTER_LOCAL_DOMAINS);
+  var FAKE_IP_FILTER_MAINLAND = FAKE_IP_FILTER_CATEGORIES.concat(FAKE_IP_FILTER_LOCAL_DOMAINS);
 
   // 代理组健康检查地址，按出口位置二选一：
   //   出国（普通分流 / 全局代理）→ INTERL：内核与面板的默认值，海外节点就近命中 Google 边缘。

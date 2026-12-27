@@ -432,10 +432,11 @@ def main():
         and "coreAct(coreState === 'running' ? 'core-stop' : 'core-start');" in upg
         and '.mh-core-btn{min-width:104px;gap:10px;}' in upg
         and '.mh-core-dot{width:15px;height:15px;border-radius:50%' in upg
-        and '.mh-core-btn[data-state="running"]{background:color-mix(in srgb,var(--mh-ok) 72%,black);}' in upg
+        and '.mh-core-btn[data-state="running"]{background:var(--mh-btn-run,#15803d);}' in upg
         and '.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' in upg
         and '.mh-core-dot.is-running{background:var(--mh-btn-stop,#c03f3d);}' in upg
         and '.mh-core-dot.is-stopped{background:var(--mh-btn-start,#1b66bd);}' in upg
+        and '--mh-btn-run:#15803d' in css
         and '▶  启动服务' not in upg and '■  停止服务' not in upg
         and 'btnStart' not in upg and 'btnStop' not in upg,
         '维护中心单按钮：「启动/停止 + 状态圆点 + 服务」，底色表状态、圆点表动作，按运行态切换文案/颜色/命令')

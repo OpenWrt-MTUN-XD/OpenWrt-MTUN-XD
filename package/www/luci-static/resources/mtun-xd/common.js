@@ -291,7 +291,7 @@ return baseclass.extend({
 				'--mh-busy:#409EFF;--mh-busy-bg:rgba(64,158,255,.16);' +
 				'--mh-err:#F56C6C;--mh-err-bg:rgba(245,108,108,.16);' +
 				'--mh-warn:#E6A23C;--mh-warn-bg:rgba(230,162,60,.16);' +
-				'--mh-btn-primary:#1b66bd;--mh-btn-start:#1b66bd;--mh-btn-stop:#c03f3d;--mh-btn-fg:#ffffff;' +
+				'--mh-btn-primary:#1b66bd;--mh-btn-start:#1b66bd;--mh-btn-stop:#c03f3d;--mh-btn-run:#15803d;--mh-btn-fg:#ffffff;' +
 				'--mh-btn-core-1:#1b66bd;--mh-btn-core-2:#155fa8;' +
 				'--mh-btn-ui-1:#6b3fc0;--mh-btn-ui-2:#5a32a8;' +
 				'--mh-btn-console-1:#9a5f00;--mh-btn-console-2:#7d4a00;' +

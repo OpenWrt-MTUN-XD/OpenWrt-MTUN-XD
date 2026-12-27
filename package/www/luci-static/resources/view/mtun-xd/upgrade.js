@@ -362,7 +362,7 @@ return view.extend({
 			'font-weight:600;font-family:inherit;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.10);' +
 			'transition:transform .16s,box-shadow .16s,opacity .16s;}' +
 			'.mh-core-btn{min-width:104px;gap:10px;}' +
-			'.mh-core-btn[data-state="running"]{background:color-mix(in srgb,var(--mh-ok) 72%,black);}' +
+			'.mh-core-btn[data-state="running"]{background:var(--mh-btn-run,#15803d);}' +
 			'.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' +
 			'.mh-core-dot{width:15px;height:15px;border-radius:50%;display:inline-block;flex:none;' +
 			'background:var(--mh-idle);box-shadow:0 0 0 2px rgba(255,255,255,.24);transition:background .16s;}' +

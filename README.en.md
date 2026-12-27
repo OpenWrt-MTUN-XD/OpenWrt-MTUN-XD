@@ -32,7 +32,7 @@ predictable behaviour.
 - **Clear boundaries** — does not restart the core or delete files without user approval (except the WAN address-set repair fallback); control stays with the user.
 - **Restrained defaults** — ad blocking is off by default; no unnecessary runtime variables.
 - **Reliable deployment** — GEO data is pre-installed, reducing reliance on internet access during the first startup.
-- **Verifiable quality** — 312 self-checks and Golden baselines help verify changes.
+- **Verifiable quality** — 313 self-checks and Golden baselines help verify changes.
 - **User-controlled node sources** — no subscription hosting or automatic fetching; the node source stays in your hands.
 
 > Predictable behaviour, auditable changes, dependable operation.
@@ -40,10 +40,11 @@ predictable behaviour.
 ### Quality checks
 
 ```sh
-python tests/test_package.py      # 312 packaging checks (views, scripts, conventions)
+python tests/test_package.py      # 313 packaging checks (views, scripts, conventions)
 sh tests/test_compat_env.sh       # minimal BusyBox / missing-applet simulation regression
 sh tests/test_apply_revision.sh   # config apply revision optimistic-lock regression
-bun test generator/tests/unit     # 560 unit tests, including byte-exact Golden baselines
+sh tests/test_apply_net.sh        # WAN environment probe (GET ?net=1) regression
+bun test generator/tests/unit     # 564 unit tests, including byte-exact Golden baselines
 sh tools/check-shell.sh           # shell syntax check
 sh tools/check-test-env.sh        # local test environment check (missing jq/openssl/pgrep)
 ```

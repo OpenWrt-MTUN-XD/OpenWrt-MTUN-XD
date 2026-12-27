@@ -111,6 +111,39 @@
   }
 
   /**
+   * 只读读取 WAN 环境（GET ?net=1，Bearer secret）：默认路由设备的 MTU 最小值 + 是否有 IPv6 默认路由。
+   * 页面先用静态经验值渲染，拿到结果后交给 ui.setNetEnv 刷新；失败 / 旧接口 / 无权限都静默忽略，
+   * 保持回退，不弹错。
+   */
+  function fetchNetEnv(url, secret) {
+    var AC = root.AbortController;
+    var ac = AC ? new AC() : null;
+    var timer = ac ? root.setTimeout(function () { ac.abort(); }, 8000) : null;
+    var done = function () { if (timer) root.clearTimeout(timer); };
+    return root.fetch(url + '?net=1', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { 'Authorization': 'Bearer ' + secret },
+      signal: ac ? ac.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (body) {
+        done();
+        if (!r.ok) return null;
+        var info;
+        try { info = JSON.parse(body); } catch (e) { return null; }
+        if (!info || typeof info !== 'object') return null;
+        if (root.MH && root.MH.ui && typeof root.MH.ui.setNetEnv === 'function') {
+          root.MH.ui.setNetEnv(info);
+        }
+        return info;
+      });
+    }).catch(function () {
+      done();
+      return null;
+    });
+  }
+
+  /**
    * 读取路由器上当前生效的 config.yaml（GET ?dump=1，Bearer secret）。
    * 只读、禁止缓存；内容含凭据，必须与写盘同一道鉴权。
    */
@@ -496,6 +529,8 @@
     var cfg = { secret: secret };
     findCgi(d.base).then(function (url) {
       if (!url) { install(cfg, url); return; }
+      // 与 revision 并行；失败静默，页面保持静态回退。
+      fetchNetEnv(url, secret);
       fetchRevision(url, secret).then(function (rev) {
         cfg.revision = rev;
         install(cfg, url);

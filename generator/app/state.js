@@ -232,55 +232,113 @@
   /**
    * MTU / IPv6 建议 —— 只读提示，不修改 state。
    *
-   * 浏览器端拿不到 WAN 的真实 MTU / IPv6 可用性，所以这里只按「当前 TUN 栈 + 导入节点类型」
-   * 给静态经验建议（协议栈与链路 MTU 是两个维度，不是强制值）：
-   *   · mips 且不含 QUIC/UDP 节点：1492（常规网络均衡值）
-   *   · 含 QUIC/UDP 节点：1400（兼容优先，给外层封装留余量）
-   *   · mixed / system / gvisor：1400（非 mips 栈保守值）
-   *   · 精准分流：推荐 IPv6 双栈（启用 IPv6、关闭单栈 IPv6 走节点）；一机一IP 恒关 IPv6，不提示
+   * 网络环境来自只读的 GET ?net=1（apply.js 拿到后经 ui.setNetEnv 刷新）；拿不到时回退静态经验值：
+   *   · WAN MTU 取 IPv4 / IPv6 默认路由设备 MTU 的最小值（只接受 1280–1500，否则视为未知）
+   *   · 只用实际写入配置的节点判断外层 QUIC/UDP（与 SplitEngine._activeProxies() 同源；
+   *     一机一IP 全部节点参与；识别失败时保守退回全部导入节点）
+   *   · 外层 QUIC/UDP = 现有类型清单 + 规范化后的 net/network === quic；
+   *     不拿 udp / udp-over-tcp / ip-version 改 MTU 分类
+   *   · mips 且无 QUIC/UDP 外层：WAN 已知用 wan_mtu（1500 合法），未知用 1492；
+   *     含 QUIC/UDP 外层或非 mips 栈：min(wan_mtu, 1400)，未知用 1400
+   *   · IPv6：WAN 未知沿用旧静态建议；WAN 有 IPv6 仍推荐普通双栈；WAN 无 IPv6 时只提示
+   *     「关闭当前开着的普通双栈」，关闭 / 单栈 IPv6 走节点都不提示；一机一IP 恒关 IPv6，不提示
    * 只有「实际设置 ≠ 建议」时才给出非空文案 —— 默认配置相符时状态栏不出现任何噪音。
    */
   var MTU_TUNNEL_TYPES = [
     'hysteria', 'hysteria2', 'tuic', 'wireguard', 'shadowquic', 'masque',
     'openvpn', 'tailscale', 'zerotier', 'easytier'
   ];
+  var WAN_MTU_MIN = 1280;
+  var WAN_MTU_MAX = 1500;
 
-  function mtuAdvice(state) {
+  /** GET ?net=1 的 wan_mtu；非数字 / 超出 1280–1500 一律当作未知。 */
+  function normalizeWanMtu(value) {
+    if (value == null || value === '') return null;
+    var n = Number(value);
+    if (!isFinite(n)) return null;
+    n = Math.round(n);
+    return (n >= WAN_MTU_MIN && n <= WAN_MTU_MAX) ? n : null;
+  }
+
+  /** 规范化节点的 net / network 传输名（兼容 vmess/vless 的 net 与渲染后的 network）。 */
+  function normalizedNodeNet(node) {
+    var a = node && node.network;
+    var b = node && node.net;
+    return String(a == null ? '' : a).trim().toLowerCase() === 'quic'
+      || String(b == null ? '' : b).trim().toLowerCase() === 'quic';
+  }
+
+  function mtuAdvice(state, netEnv, activeNodes) {
     var st = String((state && state.stack) || 'mips');
     if (['mips', 'mixed', 'system', 'gvisor'].indexOf(st) === -1) st = 'mips';
-    var nodes = (state && state.nodes) || [];
+    // UI 传入的是生成 YAML 里的 proxies（真正写入配置的节点）；未传 / 识别失败时保守用全部导入节点。
+    var nodes = Array.isArray(activeNodes) ? activeNodes : ((state && state.nodes) || []);
     var tunnelTypes = [];
+    var quicNet = 0;
     for (var i = 0; i < nodes.length; i++) {
-      var t = String((nodes[i] && nodes[i].type) || '').toLowerCase();
+      var node = nodes[i];
+      var t = String((node && node.type) || '').trim().toLowerCase();
       if (MTU_TUNNEL_TYPES.indexOf(t) !== -1 && tunnelTypes.indexOf(t) === -1) tunnelTypes.push(t);
+      if (normalizedNodeNet(node)) quicNet++;
     }
-    var recommended = (st === 'mips' && !tunnelTypes.length) ? 1492 : 1400;
+    var hasQuicOuter = tunnelTypes.length > 0 || quicNet > 0;
+    var wanMtu = normalizeWanMtu(netEnv && netEnv.wan_mtu);
+    var recommended;
+    if (wanMtu != null) {
+      recommended = (st === 'mips' && !hasQuicOuter) ? wanMtu : Math.min(wanMtu, 1400);
+    } else {
+      recommended = (st === 'mips' && !hasQuicOuter) ? 1492 : 1400;
+    }
     var n = parseInt(state && state.mtu, 10);
     var current = isFinite(n) ? n : null;
     var mismatch = current !== recommended;
     var text = '';
     if (mismatch) {
       var reason;
-      if (tunnelTypes.length) reason = 'QUIC/UDP 节点兼容优先';
+      if (hasQuicOuter) reason = 'QUIC/UDP 节点兼容优先';
       else if (st === 'mips') reason = '常规网络均衡值';
       else reason = '非 mips 栈保守值';
       text = 'MTU 建议 ' + recommended + '（当前' + (current == null ? '未填' : ' ' + current) + '；' + reason + '）';
     }
-    return { recommended: recommended, current: current, mismatch: mismatch, tunnelTypes: tunnelTypes, text: text };
+    return {
+      recommended: recommended, current: current, mismatch: mismatch,
+      tunnelTypes: tunnelTypes, quicNet: quicNet, hasQuicOuter: hasQuicOuter, wanMtu: wanMtu,
+      text: text
+    };
   }
 
-  function ipv6Advice(state) {
+  /** GET ?net=1 的 wan_ipv6；只在明确 true / false 时采用，其余（含请求失败）返回 null。 */
+  function wanIpv6Of(netEnv) {
+    var v = netEnv && netEnv.wan_ipv6;
+    if (v === true || v === 1) return true;
+    if (v === false || v === 0) return false;
+    return null;
+  }
+
+  function ipv6Advice(state, netEnv) {
     // 一机一IP 的引擎恒定关闭 IPv6（见 OneIPEngine.generate），不给 IPv6 建议
     if (state && state.mode === 'oneip') {
       return { recommended: { ipv6: false, ipv6ViaNode: false }, current: null, mismatch: false, text: '' };
     }
     var ipv6 = !!(state && state.ipv6);
     var viaNode = !!(state && state.ipv6ViaNode);
+    var wanV6 = wanIpv6Of(netEnv);
     var text = '';
-    if (!ipv6) text = 'IPv6 建议开启双栈（当前关闭）';
-    else if (viaNode) text = 'IPv6 建议普通双栈（当前单栈 IPv6 走节点）';
+    var recommended;
+    if (wanV6 === false) {
+      // WAN 无 IPv6：不劝开；只提醒关掉「普通双栈」。关闭、或明确单栈走节点，都视为已选好方案。
+      if (ipv6 && !viaNode) text = 'IPv6 建议关闭（当前开启）';
+      recommended = (ipv6 && viaNode)
+        ? { ipv6: true, ipv6ViaNode: true }
+        : { ipv6: false, ipv6ViaNode: false };
+    } else {
+      // WAN 未知 / 有 IPv6：沿用原有双栈建议（WAN 未知时就是静态回退）
+      if (!ipv6) text = 'IPv6 建议开启双栈（当前关闭）';
+      else if (viaNode) text = 'IPv6 建议普通双栈（当前单栈 IPv6 走节点）';
+      recommended = { ipv6: true, ipv6ViaNode: false };
+    }
     return {
-      recommended: { ipv6: true, ipv6ViaNode: false },
+      recommended: recommended,
       current: { ipv6: ipv6, ipv6ViaNode: viaNode },
       mismatch: !!text,
       text: text
@@ -288,11 +346,11 @@
   }
 
   /** 把两项建议合成状态栏的提示文案；全部相符返回空串。 */
-  function configAdvice(state) {
+  function configAdvice(state, netEnv, activeNodes) {
     var items = [];
-    var m = mtuAdvice(state);
+    var m = mtuAdvice(state, netEnv, activeNodes);
     if (m.mismatch) items.push(m.text);
-    var v = ipv6Advice(state);
+    var v = ipv6Advice(state, netEnv);
     if (v.mismatch) items.push(v.text);
     return items.join('；');
   }

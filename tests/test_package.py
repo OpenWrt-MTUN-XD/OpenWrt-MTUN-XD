@@ -675,6 +675,15 @@ def main():
           and 'X-Mtun-Revision' not in apply and 'GET:dump=1' in apply
           and 'Content-Disposition' in apply,
           'mihomo-apply 用 query 传 revision，带写锁、dump 备份与响应版本号')
+    ui_js = open(os.path.join(ROOT, 'generator', 'app', 'ui.js'), encoding='utf-8').read()
+    check('GET:net=1' in apply and 'wan_net_json' in apply and 'wan_mtu' in apply
+          and 'wan_ipv6' in apply and '1280' in apply and '1500' in apply
+          and 'fetchNetEnv' in applyjs and "'?net=1'" in applyjs
+          and 'setNetEnv' in applyjs and 'setNetEnv' in ui_js
+          and 'configAdvice(state, netEnv, activeNodes)' in ui_js
+          and 'MH.yamlLoad(text)' in ui_js
+          and os.path.exists(os.path.join(ROOT, 'tests', 'test_apply_net.sh')),
+          '配置工具经 GET ?net=1 读取 WAN 环境并刷新建议，按实际写入节点判定')
     check('unzip_usable()' in cli and 'unzip_usable || kit=' in cli
           and 'unzip_usable && have_unzip=1' in gsh,
           'zip/tar 选择先实测 unzip applet，坏链接不会误选 zip')

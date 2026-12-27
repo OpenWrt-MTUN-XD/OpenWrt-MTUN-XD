@@ -16,6 +16,7 @@
   var generated = '';
   var statusBase = '就绪';   // 状态栏那行「就绪 / 已生成 · 摘要」，提示条过期后恢复成它
   var statusBaseKind = 'idle';   // 基础状态对应的 Element 状态色 class
+  var netEnv = null;   // GET ?net=1 的只读 WAN 环境；null = 未拿到，按静态经验值回退
   var MAX_SUB_BYTES = 10 * 1024 * 1024;
 
   // 自定义规则那一格的「出口」草稿：['DIRECT'] 或一串节点名；一个节点 = 直接走它，≥2 个 = 生成
@@ -1612,13 +1613,24 @@
   /**
    * 顶部状态栏里的 MTU / IPv6 建议提示（整行铺开，显示在摘要行上方）。
    * 只在当前设置和建议不一致时显示，一致时整条隐藏，保持状态栏原样。
+   * activeNodes = 实际写入配置的 proxies（与 SplitEngine._activeProxies() 同源）；
+   * 不传 / null 时由 state.js 保守退回全部导入节点。
    */
-  function renderConfigAdvice() {
+  function renderConfigAdvice(activeNodes) {
     var el = $('config-advice');
     if (!el) return;
-    var text = MH.configAdvice ? MH.configAdvice(state) : '';
+    var text = MH.configAdvice ? MH.configAdvice(state, netEnv, activeNodes) : '';
     el.hidden = !text;
     el.textContent = text;
+  }
+
+  /**
+   * apply.js 只读探测完 GET ?net=1 后回调：先用静态回退渲染，返回后再刷新建议。
+   * 请求失败 / 接口过旧时不会调用，保持静态回退；不弹错。
+   */
+  function setNetEnv(info) {
+    netEnv = (info && typeof info === 'object') ? info : null;
+    refresh();
   }
 
   /**
@@ -1630,7 +1642,6 @@
     var silent = !options || options.silent !== false;
     var errBox = $('error-box');
     renderAdvBadge();
-    renderConfigAdvice();
     if (!state.nodes.length) {
       generated = '';
       renderPreviewEmpty('导入节点后，将自动生成并显示 YAML 配置');
@@ -1639,6 +1650,7 @@
       $('preview-size').textContent = '';
       errBox.hidden = true;
       setPreviewActions(false);
+      renderConfigAdvice([]);
       return false;
     }
     var text;
@@ -1655,6 +1667,7 @@
       $('preview-size').textContent = '';
       setPreviewActions(false);
       setStatus('生成失败：' + e.message, statusBaseKind);
+      renderConfigAdvice(null);
       // 报错的是被收起来的「进阶参数」里的字段（DNS / 端口）→ 自动展开，别让人对着一段
       // 红字找不到是哪个框。
       var adv = $('adv-panel');
@@ -1685,6 +1698,17 @@
     $('preview-size').textContent = lines + ' 行 / ' + formatBytes(utf8Bytes(text));
     // 状态栏只说「生成好了」—— 模式在「规则方案」下拉和预览页顶部都写着，别重复三遍
     setStatus(statusBase, statusBaseKind);
+    // 建议只看真正写入配置的节点（与 SplitEngine._activeProxies() 同源）；解析不出来时保守用全部导入节点。
+    var adviceNodes = null;
+    try {
+      var parsedCfg = (MH.yamlLoad && text) ? MH.yamlLoad(text) : null;
+      if (parsedCfg && typeof parsedCfg === 'object') {
+        if (Array.isArray(parsedCfg.proxies)) adviceNodes = parsedCfg.proxies;
+        // 有写入节点却解析不到 proxies → 视为识别失败，保持 null 让 state.js 回退全部导入节点
+        else if (written === 0) adviceNodes = [];
+      }
+    } catch (e) { adviceNodes = null; }
+    renderConfigAdvice(adviceNodes);
     return true;
   }
 
@@ -2752,6 +2776,8 @@
     getGenerated: function () { return generated; },
     // 给 apply.js 用（它那边也有一套 toast，走这条能复用同一个计时器）
     toast: toast,
+    // apply.js 的 GET ?net=1 返回后调用（只刷新建议，不弹错）
+    setNetEnv: setNetEnv,
     // 纯函数给单测（自定义规则出口校验 / 收窄 / IPv6 目标拦截）
     validRuleActions: validRuleActions,
     narrowRuleActions: narrowRuleActions,

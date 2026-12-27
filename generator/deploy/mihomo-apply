@@ -8,6 +8,8 @@
 #
 # 调用：POST /cgi-bin/mihomo-apply；header `Authorization: Bearer <config 里的 secret>`；
 #       body 整份 YAML（Content-Type: text/plain）。
+# 只读 GET：`?rev=1` 当前配置版本；`?dump=1` 导出当前配置；`?net=1` WAN 环境（WAN MTU 与 IPv6
+# 默认路由是否存在）。同样认 Bearer secret。
 #
 # ⚠️ 认证认 mihomo 自己的 secret（登录面板要用的密码，生成器从面板 localStorage 取）：
 #    脚本里不留静态钥匙文件 —— 那等于把钥匙挂在不用登录的 /ui/config/ 静态目录上。
@@ -17,6 +19,7 @@
 BASE='/etc/mihomo'
 CONFIG="$BASE/config.yaml"
 BIN="$BASE/mihomo"
+NET_SYS='/sys/class/net'
 CFG_TMP=''
 CFG_BAK=''
 CFG_TEST=''
@@ -123,8 +126,8 @@ fail() {
 
 [ "$REQUEST_METHOD" = 'OPTIONS' ] && fail '204 No Content' ''
 case "$REQUEST_METHOD:${QUERY_STRING:-}" in
-  GET:rev=1|GET:dump=1|POST:*) ;;
-  *) fail '405 Method Not Allowed' 'only POST or GET ?rev=1 | ?dump=1' ;;
+  GET:rev=1|GET:dump=1|GET:net=1|POST:*) ;;
+  *) fail '405 Method Not Allowed' 'only POST or GET ?rev=1 | ?dump=1 | ?net=1' ;;
 esac
 
 # ── 认证 ────────────────────────────────────────────────────────
@@ -335,6 +338,63 @@ current_revision() {
   [ -n "$k" ] && printf '%s' "$k" || printf '%s' "$h"
 }
 
+json_bool() {
+  case "$1" in
+    1) printf 'true' ;;
+    0) printf 'false' ;;
+    *) printf 'null' ;;
+  esac
+}
+
+# WAN 环境只读探测（GET ?net=1）：只返回默认路由设备的 MTU 最小值与 IPv6 默认路由是否存在。
+# 取 IPv4 与 IPv6 默认路由设备（存在时）的接口 MTU 最小值；只接受 1280–1500，否则视为未知。
+# 任一默认路由设备的 MTU 读不到、命令失败或没有默认路由 → wan_mtu=null；IPv6 命令失败 →
+# wan_ipv6=null，空输出表示明确没有 IPv6 默认路由。不返回地址、ISP、密钥，也不写盘。
+wan_net_json() {
+  local r4 rc4 r6 rc6 devs dev mtu min bad v6state seen
+  if ! command -v ip >/dev/null 2>&1; then
+    printf '{"wan_mtu":null,"wan_ipv6":null}\n'
+    return 0
+  fi
+  r4=$(ip -4 route show default 2>/dev/null); rc4=$?
+  r6=$(ip -6 route show default 2>/dev/null); rc6=$?
+  if [ "$rc6" -ne 0 ]; then v6state='unknown'
+  elif [ -n "$r6" ]; then v6state=1
+  else v6state=0; fi
+  devs=''
+  bad=0
+  if [ "$rc4" -eq 0 ]; then
+    devs=$(printf '%s\n' "$r4" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+  else
+    bad=1
+  fi
+  if [ "$rc6" -eq 0 ]; then
+    if [ -n "$r6" ]; then
+      devs="$devs
+$(printf '%s\n' "$r6" | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+    fi
+  else
+    bad=1
+  fi
+  min=''
+  seen=''
+  for dev in $devs; do
+    case " $seen " in *" $dev "*) continue ;; esac
+    seen="$seen $dev"
+    mtu=$(cat "$NET_SYS/$dev/mtu" 2>/dev/null) || { bad=1; continue; }
+    case "$mtu" in
+      ''|*[!0-9]*) bad=1; continue ;;
+    esac
+    if [ -z "$min" ] || [ "$mtu" -lt "$min" ]; then min="$mtu"; fi
+  done
+  if [ "$bad" -eq 0 ] && [ -n "$min" ]; then
+    if [ "$min" -lt 1280 ] || [ "$min" -gt 1500 ]; then min=''; fi
+  else
+    min=''
+  fi
+  printf '{"wan_mtu":%s,"wan_ipv6":%s}\n' "${min:-null}" "$(json_bool "$v6state")"
+}
+
 req_rev=''
 case "${QUERY_STRING:-}" in
   rev=*) req_rev=${QUERY_STRING#rev=} ;;
@@ -342,6 +402,16 @@ esac
 
 # GET ?rev=1：给配置工具拿当前版本（需 Bearer secret）；普通 GET 仍回 405 供 preflight 探测。
 if [ "$REQUEST_METHOD" = 'GET' ]; then
+  # ?net=1：只读 WAN 环境（WAN MTU 最小值 / 是否有 IPv6 默认路由）；不返回地址与密钥。
+  if [ "${QUERY_STRING:-}" = 'net=1' ]; then
+    net_json=$(wan_net_json)
+    printf 'Status: 200 OK\r\n'
+    printf 'Content-Type: application/json; charset=utf-8\r\n'
+    printf 'Cache-Control: no-store\r\n'
+    cors
+    printf '\r\n%s\n' "$net_json"
+    exit 0
+  fi
   # ?dump=1：把当前 config.yaml 原样交给配置工具做备份（需 Bearer secret）。
   # 只读、不写盘；内容含节点凭据，所以必须与写盘同一道鉴权，并禁止缓存。
   if [ "${QUERY_STRING:-}" = 'dump=1' ]; then

@@ -238,7 +238,7 @@
    *   · 含 QUIC/UDP 节点：1400（兼容优先，给外层封装留余量）
    *   · mixed / system / gvisor：1400（非 mips 栈保守值）
    *   · 精准分流：推荐 IPv6 双栈（启用 IPv6、关闭单栈 IPv6 走节点）；一机一IP 恒关 IPv6，不提示
-   * 只有「实际设置 ≠ 建议」时才给出非空文案 —— 默认配置相符时输出区不出现任何噪音。
+   * 只有「实际设置 ≠ 建议」时才给出非空文案 —— 默认配置相符时状态栏不出现任何噪音。
    */
   var MTU_TUNNEL_TYPES = [
     'hysteria', 'hysteria2', 'tuic', 'wireguard', 'shadowquic', 'masque',
@@ -287,7 +287,7 @@
     };
   }
 
-  /** 把两项建议合成输出区的提示文案；全部相符返回空串。 */
+  /** 把两项建议合成状态栏的提示文案；全部相符返回空串。 */
   function configAdvice(state) {
     var items = [];
     var m = mtuAdvice(state);

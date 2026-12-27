@@ -637,10 +637,10 @@ input[type="number"].field-input { max-width: 120px; }
   padding: 10px 12px; font-size: 13px; white-space: pre-wrap;
 }
 
-.config-advice {
-  margin-top: 10px; border: 1px solid var(--border); border-left: 3px solid var(--status-warn);
-  border-radius: 8px; background: var(--card-2); color: var(--text);
-  padding: 9px 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+/* 状态栏第二行：MTU / IPv6 建议（只在当前设置与建议不一致时出现） */
+.statusbar .config-advice {
+  grid-column: 1 / -1; grid-row: 2; text-align: center;
+  font-size: 12px; line-height: 1.45; color: var(--status-warn); overflow-wrap: anywhere;
 }
 
 /* ── 状态栏 ─────────────────────────────────────────── */

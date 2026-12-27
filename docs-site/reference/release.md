@@ -116,6 +116,23 @@ CHANGELOG 与 Release 正文使用同一套分组；历史已发布段落保持�
 | IPK | `X.Y.Z` | 手动安装（opkg 固件） |
 ````
 
+### 历史记录与清理
+
+- **tag、Release 与附件永久保留**：不删除、不覆盖、不改名。删除 Release 会连带删除说明与安装包，旧下载和回滚入口失效，且 tag 仍留在仓库中，不能达到净化效果。
+- **CHANGELOG 历史段落不改写**：已发布版本的历史记录保持原样，新版本按当前格式书写。
+- **Actions 运行记录不属于发布资产，可定期清理**：只删除已完成且早于「当前正式版本与上一正式版本」的运行；当前版本与上一版的发布/构建运行保留；`queued` / `in_progress` 运行不得删除。
+- **清理前先记录**当前版本的 tag、dist commit、Release URL 与 workflow run ID；清理运行不影响 tag、Release、附件、dist 与 CF，且清理记录不能替代 tag/Release/dist/CF 对账。
+- **本次首次清理口径**：保留 v1.2.0 及之后的相关运行，v1.2.0 之前的已完成运行可清理。
+- **不保留临时发布分支或 draft Release**；正式发布只以已发布的 tag、Release 与 dist 为准。
+
+安全操作顺序：先用 `gh run list --status completed` 查看待清理记录，核对 run ID、workflow、分支与时间，确认只命中上一正式版本之前的已完成运行后，再逐个 `gh run delete <run-id>`；`queued` / `in_progress` 一律保留；不在 CI 中自动删除记录。
+
+```sh
+gh run list --status completed
+# 逐条核对后逐个删除，禁止批量盲删
+gh run delete <run-id>
+```
+
 ### 旧日期版本迁移
 
 - 旧日期格式版本的维护中心仍是旧代码，不会自动提示升级；用户需手动重新执行一次 `install.sh` 升级到当前最新版本

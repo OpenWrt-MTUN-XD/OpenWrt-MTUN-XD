@@ -210,6 +210,9 @@ gh release view vX.Y.Z --json name,tagName,assets,url
 - [ ] Release 正文由 `release_body()` 生成，含当前 CHANGELOG；无 U+FFFD；小节标题与安装包表无 emoji
 - [ ] 本次发布前已有的 tag 与 Release 指向/内容未变（记录对照值）
 - [ ] 记录 Release URL 与 tag 目标提交
+- [ ] 不删除已发布 tag、Release 或附件；历史版本保持可下载
+- [ ] 如需清理 Actions 运行记录：只清理当前与上一正式版本之前的已完成运行，保留进行中的运行与近两版发布记录
+- [ ] 清理记录不得替代 tag/Release/dist/CF 对账
 
 ### 5.3 CF 线上与同源核对
 

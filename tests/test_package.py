@@ -680,7 +680,7 @@ def main():
           and 'wan_ipv6' in apply and '1280' in apply and '1500' in apply
           and 'fetchNetEnv' in applyjs and "'?net=1'" in applyjs
           and 'setNetEnv' in applyjs and 'setNetEnv' in ui_js
-          and 'configAdvice(state, netEnv, activeNodes)' in ui_js
+          and 'configAdviceParts(state, netEnv, activeNodes)' in ui_js
           and 'MH.yamlLoad(text)' in ui_js
           and os.path.exists(os.path.join(ROOT, 'tests', 'test_apply_net.sh')),
           '配置工具经 GET ?net=1 读取 WAN 环境并刷新建议，按实际写入节点判定')

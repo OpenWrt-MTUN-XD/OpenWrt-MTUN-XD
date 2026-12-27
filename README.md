@@ -41,7 +41,7 @@ python tests/test_package.py      # 313 项打包自检（含视图自愈、脚�
 sh tests/test_compat_env.sh       # 精简 BusyBox / 缺 applet 模拟回归
 sh tests/test_apply_revision.sh   # 载入配置 revision 乐观锁 / 写锁回归
 sh tests/test_apply_net.sh        # WAN 环境探针（GET ?net=1）回归
-bun test generator/tests/unit     # 564 项单元测试（含 Golden 基线逐字节比对）
+bun test generator/tests/unit     # 565 项单元测试（含 Golden 基线逐字节比对）
 sh tools/check-shell.sh           # shell 语法检查
 sh tools/check-test-env.sh        # 本机测试环境自检（缺 jq/openssl/pgrep 单独说明）
 ```

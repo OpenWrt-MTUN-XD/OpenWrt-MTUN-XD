@@ -44,7 +44,7 @@ python tests/test_package.py      # 313 packaging checks (views, scripts, conven
 sh tests/test_compat_env.sh       # minimal BusyBox / missing-applet simulation regression
 sh tests/test_apply_revision.sh   # config apply revision optimistic-lock regression
 sh tests/test_apply_net.sh        # WAN environment probe (GET ?net=1) regression
-bun test generator/tests/unit     # 564 unit tests, including byte-exact Golden baselines
+bun test generator/tests/unit     # 565 unit tests, including byte-exact Golden baselines
 sh tools/check-shell.sh           # shell syntax check
 sh tools/check-test-env.sh        # local test environment check (missing jq/openssl/pgrep)
 ```

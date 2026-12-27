@@ -479,11 +479,12 @@ describe('buildConfig：选项搬运', () => {
   });
 
   test('IPv6 建议：精准分流推荐双栈；单栈走节点或关闭时提示，一机一IP 不提示', () => {
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: false }).text)
+    const nodes = [{ type: 'ss' }];
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: false, nodes }).text)
       .toBe('建议开启 IPv6 双栈，当前关闭');
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true }).text)
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true, nodes }).text)
       .toBe('建议改用普通 IPv6 双栈，当前单栈 IPv6 走节点');
-    expect(MH.ipv6Advice({ mode: 'oneip', ipv6: false, ipv6ViaNode: false }))
+    expect(MH.ipv6Advice({ mode: 'oneip', ipv6: false, ipv6ViaNode: false, nodes }))
       .toMatchObject({ mismatch: false, text: '' });
   });
 
@@ -544,30 +545,62 @@ describe('buildConfig：选项搬运', () => {
 
   test('IPv6 建议：WAN 无 IPv6 时只提示关闭普通双栈，关闭和单栈走节点不提示', () => {
     const noV6 = { wan_mtu: 1492, wan_ipv6: false };
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: false }, noV6)).toMatchObject({ mismatch: false, text: '' });
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: true }, noV6).text).toBe('');
-    const off = MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: false }, noV6);
+    const nodes = [{ type: 'ss' }];
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: false, nodes }, noV6)).toMatchObject({ mismatch: false, text: '' });
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: true, nodes }, noV6).text).toBe('');
+    const off = MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: false, nodes }, noV6);
     expect(off.text).toBe('建议关闭 IPv6 或启用单栈 IPv6 走节点，当前开启');
     expect(off.mismatch).toBe(true);
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true }, noV6).text).toBe('');
-    expect(MH.ipv6Advice({ mode: 'oneip', ipv6: true, ipv6ViaNode: false }, noV6).text).toBe('');
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true, nodes }, noV6).text).toBe('');
+    expect(MH.ipv6Advice({ mode: 'oneip', ipv6: true, ipv6ViaNode: false, nodes }, noV6).text).toBe('');
   });
 
   test('IPv6 建议：WAN 有 IPv6 或未知时沿用原有双栈逻辑', () => {
     const hasV6 = { wan_mtu: 1492, wan_ipv6: true };
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: false }, hasV6).text).toBe('建议开启 IPv6 双栈，当前关闭');
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true }, hasV6).text).toBe('建议改用普通 IPv6 双栈，当前单栈 IPv6 走节点');
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: false }, hasV6).text).toBe('');
+    const nodes = [{ type: 'ss' }];
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, nodes }, hasV6).text).toBe('建议开启 IPv6 双栈，当前关闭');
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true, nodes }, hasV6).text).toBe('建议改用普通 IPv6 双栈，当前单栈 IPv6 走节点');
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: false, nodes }, hasV6).text).toBe('');
 
     const unknown = { wan_mtu: 1492, wan_ipv6: null };
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: false }, unknown).text).toBe('建议开启 IPv6 双栈，当前关闭');
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true }, unknown).text).toBe('建议改用普通 IPv6 双栈，当前单栈 IPv6 走节点');
-    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: false }, {})).toMatchObject({ mismatch: false, text: '' });
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, nodes }, unknown).text).toBe('建议开启 IPv6 双栈，当前关闭');
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true, nodes }, unknown).text).toBe('建议改用普通 IPv6 双栈，当前单栈 IPv6 走节点');
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: false, nodes }, {})).toMatchObject({ mismatch: false, text: '' });
 
     expect(MH.configAdvice(
       { mode: 'split', stack: 'mixed', mtu: '1492', ipv6: true, ipv6ViaNode: false, nodes: [{ type: 'ss' }] },
       { wan_mtu: 1492, wan_ipv6: false }
     )).toBe('建议将 MTU 改为 1400，当前 1492；非 mips 栈保守值；建议关闭 IPv6 或启用单栈 IPv6 走节点，当前开启');
+  });
+
+  test('无导入节点：建议总门禁成立，不读取 WAN / 不推算 MTU', () => {
+    const env = { wan_mtu: 1500, wan_ipv6: false };
+    const base = { mode: 'split', stack: 'mips', mtu: '1492', ipv6: true, ipv6ViaNode: false };
+    const m = MH.mtuAdvice({ ...base, nodes: [] }, env);
+    expect(m).toMatchObject({ recommended: null, current: null, mismatch: false, text: '', action: '', detail: '', wanMtu: null });
+    expect(m.tunnelTypes).toEqual([]);
+    const v = MH.ipv6Advice({ ...base, nodes: [] }, env);
+    expect(v).toMatchObject({ recommended: null, current: null, mismatch: false, text: '', action: '', detail: '' });
+
+    // nodes 缺失 / null 同样视为没有可判断的配置前提
+    expect(MH.mtuAdvice(base, env)).toMatchObject({ recommended: null, mismatch: false, text: '' });
+    expect(MH.ipv6Advice(base, env)).toMatchObject({ recommended: null, mismatch: false, text: '' });
+    expect(MH.mtuAdvice({ ...base, nodes: null }, env)).toMatchObject({ recommended: null, mismatch: false, text: '' });
+    expect(MH.ipv6Advice({ ...base, mode: 'oneip', nodes: [] }, env)).toMatchObject({ recommended: null, mismatch: false, text: '' });
+    expect(MH.configAdviceParts({ ...base, nodes: [] }, env)).toEqual([]);
+    expect(MH.configAdvice({ ...base, nodes: [] }, env)).toBe('');
+
+    // 无节点时连 netEnv 的属性都不能读（getter 触发即抛错）
+    const trap = {
+      get wan_mtu() { throw new Error('must not read wan_mtu without nodes'); },
+      get wan_ipv6() { throw new Error('must not read wan_ipv6 without nodes'); }
+    };
+    expect(() => MH.mtuAdvice({ ...base, nodes: [] }, trap)).not.toThrow();
+    expect(() => MH.ipv6Advice({ ...base, nodes: [] }, trap)).not.toThrow();
+    expect(MH.configAdviceParts({ ...base, nodes: [] }, trap)).toEqual([]);
+    expect(MH.configAdvice({ ...base, nodes: [] }, trap)).toBe('');
+    // 即使误传 activeNodes，无导入节点也不进入计算
+    expect(MH.mtuAdvice({ ...base, nodes: [] }, trap, [{ type: 'hysteria2' }]).mismatch).toBe(false);
   });
 
   test('自定义规则：动作是直连时，按 IP / 域名分两类落地', () => {

@@ -242,6 +242,8 @@
    *     含 QUIC/UDP 外层或非 mips 栈：min(wan_mtu, 1400)，未知用 1400
    *   · IPv6：WAN 未知沿用旧静态建议；WAN 有 IPv6 仍推荐普通双栈；WAN 无 IPv6 时只提示
    *     「关闭当前开着的普通双栈」，关闭 / 单栈 IPv6 走节点都不提示；一机一IP 恒关 IPv6，不提示
+   * 总门禁：state.nodes 不存在或长度 0 → 没有可判断的配置前提；不读 netEnv、不推算 MTU，
+   * mtuAdvice / ipv6Advice 直接返回空建议对象，configAdviceParts 返回 []。
    * 只有「实际设置 ≠ 建议」时才给出非空文案 —— 默认配置相符时状态栏不出现任何噪音。
    */
   var MTU_TUNNEL_TYPES = [
@@ -268,7 +270,19 @@
       || String(b == null ? '' : b).trim().toLowerCase() === 'quic';
   }
 
+  /** 建议总门禁：没有导入节点 = 没有可判断的配置前提。 */
+  function hasAdviceNodes(state) {
+    return !!(state && Array.isArray(state.nodes) && state.nodes.length);
+  }
+
   function mtuAdvice(state, netEnv, activeNodes) {
+    if (!hasAdviceNodes(state)) {
+      return {
+        recommended: null, current: null, mismatch: false,
+        tunnelTypes: [], quicNet: 0, hasQuicOuter: false, wanMtu: null,
+        action: '', detail: '', text: ''
+      };
+    }
     var st = String((state && state.stack) || 'mips');
     if (['mips', 'mixed', 'system', 'gvisor'].indexOf(st) === -1) st = 'mips';
     // UI 传入的是生成 YAML 里的 proxies（真正写入配置的节点）；未传 / 识别失败时保守用全部导入节点。
@@ -320,6 +334,9 @@
   }
 
   function ipv6Advice(state, netEnv) {
+    if (!hasAdviceNodes(state)) {
+      return { recommended: null, current: null, mismatch: false, action: '', detail: '', text: '' };
+    }
     // 一机一IP 的引擎恒定关闭 IPv6（见 OneIPEngine.generate），不给 IPv6 建议
     if (state && state.mode === 'oneip') {
       return { recommended: { ipv6: false, ipv6ViaNode: false }, current: null, mismatch: false, text: '', action: '', detail: '' };
@@ -365,6 +382,7 @@
    * 全部相符返回空数组。
    */
   function configAdviceParts(state, netEnv, activeNodes) {
+    if (!hasAdviceNodes(state)) return [];
     var items = [];
     var m = mtuAdvice(state, netEnv, activeNodes);
     if (m.mismatch) items.push({ action: m.action, detail: m.detail });

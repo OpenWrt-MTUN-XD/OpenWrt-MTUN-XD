@@ -458,7 +458,7 @@ describe('buildConfig：选项搬运', () => {
     expect(mixed.text).toBe('建议将 MTU 改为 1400，当前 1500；非 mips 栈保守值');
 
     const lower = MH.mtuAdvice({ ...ok, mtu: '1400' });
-    expect(lower.text).toBe('建议将 MTU 改为 1500，当前 1400；常规网络均衡值');
+    expect(lower.text).toBe('建议将 MTU 改为 1500，当前 1400；WAN 未探测到，按常规值');
     expect(lower.text).not.toContain('PPPoE');
   });
 
@@ -515,17 +515,30 @@ describe('buildConfig：选项搬运', () => {
     const base = { mode: 'split', stack: 'mips', mtu: '1492', nodes: [{ type: 'ss' }] };
     const wan1500 = MH.mtuAdvice(base, { wan_mtu: 1500 });
     expect(wan1500).toMatchObject({ recommended: 1500, current: 1492, mismatch: true, wanMtu: 1500 });
-    expect(wan1500.text).toBe('建议将 MTU 改为 1500，当前 1492；常规网络均衡值');
+    expect(wan1500.text).toBe('建议将 MTU 改为 1500，当前 1492；WAN 接口 MTU 1500');
 
     expect(MH.mtuAdvice({ ...base, stack: 'mixed', mtu: '1400' }, { wan_mtu: 1500 }).recommended).toBe(1400);
-    expect(MH.mtuAdvice(base, { wan_mtu: 1300 }).text).toBe('建议将 MTU 改为 1300，当前 1492；常规网络均衡值');
+    expect(MH.mtuAdvice(base, { wan_mtu: 1300 }).text).toBe('建议将 MTU 改为 1300，当前 1492；WAN 接口 MTU 1300');
     expect(MH.mtuAdvice(base, { wan_mtu: 1280 }).recommended).toBe(1280);
     expect(MH.mtuAdvice({ ...base, nodes: [{ type: 'hysteria2' }] }, { wan_mtu: 1500 }).recommended).toBe(1400);
+
+    // 拨号：WAN 1492 会真正约束推荐值，原因直接写 WAN 接口 MTU
+    expect(MH.mtuAdvice({ ...base, mtu: '1500' }, { wan_mtu: 1492 }).text)
+      .toBe('建议将 MTU 改为 1492，当前 1500；WAN 接口 MTU 1492');
+    // WAN MTU 低于 1400 且含 QUIC/UDP 节点：推荐值仍等于 WAN MTU，原因归 WAN 接口 MTU
+    const lowQuic = MH.mtuAdvice(
+      { mode: 'split', stack: 'mips', mtu: '1500', nodes: [{ type: 'hysteria2' }] },
+      { wan_mtu: 1280 }
+    );
+    expect(lowQuic).toMatchObject({ recommended: 1280, current: 1500, mismatch: true });
+    expect(lowQuic.text).toBe('建议将 MTU 改为 1280，当前 1500；WAN 接口 MTU 1280');
 
     for (const bad of [1200, 1501, 1600, 'oops', null, undefined]) {
       expect(MH.mtuAdvice(base, { wan_mtu: bad }).recommended).toBe(1500);
     }
     expect(MH.mtuAdvice(base, null).recommended).toBe(1500);
+    expect(MH.mtuAdvice({ ...base, mtu: '1400' }, null).text)
+      .toBe('建议将 MTU 改为 1500，当前 1400；WAN 未探测到，按常规值');
     expect(MH.mtuAdvice({ ...base, mtu: '1500' }, { wan_mtu: 1500 })).toMatchObject({ mismatch: false, text: '' });
   });
 

@@ -311,8 +311,9 @@
     var detail = '';
     if (mismatch) {
       var reason;
-      if (hasQuicOuter) reason = 'QUIC/UDP 节点兼容优先';
-      else if (st === 'mips') reason = '常规网络均衡值';
+      if (wanMtu != null && recommended === wanMtu) reason = 'WAN 接口 MTU ' + wanMtu;
+      else if (hasQuicOuter) reason = 'QUIC/UDP 节点兼容优先';
+      else if (st === 'mips') reason = 'WAN 未探测到，按常规值';
       else reason = '非 mips 栈保守值';
       action = '建议将 MTU 改为 ' + recommended;
       detail = '当前' + (current == null ? '未填' : ' ' + current) + '；' + reason;

@@ -361,7 +361,7 @@ return view.extend({
 			'background:var(--mh-btn-primary,#1b66bd);color:var(--mh-btn-fg,#ffffff);border:0;padding:0 14px;border-radius:10px;font-size:13px;' +
 			'font-weight:600;font-family:inherit;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.10);' +
 			'transition:transform .16s,box-shadow .16s,opacity .16s;}' +
-			'.mh-core-btn{min-width:104px;gap:10px;}' +
+			'.mh-core-btn{min-width:104px;gap:10px;height:36px;}' +
 			'.mh-core-btn[data-state="running"]{background:var(--mh-btn-run,#15803d);}' +
 			'.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' +
 			'.mh-core-dot{width:15px;height:15px;border-radius:50%;display:inline-block;flex:none;' +

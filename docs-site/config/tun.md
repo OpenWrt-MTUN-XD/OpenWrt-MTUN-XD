@@ -49,13 +49,14 @@ tun:
 WAN 环境通过只读的 `GET /cgi-bin/mihomo-apply?net=1`（沿用写盘接口的 Bearer secret）探测：取 IPv4 与 IPv6 默认路由设备（存在时）的接口 MTU 最小值，只接受 `1280–1500`；读不到或超出范围视为未知。同时判断是否存在 IPv6 默认路由。页面先用静态经验值渲染，探测返回后刷新；请求失败保持回退，不弹错。
 
 - MTU：
+  - 文案统一为「先动作、后取舍」：`建议将 MTU 改为 <推荐值>（当前 <当前值或未填>；<原因>）`，例如 `建议将 MTU 改为 1400（当前 1492；QUIC/UDP 节点兼容优先）`；未填时写 `当前未填`
   - `mips` 且实际写入配置的节点里没有 QUIC/UDP 外层 → WAN 已知时建议 WAN MTU（`1500` 合法），WAN 未知时建议 `1492`
   - 含 QUIC/UDP 外层节点或非 mips 栈 → `min(WAN MTU, 1400)`；WAN 未知时建议 `1400`
   - QUIC/UDP 外层按**实际写入配置的节点**判断（与 `SplitEngine._activeProxies()` 同源；一机一IP 按全部节点，识别失败时保守回退全部导入节点）：`hysteria` / `hysteria2` / `tuic` / `wireguard` / `shadowquic` / `masque` / `openvpn` / `tailscale` / `zerotier` / `easytier`，以及规范化后的 `net` / `network: quic`
   - `udp`、`udp-over-tcp`、`ip-version` 不参与 MTU 分类
   - 原因只用三句：`常规网络均衡值` / `QUIC/UDP 节点兼容优先` / `非 mips 栈保守值`
 - IPv6：
-  - WAN 未知：保持静态回退（当前关闭 → 建议开启双栈；单栈 IPv6 走节点 → 建议普通双栈；双栈正常 → 不提示）
+  - WAN 未知：保持静态回退（当前关闭 → `建议开启 IPv6 双栈（当前关闭）`；单栈 IPv6 走节点 → `建议改用普通 IPv6 双栈（当前单栈 IPv6 走节点）`；双栈正常 → 不提示）
   - WAN 有 IPv6：同上
   - WAN 无 IPv6：`ipv6=false` 不提示；开启普通双栈 → `建议关闭 IPv6 或启用单栈 IPv6 走节点（当前开启）`；`ipv6=true` 且「单栈 IPv6 走节点」→ 不提示
   - 一机一IP 恒关 IPv6，不提示；`ip-version: ipv4` 只控制连接节点时的地址族，不当作「节点没有 IPv6 出口」

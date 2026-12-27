@@ -298,7 +298,7 @@
       if (hasQuicOuter) reason = 'QUIC/UDP 节点兼容优先';
       else if (st === 'mips') reason = '常规网络均衡值';
       else reason = '非 mips 栈保守值';
-      text = 'MTU 建议 ' + recommended + '（当前' + (current == null ? '未填' : ' ' + current) + '；' + reason + '）';
+      text = '建议将 MTU 改为 ' + recommended + '（当前' + (current == null ? '未填' : ' ' + current) + '；' + reason + '）';
     }
     return {
       recommended: recommended, current: current, mismatch: mismatch,
@@ -333,8 +333,8 @@
         : { ipv6: false, ipv6ViaNode: false };
     } else {
       // WAN 未知 / 有 IPv6：沿用原有双栈建议（WAN 未知时就是静态回退）
-      if (!ipv6) text = 'IPv6 建议开启双栈（当前关闭）';
-      else if (viaNode) text = 'IPv6 建议普通双栈（当前单栈 IPv6 走节点）';
+      if (!ipv6) text = '建议开启 IPv6 双栈（当前关闭）';
+      else if (viaNode) text = '建议改用普通 IPv6 双栈（当前单栈 IPv6 走节点）';
       recommended = { ipv6: true, ipv6ViaNode: false };
     }
     return {

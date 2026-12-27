@@ -657,8 +657,8 @@
     var hint = $('rule-mode-hint');
     if (hint) {
       hint.textContent = state.mode === 'oneip'
-        ? '提示：内网控制必须关闭IPV6'
-        : '提示：默认使用 Fake-IP下级路由代理及链式代理场景请使用 Redir-Host模式';
+        ? '提示：内网控制必须关闭 IPv6'
+        : '提示：下级路由代理或链式代理请改用 Redir-Host 模式（默认 Fake-IP）';
     }
   }
 

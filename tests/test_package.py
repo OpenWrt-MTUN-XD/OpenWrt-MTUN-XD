@@ -430,6 +430,7 @@ def main():
         and "coreDot = E('span', { class: 'mh-core-dot is-stopped', 'aria-hidden': 'true' });" in upg
         and "btnCore.className = 'mh-btn mh-core-btn ' + (running ? 'mh-btn-stop' : 'mh-btn-start');" in upg
         and "coreAct(coreState === 'running' ? 'core-stop' : 'core-start');" in upg
+        and '.mh-core-btn{min-width:104px;gap:10px;}' in upg
         and '.mh-core-dot{width:15px;height:15px;border-radius:50%' in upg
         and '.mh-core-btn[data-state="running"]{background:color-mix(in srgb,var(--mh-ok) 72%,black);}' in upg
         and '.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' in upg

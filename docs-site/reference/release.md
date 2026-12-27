@@ -47,6 +47,15 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 
 完整步骤见 [docs/RELEASE-CHECKLIST.md](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/blob/main/docs/RELEASE-CHECKLIST.md)。摘要如下。
 
+### 改动与发版节奏
+
+改动前先完成影响面评估（调用链、同源位置、边界场景、验证清单）；发布节奏如下：
+
+- 修复与优化先合入 `main`，默认只改源码、测试与文档，不改 `APP_VERSION` / `PKG_VERSION`；同一问题链（缺陷、语义、默认值、文案、测试、文档）收口后，由用户明确说「发」再统一发版
+- 发版前对照上一 tag 审查全部用户可感知变更，核对它们是否已写入 `CHANGELOG.md`
+- 缺陷修复至少补一项可执行回归断言；流程、口径或文案规则问题同步补进文档或检查脚本，避免重复踩坑
+- 线上紧急缺陷仅在用户明确要求时可提前发版；其余不得按单条修复连续发版
+
 ### 本地职责
 
 1. 按 SemVer 选择版本，更新 `APP_VERSION`、`PKG_VERSION`、`CHANGELOG.md`、README/docs 中的版本或测试计数。

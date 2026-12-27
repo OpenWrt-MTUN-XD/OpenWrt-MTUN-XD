@@ -12,6 +12,9 @@
 ## 0. 触发与不可变规则
 
 - [ ] **只有用户明确说「发」（发版 / 发）时才更新版本号。** 普通 PR、修复提交或文档改动不得顺手 bump。
+- [ ] 改动前已完成影响面评估（调用链 / 同源位置 / 边界场景 / 验证清单）
+- [ ] 同一问题链已收口，未把连续补丁拆成多次发版
+- [ ] 发版前已核对上一 tag 以来全部用户可感知变更并写入 CHANGELOG
 - [ ] 已发布的 **Git tag 与 GitHub Release 永不改写、移动、覆盖或删除**。已发布版本需要修复时，递增版本发布新的 patch。
 - [ ] 本地**不生成、不提交 dist/，不建 tag，不建 Release，不传附件**；发布产物全部由 release workflow 在完整闸门通过后生成并提交。
 - [ ] 不手改 `dist/`、`dist/latest.txt`、`dist/SHA256SUMS`，不手工执行 `git tag`、`git push --tags`、`gh release create`。

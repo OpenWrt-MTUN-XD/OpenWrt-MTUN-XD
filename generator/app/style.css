@@ -640,7 +640,8 @@ input[type="number"].field-input { max-width: 120px; }
 /* 状态栏第二行：MTU / IPv6 建议（只在当前设置与建议不一致时出现） */
 .statusbar .config-advice {
   grid-column: 1 / -1; grid-row: 2; text-align: center;
-  font-size: 12px; line-height: 1.45; color: var(--status-warn); overflow-wrap: anywhere;
+  font-size: inherit; font-weight: 600; line-height: 1.5;
+  color: var(--status-warn); overflow-wrap: anywhere;
 }
 
 /* ── 状态栏 ─────────────────────────────────────────── */

@@ -365,20 +365,20 @@ def main():
         wsrc = open(os.path.join(ROOT, '.github', 'workflows', wf), encoding='utf-8').read()
         check('sh tools/check-shell.sh' in wsrc,
               '%s 走统一的 shell 检查（覆盖 deploy/ 等全部脚本）' % wf)
-    # 维护中心：start() 是 view 的方法、不在 render 闭包里 —— 里面只能碰 self._btnStart /
-    # self._btnStop；直接写 btnStart 会抛 ReferenceError（点更新没反应、按钮还灰着）。
+    # 维护中心：start() 是 view 的方法、不在 render 闭包里 —— 里面只能碰 self._btnCore；
+    # 直接写 btnCore 会抛 ReferenceError（点更新没反应、按钮还灰着）。
     upg = open(os.path.join(ROOT, 'package/www/luci-static/resources/view/mtun-xd/upgrade.js'),
                encoding='utf-8').read()
     sm = upg.find('start: function')
     se = upg.find('poll: function')
     body = upg[sm:se] if sm != -1 and se > sm else ''
     check(bool(body), 'upgrade.js 能定位 start() 函数体')
-    # 只看「没有 self._ 前缀」的裸引用；self._btnStart.disabled 里也含 btnStart.，不能用 in
-    bare = re.search(r'(?<![\w.])btn(Start|Stop)\.', body)
+    # 只看「没有 self._ 前缀」的裸引用；self._btnCore.disabled 里也含 btnCore.，不能用 in
+    bare = re.search(r'(?<![\w.])btnCore\.', body)
     check(bare is None,
-          'start() 里不直接引用 render 闭包里的 btnStart/btnStop（必须 self._btnStart）')
-    check('self._btnStart' in body and 'self._btnStop' in body,
-          'start() 通过 self._btnStart / self._btnStop 锁启停按钮')
+          'start() 里不直接引用 render 闭包里的 btnCore（必须 self._btnCore）')
+    check('self._btnCore' in body,
+          'start() 通过 self._btnCore 锁启停按钮')
 
     # poll() 同样是 view 方法：里面只能调 self._coreRefresh，裸的 coreRefresh 会抛
     # ReferenceError，被 poll 的 catch 当成「DONE 还没好」→ 状态行永远停在「升级中…」。
@@ -411,16 +411,24 @@ def main():
                        ('refreshStatus', rs_i, rs_end)):
         body = upg[a:b] if a != -1 and b > a else ''
         check(bool(body), 'upgrade.js 能定位 %s() 函数体' % name)
-        for fn in ('coreRefresh', 'btnStart', 'btnStop'):
-            bare = re.search(r'(?<![\w._])' + fn + r'\s*\(', body)
+        for fn in ('coreRefresh', 'coreSet', 'btnCore'):
+            bare = re.search(r'(?<![\w._])' + fn + r'\s*[.(]', body)
             check(bare is None, '%s() 里不裸引用 render 闭包的 %s' % (name, fn))
     btn_block = upg[upg.find("'.mh-btn{"):upg.find("'.mh-core-btn")]
     check('border-radius:10px' in btn_block and 'font-size:13px' in btn_block
           and 'min-width:92px' in btn_block and 'height:36px' in btn_block,
           '升级按钮与启停按钮共用 .mh-btn 尺寸（36 高 / radius 10 / 13px / 92px）')
-    cb = upg[upg.find('var coreBtn'):upg.find('var btnStart')]
+    cb = upg[upg.find('var coreBtn'):upg.find('var btnCore')]
     check("class: 'mh-btn mh-core-btn ' + cls" in cb,
           '启停按钮复用 .mh-btn 基类，只通过修饰类切换颜色/宽度')
+    check(
+        "var btnCore = coreBtn('▶  启动服务', 'mh-btn-start')" in upg
+        and "var corebar = E('div', { class: 'mh-core-actions' }, [btnCore]);" in upg
+        and "btnCore.textContent = running ? '■  停止服务' : '▶  启动服务';" in upg
+        and "btnCore.className = 'mh-btn mh-core-btn ' + (running ? 'mh-btn-stop' : 'mh-btn-start');" in upg
+        and "coreAct(coreState === 'running' ? 'core-stop' : 'core-start');" in upg
+        and 'btnStart' not in upg and 'btnStop' not in upg,
+        '维护中心启停合并为单按钮：按运行态切换文案/颜色/命令，不再渲染两个按钮')
     check('font-size:15px' not in upg, '日志正文不得顶到 15px（保持低于 16px 标题）')
     check('font-size:14px;line-height:1.65' in upg, '日志正文 14px / 行高 1.65')
     lc = upg[upg.find('var LINE_COLORS'):upg.find('];', upg.find('var LINE_COLORS'))]

@@ -32,7 +32,7 @@ predictable behaviour.
 - **Clear boundaries** — does not restart the core or delete files without user approval (except the WAN address-set repair fallback); control stays with the user.
 - **Restrained defaults** — ad blocking is off by default; no unnecessary runtime variables.
 - **Reliable deployment** — GEO data is pre-installed, reducing reliance on internet access during the first startup.
-- **Verifiable quality** — 314 self-checks and Golden baselines help verify changes.
+- **Verifiable quality** — 315 self-checks and Golden baselines help verify changes.
 - **User-controlled node sources** — no subscription hosting or automatic fetching; the node source stays in your hands.
 
 > Predictable behaviour, auditable changes, dependable operation.
@@ -40,7 +40,7 @@ predictable behaviour.
 ### Quality checks
 
 ```sh
-python tests/test_package.py      # 314 packaging checks (views, scripts, conventions)
+python tests/test_package.py      # 315 packaging checks (views, scripts, conventions)
 sh tests/test_compat_env.sh       # minimal BusyBox / missing-applet simulation regression
 sh tests/test_apply_revision.sh   # config apply revision optimistic-lock regression
 sh tests/test_apply_net.sh        # WAN environment probe (GET ?net=1) regression
@@ -67,7 +67,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 - **Validated apply** — configs are checked with `mihomo -t` before writing; failures roll back and keep a backup.
 - **Config backup and restore** — export the live `config.yaml` (contains node credentials; keep it private), edit locally, then restore it through the same validation, rollback and revision protection.
 - **Single entry point** — LuCI, dashboard and config tool all behind port 80.
-- **Maintenance centre** — update core, dashboard and suite independently, in the background, with logs.
+- **Maintenance centre** — one start/stop button follows the core state; update core, dashboard and suite independently, in the background, with logs.
 - **Routing and groups** — precise routing, per-device egress, automatic multi-node load balancing.
 - **Config generator** — import nodes (share links / one-shot subscription URLs / Clash YAML / SIP008 / sing-box JSON) and generate a working `config.yaml`; subscriptions are fetched manually, never hosted or auto-updated.
 - **MTU / IPv6 advice** — read-only recommendations based on the WAN interface MTU, TUN stack and active node types, with the reason shown; no advice is computed before nodes are imported or when config generation fails.
@@ -161,6 +161,8 @@ The buttons in the maintenance centre map to these commands (core → dashboard 
 | Update core | `/usr/sbin/mtun-xd core` | core binary only |
 | Update dashboard | `/usr/sbin/mtun-xd ui` | dashboard static files only |
 | Update suite | `/usr/sbin/mtun-xd console` | reinstall the package and run deployment: update the dashboard and config tool when newer versions are available, and install GEO data if missing; **never updates an existing core**, never touches `config.yaml` |
+
+The "Start service / Stop service" control at the top is a single button: it shows "Start service" when the core is stopped and "Stop service" while it is running; it is locked during updates and restored to the actual state afterwards.
 
 ### Uninstall
 

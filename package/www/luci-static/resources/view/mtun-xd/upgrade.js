@@ -5,7 +5,8 @@
 
 /*
  * MTUN-XD → 维护中心：面板 / 核心 / 插件三个升级放一页，各一个按钮、共用一个输出框，
- * 启动时三个按钮一并禁用；布局与另外两页一致，颜色全部取自 common.js 的 --mh-*。
+ * 启动时三个按钮一并禁用；顶部启停合并为一个按运行态切换的按钮；布局与另外两页一致，
+ * 颜色全部取自 common.js 的 --mh-*。
  * 注意：「套件更新」= 套件包本体 + 配置工具捆绑升，活全在 /usr/sbin/mtun-xd；
  * 故意不同步等 —— 升级要好几十秒、rpcd 的 file exec 有超时，所以脚本自己后台写日志、
  * 页面每 1.5 秒来拉一次。
@@ -232,12 +233,15 @@ return view.extend({
 				])
 			])
 		]);
-		// ── 内核启动/停止（顶部居中一行；结果写进下面「输出」框）────
+		// ── 内核启动/停止（顶部居中一个按钮，按运行态切换启动/停止；结果写进下面「输出」框）────
 		var coreLog = function (msg) { logLine(out, msg); };
+		var coreState = 'stopped';
 		var coreSet = function (state) {
-			var running = state === 'running';
-			btnStart.disabled = running;
-			btnStop.disabled = !running;
+			coreState = state === 'running' ? 'running' : 'stopped';
+			var running = coreState === 'running';
+			btnCore.disabled = false;
+			btnCore.textContent = running ? '■  停止服务' : '▶  启动服务';
+			btnCore.className = 'mh-btn mh-core-btn ' + (running ? 'mh-btn-stop' : 'mh-btn-start');
 		};
 		var coreRefresh = function () {
 			fs.exec(C.SCRIPT, ['core-state']).then(function (r) {
@@ -245,10 +249,9 @@ return view.extend({
 				coreSet(st);
 			}).catch(function () {
 				// ⚠️ N-16：升级结束 / 服务正在重启时 core-state 可能查不到。
-				//    升级期间两个按钮是被禁用的，保持原状会把它们永久焊死（只能刷新页面）。
-				//    这里放开两边让用户自己试，胶囊标异常。
-				btnStart.disabled = false;
-				btnStop.disabled = false;
+				//    升级期间启停按钮是被禁用的，保持原状会把按钮永久焊死（只能刷新页面）。
+				//    这里放开按钮让用户按最近一次状态再试，胶囊标异常。
+				btnCore.disabled = false;
 				setPill('core', 'error', '异常');
 			});
 		};
@@ -259,8 +262,7 @@ return view.extend({
 			//    否则上次的风险提示会挂到这次「停止服务」头上。
 			out.textContent = '';
 			out._raw = '';
-			btnStart.disabled = true;
-			btnStop.disabled = true;
+			btnCore.disabled = true;
 			setBusy(self._upBtns || [], true);   // 启停期间也别让升级按钮能点（互斥）
 			setPill('core', cmd === 'core-start' ? 'starting' : 'stopping',
 				cmd === 'core-start' ? '启动中…' : '停止中…');
@@ -389,22 +391,21 @@ return view.extend({
 			'.mh-loghead{display:block;}.mh-log-title{display:block;text-align:left;}' +
 			'.mh-loghead .mh-hint{position:static;transform:none;display:block;margin-top:4px;text-align:center;white-space:normal;}' +
 			'.mh-loghead>span:empty{display:none;}}');
-		var coreBtn = function (label, cls, cmd) {
+		var coreBtn = function (label, cls) {
 			// 复用卡片那套 BTN，只覆盖底色与最小宽度 —— 同页不允许出现第二种按钮尺寸
 			return E('button', {
 				type: 'button',
 				class: 'mh-btn mh-core-btn ' + cls,
-				click: function () { coreAct(cmd); }
+				click: function () { coreAct(coreState === 'running' ? 'core-stop' : 'core-start'); }
 			}, label);
 		};
-		var btnStart = coreBtn('▶  启动服务', 'mh-btn-start', 'core-start');
-		var btnStop = coreBtn('■  停止服务', 'mh-btn-stop', 'core-stop');
+		var btnCore = coreBtn('▶  启动服务', 'mh-btn-start');
 		// ⚠️ start() 是 view 的方法、不在 render 的闭包里 —— 按钮必须挂到 self 上，
-		//    否则在 start 里直接写 btnStart 会抛 ReferenceError（点了没反应，按钮还灰着）。
-		self._btnStart = btnStart;
-		self._btnStop = btnStop;
+		//    否则在 start 里直接写 btnCore 会抛 ReferenceError（点了没反应，按钮还灰着）。
+		//    单按钮按真实运行态切换文案/颜色与命令；状态同步都走 coreSet。
+		self._btnCore = btnCore;
 
-		var corebar = E('div', { class: 'mh-core-actions' }, [btnStart, btnStop]);
+		var corebar = E('div', { class: 'mh-core-actions' }, [btnCore]);
 		corebarHost.appendChild(corebar);
 		coreRefresh();
 
@@ -547,8 +548,7 @@ return view.extend({
 		}
 		setBusy(btns, true);
 		// ⚠️ 升级和启停互斥：升级跑着的时候点「停止服务」会让健康检查判失败、触发回滚
-		if (self._btnStart) self._btnStart.disabled = true;
-		if (self._btnStop) self._btnStop.disabled = true;
+		if (self._btnCore) self._btnCore.disabled = true;
 		self._upBtns = btns;
 		// 输出框里**只放脚本自己那几行**（→ / ✔ / ✘），页面别再往里塞「【面板更新】启动中…」
 		// 这种自己的话（两套文体混在一起最难看）；"跑起来了"由下面那行状态文字表示。

@@ -70,6 +70,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 - **Maintenance centre** — update core, dashboard and suite independently, in the background, with logs.
 - **Routing and groups** — precise routing, per-device egress, automatic multi-node load balancing.
 - **Config generator** — import nodes (share links / one-shot subscription URLs / Clash YAML / SIP008 / sing-box JSON) and generate a working `config.yaml`; subscriptions are fetched manually, never hosted or auto-updated.
+- **MTU / IPv6 advice** — read-only recommendations based on the WAN interface MTU, TUN stack and active node types, with the reason shown; no advice is computed before nodes are imported or when config generation fails.
 
 ### Requirements
 

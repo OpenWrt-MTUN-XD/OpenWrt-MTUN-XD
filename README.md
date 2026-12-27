@@ -66,6 +66,7 @@ CI 结果：[Actions](https://github.com/OpenWrt-MTUN-XD/OpenWrt-MTUN-XD/actions
 - **维护中心**：核心 / 面板 / 套件分别更新，后台执行，日志可查。
 - **分流与分组**：精准分流、按设备 IP 分配出口、多节点自动负载均衡。
 - **配置生成器**：导入节点（分享链接 / 一次性订阅 URL / Clash YAML / SIP008 / sing-box JSON），生成可用的 `config.yaml`；订阅只手动拉取，不托管、不自动更新。
+- **MTU / IPv6 建议**：按 WAN 实际接口 MTU、TUN 栈和实际写入的节点类型给出只读建议并说明依据；未导入节点或生成失败时不计算
 
 ### 系统要求
 

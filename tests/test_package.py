@@ -426,15 +426,18 @@ def main():
         and "var corebar = E('div', { class: 'mh-core-actions' }, [btnCore]);" in upg
         and "coreWord.textContent = running ? '停止' : '启动';" in upg
         and "coreDot.className = 'mh-core-dot ' + (running ? 'is-running' : 'is-stopped');" in upg
+        and "btnCore.dataset.state = running ? 'running' : 'stopped';" in upg
         and "coreDot = E('span', { class: 'mh-core-dot is-stopped', 'aria-hidden': 'true' });" in upg
         and "btnCore.className = 'mh-btn mh-core-btn ' + (running ? 'mh-btn-stop' : 'mh-btn-start');" in upg
         and "coreAct(coreState === 'running' ? 'core-stop' : 'core-start');" in upg
         and '.mh-core-dot{width:15px;height:15px;border-radius:50%' in upg
-        and '.mh-core-dot.is-running{background:color-mix(in srgb,var(--mh-ok) 65%,white);}' in upg
-        and '.mh-core-dot.is-stopped{background:color-mix(in srgb,var(--mh-idle) 45%,white);}' in upg
+        and '.mh-core-btn[data-state="running"]{background:color-mix(in srgb,var(--mh-ok) 72%,black);}' in upg
+        and '.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' in upg
+        and '.mh-core-dot.is-running{background:var(--mh-btn-stop,#c03f3d);}' in upg
+        and '.mh-core-dot.is-stopped{background:var(--mh-btn-start,#1b66bd);}' in upg
         and '▶  启动服务' not in upg and '■  停止服务' not in upg
         and 'btnStart' not in upg and 'btnStop' not in upg,
-        '维护中心单按钮：「启动/停止 + 状态圆点 + 服务」，按运行态切换文案/颜色/命令，不再使用图标')
+        '维护中心单按钮：「启动/停止 + 状态圆点 + 服务」，底色表状态、圆点表动作，按运行态切换文案/颜色/命令')
     check('font-size:15px' not in upg, '日志正文不得顶到 15px（保持低于 16px 标题）')
     check('font-size:14px;line-height:1.65' in upg, '日志正文 14px / 行高 1.65')
     lc = upg[upg.find('var LINE_COLORS'):upg.find('];', upg.find('var LINE_COLORS'))]

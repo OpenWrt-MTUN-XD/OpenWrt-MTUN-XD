@@ -67,7 +67,7 @@ Release checklist: [RELEASE-CHECKLIST](docs/RELEASE-CHECKLIST.md)
 - **Validated apply** — configs are checked with `mihomo -t` before writing; failures roll back and keep a backup.
 - **Config backup and restore** — export the live `config.yaml` (contains node credentials; keep it private), edit locally, then restore it through the same validation, rollback and revision protection.
 - **Single entry point** — LuCI, dashboard and config tool all behind port 80.
-- **Maintenance centre** — one start/stop button follows the core state and shows a status dot (green = running, gray = stopped); update core, dashboard and suite independently, in the background, with logs.
+- **Maintenance centre** — one start/stop button follows the core state: its frame shows the state (green = running, gray = stopped) and its dot shows the action (red = stop, blue = start); update core, dashboard and suite independently, in the background, with logs.
 - **Routing and groups** — precise routing, per-device egress, automatic multi-node load balancing.
 - **Config generator** — import nodes (share links / one-shot subscription URLs / Clash YAML / SIP008 / sing-box JSON) and generate a working `config.yaml`; subscriptions are fetched manually, never hosted or auto-updated.
 - **MTU / IPv6 advice** — read-only recommendations based on the WAN interface MTU, TUN stack and active node types, with the reason shown; no advice is computed before nodes are imported or when config generation fails.
@@ -162,7 +162,7 @@ The buttons in the maintenance centre map to these commands (core → dashboard 
 | Update dashboard | `/usr/sbin/mtun-xd ui` | dashboard static files only |
 | Update suite | `/usr/sbin/mtun-xd console` | reinstall the package and run deployment: update the dashboard and config tool when newer versions are available, and install GEO data if missing; **never updates an existing core**, never touches `config.yaml` |
 
-The start/stop control at the top is a single button with a status dot: it shows "Start ● Service" with a gray dot when the core is stopped and "Stop ● Service" with a green dot while it is running; it is locked during updates and restored to the actual state afterwards.
+The start/stop control at the top is a single button with a status dot: while running, a green button shows "Stop ● Service" with a red dot; when stopped, a gray button shows "Start ● Service" with a blue dot; it is locked during updates and restored to the actual state afterwards.
 
 ### Uninstall
 

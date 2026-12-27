@@ -244,6 +244,7 @@ return view.extend({
 			btnCore.disabled = false;
 			coreWord.textContent = running ? '停止' : '启动';
 			coreDot.className = 'mh-core-dot ' + (running ? 'is-running' : 'is-stopped');
+			btnCore.dataset.state = running ? 'running' : 'stopped';
 			btnCore.className = 'mh-btn mh-core-btn ' + (running ? 'mh-btn-stop' : 'mh-btn-start');
 		};
 		var coreRefresh = function () {
@@ -361,10 +362,12 @@ return view.extend({
 			'font-weight:600;font-family:inherit;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.10);' +
 			'transition:transform .16s,box-shadow .16s,opacity .16s;}' +
 			'.mh-core-btn{min-width:104px;gap:6px;}' +
+			'.mh-core-btn[data-state="running"]{background:color-mix(in srgb,var(--mh-ok) 72%,black);}' +
+			'.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' +
 			'.mh-core-dot{width:15px;height:15px;border-radius:50%;display:inline-block;flex:none;' +
 			'background:var(--mh-idle);box-shadow:0 0 0 2px rgba(255,255,255,.24);transition:background .16s;}' +
-			'.mh-core-dot.is-running{background:color-mix(in srgb,var(--mh-ok) 65%,white);}' +
-			'.mh-core-dot.is-stopped{background:color-mix(in srgb,var(--mh-idle) 45%,white);}' +
+			'.mh-core-dot.is-running{background:var(--mh-btn-stop,#c03f3d);}' +
+			'.mh-core-dot.is-stopped{background:var(--mh-btn-start,#1b66bd);}' +
 			'.mh-btn-start{background:var(--mh-btn-start,#1b66bd);}' +
 			'.mh-btn-stop{background:var(--mh-btn-stop,#c03f3d);}' +
 			'.mh-btn:hover:not([disabled]){transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.16)!important;}' +
@@ -400,12 +403,14 @@ return view.extend({
 			'.mh-loghead>span:empty{display:none;}}');
 		var coreBtn = function (word, cls) {
 			// 复用卡片那套 BTN，只覆盖底色与最小宽度 —— 同页不允许出现第二种按钮尺寸
-			// 按钮内只放「启动/停止 + 状态圆点 + 服务」；圆点颜色表示内核当前运行态。
+			// 按钮内只放「启动/停止 + 状态圆点 + 服务」；底色表示运行态（绿=运行中、灰=已停止），
+			// 圆点表示动作色（红=停止、蓝=启动）。
 			coreWord = E('span', {}, word);
 			coreDot = E('span', { class: 'mh-core-dot is-stopped', 'aria-hidden': 'true' });
 			return E('button', {
 				type: 'button',
 				class: 'mh-btn mh-core-btn ' + cls,
+				'data-state': 'stopped',
 				click: function () { coreAct(coreState === 'running' ? 'core-stop' : 'core-start'); }
 			}, [coreWord, coreDot, E('span', {}, '服务')]);
 		};

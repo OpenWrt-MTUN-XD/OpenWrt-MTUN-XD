@@ -1613,11 +1613,20 @@
   /**
    * 顶部状态栏里的 MTU / IPv6 建议提示（整行铺开，显示在摘要行上方）。
    * 只在当前设置和建议不一致时显示，一致时整条隐藏，保持状态栏原样。
+   * 建议只在配置成功生成后显示：未导入节点 / 生成失败时走 hideConfigAdvice() 清空并隐藏。
    * 前半段「建议…」保持琥珀色，逗号后的当前状态 / 原因用状态栏正文色区分；全部走 textContent 拼 DOM。
    * activeNodes = 实际写入配置的 proxies（与 SplitEngine._activeProxies() 同源）；
    * 不传 / null 时由 state.js 保守退回全部导入节点。
    */
+  function hideConfigAdvice() {
+    var el = $('config-advice');
+    if (!el) return;
+    el.textContent = '';
+    el.hidden = true;
+  }
+
   function renderConfigAdvice(activeNodes) {
+    if (!state.nodes.length) { hideConfigAdvice(); return; }
     var el = $('config-advice');
     if (!el) return;
     var parts = MH.configAdviceParts ? MH.configAdviceParts(state, netEnv, activeNodes) : [];
@@ -1663,7 +1672,7 @@
       $('preview-size').textContent = '';
       errBox.hidden = true;
       setPreviewActions(false);
-      renderConfigAdvice([]);
+      hideConfigAdvice();
       return false;
     }
     var text;
@@ -1680,7 +1689,7 @@
       $('preview-size').textContent = '';
       setPreviewActions(false);
       setStatus('生成失败：' + e.message, statusBaseKind);
-      renderConfigAdvice(null);
+      hideConfigAdvice();
       // 报错的是被收起来的「进阶参数」里的字段（DNS / 端口）→ 自动展开，别让人对着一段
       // 红字找不到是哪个框。
       var adv = $('adv-panel');

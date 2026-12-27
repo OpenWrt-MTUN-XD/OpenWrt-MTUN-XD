@@ -682,6 +682,13 @@ def main():
           and 'setNetEnv' in applyjs and 'setNetEnv' in ui_js
           and 'configAdviceParts(state, netEnv, activeNodes)' in ui_js
           and 'MH.yamlLoad(text)' in ui_js
+          and 'renderConfigAdvice(adviceNodes)' in ui_js
+          and 'function hideConfigAdvice()' in ui_js
+          and 'if (!state.nodes.length) { hideConfigAdvice(); return; }' in ui_js
+          and 'renderConfigAdvice([])' not in ui_js
+          and 'renderConfigAdvice(null)' not in ui_js
+          and re.search(r"renderPreviewEmpty\('导入节点后，将自动生成并显示 YAML 配置'\);.*?hideConfigAdvice\(\);\s*return false;", ui_js, re.S)
+          and re.search(r"setStatus\('生成失败：' \+ e\.message, statusBaseKind\);\s*hideConfigAdvice\(\);", ui_js)
           and os.path.exists(os.path.join(ROOT, 'tests', 'test_apply_net.sh')),
           '配置工具经 GET ?net=1 读取 WAN 环境并刷新建议，按实际写入节点判定')
     check('unzip_usable()' in cli and 'unzip_usable || kit=' in cli

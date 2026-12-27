@@ -1056,6 +1056,34 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
           'GitHub Release 标题为 MTUN-XD vX.Y.Z', build_mod.release_title())
     check('**版本**：`v%s`' % ver in build_mod.release_body([]),
           'Release 正文使用 vX.Y.Z 版本号')
+    rel_body = build_mod.release_body([])
+    rel_rows = build_mod._release_package_rows([
+        '%s-1.2.0.apk' % build_mod.NAME,
+        '%s_1.2.0_all.ipk' % build_mod.NAME,
+    ])
+    orig_changelog_section = build_mod.changelog_section
+    try:
+        build_mod.changelog_section = lambda _ver: ''
+        empty_rel_body = build_mod.release_body([])
+    finally:
+        build_mod.changelog_section = orig_changelog_section
+    rel_wf = open(os.path.join(ROOT, '.github', 'workflows', 'release.yml'), encoding='utf-8').read()
+    check(
+        '## 更新内容' in rel_body
+        and '## 版本与安装包' in rel_body
+        and '**版本**：`v%s`' % ver in rel_body
+        and '| 安装包 | 版本 | 适用场景 |' in rel_body
+        and not re.search(r'[\U0001F000-\U0001FAFF]', rel_body)
+        and not any(ch in rel_body for ch in ('📣', '💽', '📦', '🧊'))
+        and len(rel_rows) == 2
+        and all(r.startswith(('| APK ', '| IPK ')) for r in rel_rows)
+        and not any('🧊' in r for r in rel_rows)
+        and '## 更新内容' in empty_rel_body
+        and '## 版本与安装包' in empty_rel_body
+        and '- 常规维护更新' in empty_rel_body
+        and '/^## 更新内容/' in rel_wf
+        and '## 📣 更新内容' not in rel_wf,
+        'Release 正文/安装包表无 emoji，小节固定且空 CHANGELOG 回退「- 常规维护更新」')
 
     # 版本归一：mtun-xd norm_ver 与 install.sh ver_base 必须同口径（含 APK 预发布回读）
     def _shell_fn(src, name):

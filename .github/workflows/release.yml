@@ -315,7 +315,7 @@ jobs:
 
           # 取本版更新内容：优先 Release 正文里的「更新内容」段，退回 CHANGELOG
           BODY=$(gh release view "$TAG" --json body -q .body 2>/dev/null || true)
-          CHANGES=$(printf '%s\n' "$BODY" | sed -n '/^## 📣 更新内容/,/^## [^#]/p' | sed '1d;$d')
+          CHANGES=$(printf '%s\n' "$BODY" | sed -n '/^## 更新内容/,/^## [^#]/p' | sed '1d;$d')
           if [ -z "$CHANGES" ]; then
             CHANGES=$(awk -v ver="$VERSION" '$0 ~ "^## "ver {f=1;next} /^## /{if(f)exit} f' CHANGELOG.md)
           fi

@@ -461,7 +461,7 @@ def changelog_section(ver):
 
 
 def _release_package_rows(made):
-    """按实际附件生成 Packages List 行，不预写尚未上传的 -r1 行。"""
+    """按实际附件生成「安装包」表行，不预写尚未上传的 -r1 行。"""
     rows = []
     for p in made:
         fn = os.path.basename(str(p))
@@ -481,27 +481,25 @@ def _release_package_rows(made):
                        else '固件集成编译（OpenWrt 24.10 SDK）')
         else:
             purpose = '手动安装（%s 固件）' % tool
-        rows.append('| 🧊 %s | `%s` | %s |' % (shell, ver, purpose))
+        rows.append('| %s | `%s` | %s |' % (shell, ver, purpose))
     return rows
 
 
 def release_body(made):
     """Release 页的说明：更新内容 + 版本 + 实际附件列表 + 一键安装。"""
     ver = VERSION
-    changes = changelog_section(ver) or '- 维护性更新（详见 CHANGELOG.md）'
+    changes = changelog_section(ver) or '- 常规维护更新'
     rows = _release_package_rows(made)
     return '\n'.join([
-        '## 📣 更新内容',
+        '## 更新内容',
         '',
         changes,
         '',
-        '## 💽 MTUN-XD 信息',
+        '## 版本与安装包',
         '',
         '**版本**：`v%s`' % ver,
         '',
-        '## 📦 Packages List',
-        '',
-        '| 包 | 版本 | 用途 |',
+        '| 安装包 | 版本 | 适用场景 |',
         '| --- | --- | --- |',
     ] + rows + [
         '',

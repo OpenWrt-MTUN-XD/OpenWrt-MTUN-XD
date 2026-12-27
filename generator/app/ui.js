@@ -1610,6 +1610,18 @@
   }
 
   /**
+   * 配置预览输出区的 MTU / IPv6 建议提示。
+   * 只在当前设置和建议不一致时显示，一致时整条隐藏，保持输出区原样。
+   */
+  function renderConfigAdvice() {
+    var el = $('config-advice');
+    if (!el) return;
+    var text = MH.configAdvice ? MH.configAdvice(state) : '';
+    el.hidden = !text;
+    el.textContent = text;
+  }
+
+  /**
    * 重新生成并刷新预览。返回是否生成成功 —— 调用方靠它决定要不要报成功，否则会出现「红色错误刚
    * 弹完又被绿色成功盖掉」。输入过程中的报错只落在预览区、不弹 toast（每敲一个字符弹一次比不给
    * 提示还烦人）。
@@ -1618,6 +1630,7 @@
     var silent = !options || options.silent !== false;
     var errBox = $('error-box');
     renderAdvBadge();
+    renderConfigAdvice();
     if (!state.nodes.length) {
       generated = '';
       renderPreviewEmpty('导入节点后，将自动生成并显示 YAML 配置');

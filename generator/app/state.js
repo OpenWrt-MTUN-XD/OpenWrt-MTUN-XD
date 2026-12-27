@@ -229,6 +229,73 @@
     return state;
   }
 
+  /**
+   * MTU / IPv6 建议 —— 只读提示，不修改 state。
+   *
+   * 浏览器端拿不到 WAN 的真实 MTU / IPv6 可用性，所以这里只按「当前 TUN 栈 + 导入节点类型」
+   * 给保守建议：
+   *   · mips：按常见 PPPoE WAN MTU 1492；若节点含 QUIC/UDP 隧道协议（外层还要再套 IP/UDP/
+   *     QUIC 头），降到 1400 留余量；其余 TUN 栈沿用出厂默认 1400
+   *   · 精准分流：推荐 IPv6 双栈（启用 IPv6、关闭单栈 IPv6 走节点）；一机一IP 恒关 IPv6，不提示
+   * 只有「实际设置 ≠ 建议」时才给出非空文案 —— 默认配置相符时输出区不出现任何噪音。
+   */
+  var MTU_TUNNEL_TYPES = [
+    'hysteria', 'hysteria2', 'tuic', 'wireguard', 'shadowquic', 'masque',
+    'openvpn', 'tailscale', 'zerotier', 'easytier'
+  ];
+
+  function mtuAdvice(state) {
+    var st = String((state && state.stack) || 'mips');
+    if (['mips', 'mixed', 'system', 'gvisor'].indexOf(st) === -1) st = 'mips';
+    var nodes = (state && state.nodes) || [];
+    var tunnelTypes = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var t = String((nodes[i] && nodes[i].type) || '').toLowerCase();
+      if (MTU_TUNNEL_TYPES.indexOf(t) !== -1 && tunnelTypes.indexOf(t) === -1) tunnelTypes.push(t);
+    }
+    var recommended = (st === 'mips' && !tunnelTypes.length) ? 1492 : 1400;
+    var n = parseInt(state && state.mtu, 10);
+    var current = isFinite(n) ? n : null;
+    var mismatch = current !== recommended;
+    var text = '';
+    if (mismatch) {
+      var reason;
+      if (tunnelTypes.length) reason = '含 ' + tunnelTypes.join('/') + ' 等 QUIC/UDP 隧道节点';
+      else if (st === 'mips') reason = 'mips 按 PPPoE 1492';
+      else reason = st + ' 栈默认';
+      text = 'MTU 建议 ' + recommended + '（当前 ' + (current == null ? '未填' : current) + '；' + reason + '）';
+    }
+    return { recommended: recommended, current: current, mismatch: mismatch, tunnelTypes: tunnelTypes, text: text };
+  }
+
+  function ipv6Advice(state) {
+    // 一机一IP 的引擎恒定关闭 IPv6（见 OneIPEngine.generate），不给 IPv6 建议
+    if (state && state.mode === 'oneip') {
+      return { recommended: { ipv6: false, ipv6ViaNode: false }, current: null, mismatch: false, text: '' };
+    }
+    var ipv6 = !!(state && state.ipv6);
+    var viaNode = !!(state && state.ipv6ViaNode);
+    var text = '';
+    if (!ipv6) text = 'IPv6 建议开启双栈（当前关闭）';
+    else if (viaNode) text = 'IPv6 建议普通双栈（当前单栈 IPv6 走节点）';
+    return {
+      recommended: { ipv6: true, ipv6ViaNode: false },
+      current: { ipv6: ipv6, ipv6ViaNode: viaNode },
+      mismatch: !!text,
+      text: text
+    };
+  }
+
+  /** 把两项建议合成输出区的提示文案；全部相符返回空串。 */
+  function configAdvice(state) {
+    var items = [];
+    var m = mtuAdvice(state);
+    if (m.mismatch) items.push(m.text);
+    var v = ipv6Advice(state);
+    if (v.mismatch) items.push(v.text);
+    return items.join('；');
+  }
+
   MH.APP_VERSION = APP_VERSION;
   MH.MODES = MODES;
   MH.STORAGE_KEY = STORAGE_KEY;
@@ -252,6 +319,9 @@
   MH.loadSettings = loadSettings;
   MH.tunMtuDefault = tunMtuDefault;
   MH.switchTunStack = switchTunStack;
+  MH.mtuAdvice = mtuAdvice;
+  MH.ipv6Advice = ipv6Advice;
+  MH.configAdvice = configAdvice;
   MH.applyListenHint = applyListenHint;
   MH.readListenHint = readListenHint;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

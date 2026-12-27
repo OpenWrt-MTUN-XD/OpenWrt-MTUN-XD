@@ -637,6 +637,12 @@ input[type="number"].field-input { max-width: 120px; }
   padding: 10px 12px; font-size: 13px; white-space: pre-wrap;
 }
 
+.config-advice {
+  margin-top: 10px; border: 1px solid var(--border); border-left: 3px solid var(--status-warn);
+  border-radius: 8px; background: var(--card-2); color: var(--text);
+  padding: 9px 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+}
+
 /* ── 状态栏 ─────────────────────────────────────────── */
 .statusbar {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px;

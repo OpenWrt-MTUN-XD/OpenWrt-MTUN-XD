@@ -42,6 +42,15 @@ tun:
 - 手动改过的 MTU 不会被切栈覆盖；只有仍为默认值时才自动跟随
 - `auto-redirect: true` 时自动配置防火墙规则重定向 TCP 流量；TUN 栈与 MTU 设置只作用于走 TUN 的流量（如 UDP / ICMP）
 
+## MTU / IPv6 建议（只提示）
+
+配置预览输出区（「载入配置文件」按钮下方、YAML 预览上方）会在**当前设置与建议不一致**时显示一条只读建议；一致时不显示，也不会改动表单或生成结果：
+
+- MTU：`mips` 且不含 QUIC/UDP 隧道类节点 → 建议 `1492`（按常见 PPPoE WAN）；`mips` 含 `hysteria` / `hysteria2` / `tuic` / `wireguard` / `shadowquic` / `masque` / `openvpn` / `tailscale` / `zerotier` / `easytier` 节点 → 建议 `1400`；`mixed` / `system` / `gvisor` → 建议 `1400`
+- IPv6：精准分流 → 建议双栈（启用 IPv6、关闭单栈 IPv6 走节点）；当前关闭时提示开启，当前单栈走节点时提示改普通双栈；一机一IP 恒关 IPv6，不提示
+
+建议只按当前 TUN 栈、导入节点类型和当前 IPv6 选项估算；浏览器端读不到 WAN 的真实 MTU 与 IPv6 可用性，所以 `mips` 按常见 PPPoE `1492`、IPv6 按常见双栈宽带给出。若 WAN 实际 MTU 不同，以 WAN 为准；若 WAN 没有 IPv6，可手动启用「单栈 IPv6 走节点」，不必按普通双栈提示修改。
+
 ## auto-route 与 auto-redirect
 
 | 选项 | 作用 |

@@ -445,6 +445,51 @@ describe('buildConfig：选项搬运', () => {
     expect(tun['congestion-controller']).toBeUndefined();
   });
 
+  test('MTU / IPv6 建议：默认相符时不提示，不一致才给文案', () => {
+    const ok = { mode: 'split', stack: 'mips', mtu: '1492', ipv6: true, ipv6ViaNode: false, nodes: [{ type: 'ss' }] };
+    expect(MH.mtuAdvice(ok)).toMatchObject({ recommended: 1492, current: 1492, mismatch: false, text: '' });
+    expect(MH.ipv6Advice(ok)).toMatchObject({ mismatch: false, text: '' });
+    expect(MH.configAdvice(ok)).toBe('');
+
+    const mixed = MH.mtuAdvice({ ...ok, stack: 'mixed' });
+    expect(mixed).toMatchObject({ recommended: 1400, current: 1492, mismatch: true });
+    expect(mixed.text).toBe('MTU 建议 1400（当前 1492；mixed 栈默认）');
+
+    const lower = MH.mtuAdvice({ ...ok, mtu: '1400' });
+    expect(lower.text).toBe('MTU 建议 1492（当前 1400；mips 按 PPPoE 1492）');
+  });
+
+  test('MTU 建议：节点含 QUIC/UDP 隧道协议时 mips 也降到 1400', () => {
+    const tunnel = [{ type: 'ss' }, { type: 'hysteria2' }, { type: 'wireguard' }, { type: 'hysteria2' }];
+    const warn = MH.mtuAdvice({ stack: 'mips', mtu: '1492', nodes: tunnel });
+    expect(warn).toMatchObject({ recommended: 1400, current: 1492, mismatch: true });
+    expect(warn.tunnelTypes).toEqual(['hysteria2', 'wireguard']);
+    expect(warn.text).toBe('MTU 建议 1400（当前 1492；含 hysteria2/wireguard 等 QUIC/UDP 隧道节点）');
+
+    const fit = MH.mtuAdvice({ stack: 'mips', mtu: '1400', nodes: tunnel });
+    expect(fit).toMatchObject({ recommended: 1400, current: 1400, mismatch: false, text: '' });
+  });
+
+  test('IPv6 建议：精准分流推荐双栈；单栈走节点或关闭时提示，一机一IP 不提示', () => {
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: false }).text)
+      .toBe('IPv6 建议开启双栈（当前关闭）');
+    expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true }).text)
+      .toBe('IPv6 建议普通双栈（当前单栈 IPv6 走节点）');
+    expect(MH.ipv6Advice({ mode: 'oneip', ipv6: false, ipv6ViaNode: false }))
+      .toMatchObject({ mismatch: false, text: '' });
+  });
+
+  test('configAdvice 只拼接不一致项，且不出现中文句号', () => {
+    const text = MH.configAdvice({
+      mode: 'split', stack: 'mixed', mtu: '1492', ipv6: false, ipv6ViaNode: false,
+      nodes: [{ type: 'ss' }],
+    });
+    expect(text).toContain('MTU 建议 1400');
+    expect(text).toContain('IPv6 建议开启双栈');
+    expect(text).toContain('；');
+    expect(text).not.toContain('。');
+  });
+
   test('自定义规则：动作是直连时，按 IP / 域名分两类落地', () => {
     reset({
       mode: 'split',

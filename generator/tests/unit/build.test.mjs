@@ -411,27 +411,29 @@ describe('buildConfig：选项搬运', () => {
     expect(yamlOf().tun.stack).toBe('mips');
   });
 
-  test('切换 TUN 栈时 MTU 跟随：默认 mips 1492，mips↔mixed 自动 1400/1492，手改保留', () => {
+  test('切换 TUN 栈时 MTU 跟随：默认 mips 1500，mips↔mixed 自动 1400/1500，手改保留', () => {
     const s = MH.defaultState();
     expect(s.stack).toBe('mips');
-    expect(s.mtu).toBe('1492');
-    expect(MH.tunMtuDefault('mips')).toBe('1492');
+    expect(s.mtu).toBe('1500');
+    expect(MH.tunMtuDefault('mips')).toBe('1500');
     expect(MH.tunMtuDefault('mixed')).toBe('1400');
     MH.switchTunStack(s, 'mixed');
     expect(s.stack).toBe('mixed');
     expect(s.mtu).toBe('1400');
     MH.switchTunStack(s, 'mips');
     expect(s.stack).toBe('mips');
-    expect(s.mtu).toBe('1492');
+    expect(s.mtu).toBe('1500');
     s.mtu = '1480';
     MH.switchTunStack(s, 'mixed');
     expect(s.mtu).toBe('1480');
+    MH.switchTunStack(s, 'mips');
+    expect(s.mtu).toBe('1480');
   });
 
-  test('mips 使用专属 MTU 1492，不输出 congestion-controller', () => {
-    reset({ mode: 'split', stack: 'mips', mtu: '1492' });
+  test('mips 默认 MTU 1500，不输出 congestion-controller', () => {
+    reset({ mode: 'split', stack: 'mips', mtu: '1500' });
     let tun = yamlOf().tun;
-    expect(tun.mtu).toBe(1492);
+    expect(tun.mtu).toBe(1500);
     expect(tun['congestion-controller']).toBeUndefined();
     expect(Object.keys(tun)).toEqual([
       'mtu', 'gso', 'stack', 'enable', 'auto-route', 'dns-hijack',
@@ -446,17 +448,17 @@ describe('buildConfig：选项搬运', () => {
   });
 
   test('MTU / IPv6 建议：默认相符时不提示，不一致才给文案', () => {
-    const ok = { mode: 'split', stack: 'mips', mtu: '1492', ipv6: true, ipv6ViaNode: false, nodes: [{ type: 'ss' }] };
-    expect(MH.mtuAdvice(ok)).toMatchObject({ recommended: 1492, current: 1492, mismatch: false, text: '' });
+    const ok = { mode: 'split', stack: 'mips', mtu: '1500', ipv6: true, ipv6ViaNode: false, nodes: [{ type: 'ss' }] };
+    expect(MH.mtuAdvice(ok)).toMatchObject({ recommended: 1500, current: 1500, mismatch: false, text: '' });
     expect(MH.ipv6Advice(ok)).toMatchObject({ mismatch: false, text: '' });
     expect(MH.configAdvice(ok)).toBe('');
 
     const mixed = MH.mtuAdvice({ ...ok, stack: 'mixed' });
-    expect(mixed).toMatchObject({ recommended: 1400, current: 1492, mismatch: true });
-    expect(mixed.text).toBe('建议将 MTU 改为 1400，当前 1492；非 mips 栈保守值');
+    expect(mixed).toMatchObject({ recommended: 1400, current: 1500, mismatch: true });
+    expect(mixed.text).toBe('建议将 MTU 改为 1400，当前 1500；非 mips 栈保守值');
 
     const lower = MH.mtuAdvice({ ...ok, mtu: '1400' });
-    expect(lower.text).toBe('建议将 MTU 改为 1492，当前 1400；常规网络均衡值');
+    expect(lower.text).toBe('建议将 MTU 改为 1500，当前 1400；常规网络均衡值');
     expect(lower.text).not.toContain('PPPoE');
   });
 
@@ -521,15 +523,15 @@ describe('buildConfig：选项搬运', () => {
     expect(MH.mtuAdvice({ ...base, nodes: [{ type: 'hysteria2' }] }, { wan_mtu: 1500 }).recommended).toBe(1400);
 
     for (const bad of [1200, 1501, 1600, 'oops', null, undefined]) {
-      expect(MH.mtuAdvice(base, { wan_mtu: bad }).recommended).toBe(1492);
+      expect(MH.mtuAdvice(base, { wan_mtu: bad }).recommended).toBe(1500);
     }
-    expect(MH.mtuAdvice(base, null).recommended).toBe(1492);
+    expect(MH.mtuAdvice(base, null).recommended).toBe(1500);
     expect(MH.mtuAdvice({ ...base, mtu: '1500' }, { wan_mtu: 1500 })).toMatchObject({ mismatch: false, text: '' });
   });
 
   test('MTU 建议：只按生效节点判定，net/network:quic 规范化，udp/uot/ip-version 不参与', () => {
-    const base = { stack: 'mips', mtu: '1492', nodes: [{ type: 'hysteria2' }, { type: 'ss' }] };
-    expect(MH.mtuAdvice(base, null, [{ type: 'ss' }])).toMatchObject({ recommended: 1492, mismatch: false, tunnelTypes: [] });
+    const base = { stack: 'mips', mtu: '1500', nodes: [{ type: 'hysteria2' }, { type: 'ss' }] };
+    expect(MH.mtuAdvice(base, null, [{ type: 'ss' }])).toMatchObject({ recommended: 1500, mismatch: false, tunnelTypes: [] });
     expect(MH.mtuAdvice(base, null, [{ type: 'hysteria2' }]).recommended).toBe(1400);
     expect(MH.mtuAdvice(base).recommended).toBe(1400);                    // 未传 activeNodes → 全部导入
     expect(MH.mtuAdvice(base, null, null).recommended).toBe(1400);        // 识别失败 → 全部导入
@@ -538,7 +540,7 @@ describe('buildConfig：选项搬运', () => {
 
     expect(MH.mtuAdvice({ stack: 'mips', mtu: '1492', nodes: [{ type: 'vmess', network: ' QUIC ' }] }).recommended).toBe(1400);
     expect(MH.mtuAdvice({ stack: 'mips', mtu: '1492', nodes: [{ type: 'vless', net: 'Quic' }] }).recommended).toBe(1400);
-    expect(MH.mtuAdvice({ stack: 'mips', mtu: '1492', nodes: [{ type: 'ss', udp: false, 'udp-over-tcp': true, 'ip-version': 'ipv4' }] }).recommended).toBe(1492);
+    expect(MH.mtuAdvice({ stack: 'mips', mtu: '1492', nodes: [{ type: 'ss', udp: false, 'udp-over-tcp': true, 'ip-version': 'ipv4' }] }).recommended).toBe(1500);
     expect(MH.mtuAdvice({ stack: 'mixed', mtu: '1492', nodes: [{ type: 'ss', udp: true }] }).recommended).toBe(1400);
     expect(MH.mtuAdvice({ stack: 'mips', mtu: '1492', nodes: [{ type: 'hysteria2', udp: false, 'udp-over-tcp': true }] }).recommended).toBe(1400);
   });
@@ -1203,7 +1205,7 @@ describe('buildConfig：进阶参数', () => {
     expect(text).toContain('keep-alive-interval: 30');
     expect(text).toContain('unified-delay: true');
     expect(text).toContain('tcp-concurrent: true');
-    expect(text).toContain('  mtu: 1492');
+    expect(text).toContain('  mtu: 1500');
     expect(text).toContain('  listen: 127.0.0.1:1053');
     expect(text).toContain('        - "8080-8880"');
   });

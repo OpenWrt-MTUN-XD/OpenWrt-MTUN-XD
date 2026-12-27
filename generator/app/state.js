@@ -104,7 +104,7 @@
       autoRedirect: true,
       autoDetectInterface: true,
       strictRoute: true,
-      mtu: '1492',
+      mtu: '1500',
       dnsHijack: ['any:53', 'tcp://any:53'],
 
       dnsListen: MH.DNS_DEFAULTS.listen,
@@ -206,10 +206,10 @@
 
   /**
    * 不同 TUN 栈的默认 MTU（静态经验值，不是链路探测）：
-   * mips 用 1492（常规网络均衡值），其余栈维持 1400（保守值）。
+   * mips 用 1500（常规网络均衡值），其余栈维持 1400（保守值）。
    * 协议栈与实际链路 MTU 是两个维度，这只是「切栈时的顺手默认」，用户可按自己的 WAN 修改。
    */
-  var TUN_MTU_DEFAULTS = { system: '1400', gvisor: '1400', mixed: '1400', mips: '1492' };
+  var TUN_MTU_DEFAULTS = { system: '1400', gvisor: '1400', mixed: '1400', mips: '1500' };
 
   function tunMtuDefault(stack) {
     return TUN_MTU_DEFAULTS[stack] || '1400';
@@ -238,7 +238,7 @@
    *     一机一IP 全部节点参与；识别失败时保守退回全部导入节点）
    *   · 外层 QUIC/UDP = 现有类型清单 + 规范化后的 net/network === quic；
    *     不拿 udp / udp-over-tcp / ip-version 改 MTU 分类
-   *   · mips 且无 QUIC/UDP 外层：WAN 已知用 wan_mtu（1500 合法），未知用 1492；
+   *   · mips 且无 QUIC/UDP 外层：WAN 已知用 wan_mtu（1500 合法），未知用 1500；
    *     含 QUIC/UDP 外层或非 mips 栈：min(wan_mtu, 1400)，未知用 1400
    *   · IPv6：WAN 未知沿用旧静态建议；WAN 有 IPv6 仍推荐普通双栈；WAN 无 IPv6 时只提示
    *     「关闭当前开着的普通双栈」，关闭 / 单栈 IPv6 走节点都不提示；一机一IP 恒关 IPv6，不提示
@@ -301,7 +301,7 @@
     if (wanMtu != null) {
       recommended = (st === 'mips' && !hasQuicOuter) ? wanMtu : Math.min(wanMtu, 1400);
     } else {
-      recommended = (st === 'mips' && !hasQuicOuter) ? 1492 : 1400;
+      recommended = (st === 'mips' && !hasQuicOuter) ? 1500 : 1400;
     }
     var n = parseInt(state && state.mtu, 10);
     var current = isFinite(n) ? n : null;

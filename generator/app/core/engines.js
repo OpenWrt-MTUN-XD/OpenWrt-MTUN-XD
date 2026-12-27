@@ -456,7 +456,7 @@
     this.auto_redirect = true;
     this.auto_detect_interface = true;
     this.strict_route = true;
-    this.mtu = 1492;
+    this.mtu = 1500;
     this.dns_hijack = ['any:53', 'tcp://any:53'];
     this.dns_listen = DNS_DEFAULTS.listen;
     this.dns_default_ns = DNS_DEFAULTS.defaultNs.slice();

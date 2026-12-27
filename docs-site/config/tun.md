@@ -6,7 +6,7 @@ MTUN-XD 默认生成开启 TUN 的配置：
 
 ```yaml
 tun:
-  mtu: 1492
+  mtu: 1500
   gso: true
   stack: mips
   enable: true
@@ -29,12 +29,12 @@ tun:
 
 ## TUN 栈与生成器联动
 
-生成器可以选 `mips / mixed / system / gvisor` 四种 TUN 栈，默认 `mips`、`mtu: 1492`。切到其它栈时会按栈同步输出对应字段：
+生成器可以选 `mips / mixed / system / gvisor` 四种 TUN 栈，默认 `mips`、`mtu: 1500`。切到其它栈时会按栈同步输出对应字段：
 
 | TUN 栈 | 生成器输出 |
 | --- | --- |
-| `mips` | 默认 `mtu: 1492`（常规网络均衡值，不是链路探测；可在 MTU 字段按实际 WAN 修改） |
-| `system` / `gvisor` / `mixed` | 若 MTU 仍是原默认 `1492`，切栈时自动改为 `1400`（可在 MTU 字段按实际 WAN 调整） |
+| `mips` | 默认 `mtu: 1500`（常规网络均衡值，不是链路探测；可在 MTU 字段按实际 WAN 修改） |
+| `system` / `gvisor` / `mixed` | 若 MTU 仍是原默认 `1500`，切栈时自动改为 `1400`（可在 MTU 字段按实际 WAN 调整） |
 
 - `mips` 是 mihomo 自研用户态 IP 栈，需要内核 **v1.19.31+**（推荐 v1.19.32+，当前套件内核 1.19.36 已支持）
 - 生成器不输出 `congestion-controller`（上游默认 `cubic`，仅对 `mips` 的 TCP-TUN 生效）
@@ -50,7 +50,8 @@ WAN 环境通过只读的 `GET /cgi-bin/mihomo-apply?net=1`（沿用写盘接口
 
 - MTU：
   - 文案统一为「先动作、后状态」：动作部分保持琥珀色，逗号后的当前值 / 原因用状态栏正文色区分；模板 `建议将 MTU 改为 <推荐值>，当前 <当前值或未填>；<原因>`，例如 `建议将 MTU 改为 1400，当前 1492；QUIC/UDP 节点兼容优先`；未填时写 `当前未填`
-  - `mips` 且实际写入配置的节点里没有 QUIC/UDP 外层 → WAN 已知时建议 WAN MTU（`1500` 合法），WAN 未知时建议 `1492`
+  - `mips` 且实际写入配置的节点里没有 QUIC/UDP 外层 → WAN 已知时建议 WAN MTU（`1500` 合法），WAN 未知时建议 `1500`
+  - WAN 探测失败时按 1500 经验值回退；如果实际为 PPPoE（1492），以 WAN 实测为准手动调整
   - 含 QUIC/UDP 外层节点或非 mips 栈 → `min(WAN MTU, 1400)`；WAN 未知时建议 `1400`
   - QUIC/UDP 外层按**实际写入配置的节点**判断（与 `SplitEngine._activeProxies()` 同源；一机一IP 按全部节点，识别失败时保守回退全部导入节点）：`hysteria` / `hysteria2` / `tuic` / `wireguard` / `shadowquic` / `masque` / `openvpn` / `tailscale` / `zerotier` / `easytier`，以及规范化后的 `net` / `network: quic`
   - `udp`、`udp-over-tcp`、`ip-version` 不参与 MTU 分类

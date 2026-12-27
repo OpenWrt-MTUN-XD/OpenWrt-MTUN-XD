@@ -33,7 +33,7 @@ tun:
 
 | TUN 栈 | 生成器输出 |
 | --- | --- |
-| `mips` | 默认 `mtu: 1492`（常见 PPPoE WAN MTU，可在 MTU 字段按实际 WAN 修改） |
+| `mips` | 默认 `mtu: 1492`（常规网络均衡值，不是链路探测；可在 MTU 字段按实际 WAN 修改） |
 | `system` / `gvisor` / `mixed` | 若 MTU 仍是原默认 `1492`，切栈时自动改为 `1400`（可在 MTU 字段按实际 WAN 调整） |
 
 - `mips` 是 mihomo 自研用户态 IP 栈，需要内核 **v1.19.31+**（推荐 v1.19.32+，当前套件内核 1.19.36 已支持）
@@ -46,10 +46,10 @@ tun:
 
 配置预览输出区（「载入配置文件」按钮下方、YAML 预览上方）会在**当前设置与建议不一致**时显示一条只读建议；一致时不显示，也不会改动表单或生成结果：
 
-- MTU：`mips` 且不含 QUIC/UDP 隧道类节点 → 建议 `1492`（按常见 PPPoE WAN）；`mips` 含 `hysteria` / `hysteria2` / `tuic` / `wireguard` / `shadowquic` / `masque` / `openvpn` / `tailscale` / `zerotier` / `easytier` 节点 → 建议 `1400`；`mixed` / `system` / `gvisor` → 建议 `1400`
+- MTU（按当前 TUN 栈与导入节点类型的**静态经验值**，不是链路探测，也不是协议栈强制值）：`mips` 且不含 QUIC/UDP 节点 → 建议 `1492`（常规网络均衡值）；含 QUIC/UDP 节点（`hysteria` / `hysteria2` / `tuic` / `wireguard` / `shadowquic` / `masque` / `openvpn` / `tailscale` / `zerotier` / `easytier`）→ 建议 `1400`（兼容优先，不论 TUN 栈）；`mixed` / `system` / `gvisor` → 建议 `1400`（非 mips 栈保守值）
 - IPv6：精准分流 → 建议双栈（启用 IPv6、关闭单栈 IPv6 走节点）；当前关闭时提示开启，当前单栈走节点时提示改普通双栈；一机一IP 恒关 IPv6，不提示
 
-建议只按当前 TUN 栈、导入节点类型和当前 IPv6 选项估算；浏览器端读不到 WAN 的真实 MTU 与 IPv6 可用性，所以 `mips` 按常见 PPPoE `1492`、IPv6 按常见双栈宽带给出。若 WAN 实际 MTU 不同，以 WAN 为准；若 WAN 没有 IPv6，可手动启用「单栈 IPv6 走节点」，不必按普通双栈提示修改。
+建议只按当前 TUN 栈、导入节点类型和当前 IPv6 选项估算；**协议栈与实际链路 MTU 是两个维度**，浏览器端也读不到 WAN 的真实 MTU 与 IPv6 可用性。这里的「均衡值 / 保守值 / 兼容优先」只是经验参考，不代表必须修改；实际链路 MTU 不同请以 WAN 为准，WAN 没有 IPv6 时可手动启用「单栈 IPv6 走节点」，不必按普通双栈提示修改。
 
 ## auto-route 与 auto-redirect
 

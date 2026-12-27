@@ -205,9 +205,9 @@
   }
 
   /**
-   * 不同 TUN 栈的默认 MTU：
-   * mips 按常见 PPPoE WAN MTU 带出 1492（仍可在界面改），其余栈维持原默认 1400。
-   * 真正的 WAN MTU 因线路而异，这里只做「切栈时的顺手默认」，不充当探测。
+   * 不同 TUN 栈的默认 MTU（静态经验值，不是链路探测）：
+   * mips 用 1492（常规网络均衡值），其余栈维持 1400（保守值）。
+   * 协议栈与实际链路 MTU 是两个维度，这只是「切栈时的顺手默认」，用户可按自己的 WAN 修改。
    */
   var TUN_MTU_DEFAULTS = { system: '1400', gvisor: '1400', mixed: '1400', mips: '1492' };
 
@@ -233,9 +233,10 @@
    * MTU / IPv6 建议 —— 只读提示，不修改 state。
    *
    * 浏览器端拿不到 WAN 的真实 MTU / IPv6 可用性，所以这里只按「当前 TUN 栈 + 导入节点类型」
-   * 给保守建议：
-   *   · mips：按常见 PPPoE WAN MTU 1492；若节点含 QUIC/UDP 隧道协议（外层还要再套 IP/UDP/
-   *     QUIC 头），降到 1400 留余量；其余 TUN 栈沿用出厂默认 1400
+   * 给静态经验建议（协议栈与链路 MTU 是两个维度，不是强制值）：
+   *   · mips 且不含 QUIC/UDP 节点：1492（常规网络均衡值）
+   *   · 含 QUIC/UDP 节点：1400（兼容优先，给外层封装留余量）
+   *   · mixed / system / gvisor：1400（非 mips 栈保守值）
    *   · 精准分流：推荐 IPv6 双栈（启用 IPv6、关闭单栈 IPv6 走节点）；一机一IP 恒关 IPv6，不提示
    * 只有「实际设置 ≠ 建议」时才给出非空文案 —— 默认配置相符时输出区不出现任何噪音。
    */
@@ -260,10 +261,10 @@
     var text = '';
     if (mismatch) {
       var reason;
-      if (tunnelTypes.length) reason = '含 ' + tunnelTypes.join('/') + ' 等 QUIC/UDP 隧道节点';
-      else if (st === 'mips') reason = 'mips 按 PPPoE 1492';
-      else reason = st + ' 栈默认';
-      text = 'MTU 建议 ' + recommended + '（当前 ' + (current == null ? '未填' : current) + '；' + reason + '）';
+      if (tunnelTypes.length) reason = 'QUIC/UDP 节点兼容优先';
+      else if (st === 'mips') reason = '常规网络均衡值';
+      else reason = '非 mips 栈保守值';
+      text = 'MTU 建议 ' + recommended + '（当前' + (current == null ? '未填' : ' ' + current) + '；' + reason + '）';
     }
     return { recommended: recommended, current: current, mismatch: mismatch, tunnelTypes: tunnelTypes, text: text };
   }

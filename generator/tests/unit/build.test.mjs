@@ -453,21 +453,29 @@ describe('buildConfig：选项搬运', () => {
 
     const mixed = MH.mtuAdvice({ ...ok, stack: 'mixed' });
     expect(mixed).toMatchObject({ recommended: 1400, current: 1492, mismatch: true });
-    expect(mixed.text).toBe('MTU 建议 1400（当前 1492；mixed 栈默认）');
+    expect(mixed.text).toBe('MTU 建议 1400（当前 1492；非 mips 栈保守值）');
 
     const lower = MH.mtuAdvice({ ...ok, mtu: '1400' });
-    expect(lower.text).toBe('MTU 建议 1492（当前 1400；mips 按 PPPoE 1492）');
+    expect(lower.text).toBe('MTU 建议 1492（当前 1400；常规网络均衡值）');
+    expect(lower.text).not.toContain('PPPoE');
   });
 
-  test('MTU 建议：节点含 QUIC/UDP 隧道协议时 mips 也降到 1400', () => {
+  test('MTU 建议：节点含 QUIC/UDP 时兼容优先，未填文案无空格', () => {
     const tunnel = [{ type: 'ss' }, { type: 'hysteria2' }, { type: 'wireguard' }, { type: 'hysteria2' }];
     const warn = MH.mtuAdvice({ stack: 'mips', mtu: '1492', nodes: tunnel });
     expect(warn).toMatchObject({ recommended: 1400, current: 1492, mismatch: true });
     expect(warn.tunnelTypes).toEqual(['hysteria2', 'wireguard']);
-    expect(warn.text).toBe('MTU 建议 1400（当前 1492；含 hysteria2/wireguard 等 QUIC/UDP 隧道节点）');
+    expect(warn.text).toBe('MTU 建议 1400（当前 1492；QUIC/UDP 节点兼容优先）');
+    expect(warn.text).not.toContain('隧道');
 
     const fit = MH.mtuAdvice({ stack: 'mips', mtu: '1400', nodes: tunnel });
     expect(fit).toMatchObject({ recommended: 1400, current: 1400, mismatch: false, text: '' });
+
+    const empty = MH.mtuAdvice({ stack: 'mips', mtu: '', nodes: [{ type: 'hysteria2' }] });
+    expect(empty.text).toBe('MTU 建议 1400（当前未填；QUIC/UDP 节点兼容优先）');
+
+    const mixedQuic = MH.mtuAdvice({ stack: 'mixed', mtu: '1492', nodes: [{ type: 'tuic' }] });
+    expect(mixedQuic.text).toBe('MTU 建议 1400（当前 1492；QUIC/UDP 节点兼容优先）');
   });
 
   test('IPv6 建议：精准分流推荐双栈；单栈走节点或关闭时提示，一机一IP 不提示', () => {

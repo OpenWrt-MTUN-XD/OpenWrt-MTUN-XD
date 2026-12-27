@@ -293,17 +293,21 @@
     var current = isFinite(n) ? n : null;
     var mismatch = current !== recommended;
     var text = '';
+    var action = '';
+    var detail = '';
     if (mismatch) {
       var reason;
       if (hasQuicOuter) reason = 'QUIC/UDP 节点兼容优先';
       else if (st === 'mips') reason = '常规网络均衡值';
       else reason = '非 mips 栈保守值';
-      text = '建议将 MTU 改为 ' + recommended + '（当前' + (current == null ? '未填' : ' ' + current) + '；' + reason + '）';
+      action = '建议将 MTU 改为 ' + recommended;
+      detail = '当前' + (current == null ? '未填' : ' ' + current) + '；' + reason;
+      text = action + '，' + detail;
     }
     return {
       recommended: recommended, current: current, mismatch: mismatch,
       tunnelTypes: tunnelTypes, quicNet: quicNet, hasQuicOuter: hasQuicOuter, wanMtu: wanMtu,
-      text: text
+      action: action, detail: detail, text: text
     };
   }
 
@@ -318,41 +322,62 @@
   function ipv6Advice(state, netEnv) {
     // 一机一IP 的引擎恒定关闭 IPv6（见 OneIPEngine.generate），不给 IPv6 建议
     if (state && state.mode === 'oneip') {
-      return { recommended: { ipv6: false, ipv6ViaNode: false }, current: null, mismatch: false, text: '' };
+      return { recommended: { ipv6: false, ipv6ViaNode: false }, current: null, mismatch: false, text: '', action: '', detail: '' };
     }
     var ipv6 = !!(state && state.ipv6);
     var viaNode = !!(state && state.ipv6ViaNode);
     var wanV6 = wanIpv6Of(netEnv);
     var text = '';
+    var action = '';
+    var detail = '';
     var recommended;
     if (wanV6 === false) {
       // WAN 无 IPv6：不劝开；只提醒关掉「普通双栈」。关闭、或明确单栈走节点，都视为已选好方案。
-      if (ipv6 && !viaNode) text = '建议关闭 IPv6 或启用单栈 IPv6 走节点（当前开启）';
+      if (ipv6 && !viaNode) {
+        action = '建议关闭 IPv6 或启用单栈 IPv6 走节点';
+        detail = '当前开启';
+      }
       recommended = (ipv6 && viaNode)
         ? { ipv6: true, ipv6ViaNode: true }
         : { ipv6: false, ipv6ViaNode: false };
     } else {
       // WAN 未知 / 有 IPv6：沿用原有双栈建议（WAN 未知时就是静态回退）
-      if (!ipv6) text = '建议开启 IPv6 双栈（当前关闭）';
-      else if (viaNode) text = '建议改用普通 IPv6 双栈（当前单栈 IPv6 走节点）';
+      if (!ipv6) {
+        action = '建议开启 IPv6 双栈';
+        detail = '当前关闭';
+      } else if (viaNode) {
+        action = '建议改用普通 IPv6 双栈';
+        detail = '当前单栈 IPv6 走节点';
+      }
       recommended = { ipv6: true, ipv6ViaNode: false };
     }
+    if (action) text = action + '，' + detail;
     return {
       recommended: recommended,
       current: { ipv6: ipv6, ipv6ViaNode: viaNode },
       mismatch: !!text,
-      text: text
+      action: action, detail: detail, text: text
     };
+  }
+
+  /**
+   * 状态栏建议按「动作 + 状态/原因」拆开返回，供 UI 给后半段用不同颜色；
+   * 全部相符返回空数组。
+   */
+  function configAdviceParts(state, netEnv, activeNodes) {
+    var items = [];
+    var m = mtuAdvice(state, netEnv, activeNodes);
+    if (m.mismatch) items.push({ action: m.action, detail: m.detail });
+    var v = ipv6Advice(state, netEnv);
+    if (v.mismatch) items.push({ action: v.action, detail: v.detail });
+    return items;
   }
 
   /** 把两项建议合成状态栏的提示文案；全部相符返回空串。 */
   function configAdvice(state, netEnv, activeNodes) {
-    var items = [];
-    var m = mtuAdvice(state, netEnv, activeNodes);
-    if (m.mismatch) items.push(m.text);
-    var v = ipv6Advice(state, netEnv);
-    if (v.mismatch) items.push(v.text);
-    return items.join('；');
+    return configAdviceParts(state, netEnv, activeNodes).map(function (p) {
+      return p.action + '，' + p.detail;
+    }).join('；');
   }
 
   MH.APP_VERSION = APP_VERSION;
@@ -380,6 +405,7 @@
   MH.switchTunStack = switchTunStack;
   MH.mtuAdvice = mtuAdvice;
   MH.ipv6Advice = ipv6Advice;
+  MH.configAdviceParts = configAdviceParts;
   MH.configAdvice = configAdvice;
   MH.applyListenHint = applyListenHint;
   MH.readListenHint = readListenHint;

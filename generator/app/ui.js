@@ -1613,15 +1613,28 @@
   /**
    * 顶部状态栏里的 MTU / IPv6 建议提示（整行铺开，显示在摘要行上方）。
    * 只在当前设置和建议不一致时显示，一致时整条隐藏，保持状态栏原样。
+   * 前半段「建议…」保持琥珀色，逗号后的当前状态 / 原因用状态栏正文色区分；全部走 textContent 拼 DOM。
    * activeNodes = 实际写入配置的 proxies（与 SplitEngine._activeProxies() 同源）；
    * 不传 / null 时由 state.js 保守退回全部导入节点。
    */
   function renderConfigAdvice(activeNodes) {
     var el = $('config-advice');
     if (!el) return;
-    var text = MH.configAdvice ? MH.configAdvice(state, netEnv, activeNodes) : '';
-    el.hidden = !text;
-    el.textContent = text;
+    var parts = MH.configAdviceParts ? MH.configAdviceParts(state, netEnv, activeNodes) : [];
+    el.textContent = '';
+    if (!parts.length) { el.hidden = true; return; }
+    for (var i = 0; i < parts.length; i++) {
+      if (i) el.appendChild(doc.createTextNode('；'));
+      var action = doc.createElement('span');
+      action.className = 'config-advice-action';
+      action.textContent = parts[i].action;
+      el.appendChild(action);
+      var detail = doc.createElement('span');
+      detail.className = 'config-advice-detail';
+      detail.textContent = '，' + parts[i].detail;
+      el.appendChild(detail);
+    }
+    el.hidden = false;
   }
 
   /**

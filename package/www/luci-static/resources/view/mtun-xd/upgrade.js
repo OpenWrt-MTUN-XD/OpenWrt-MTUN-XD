@@ -236,11 +236,14 @@ return view.extend({
 		// ── 内核启动/停止（顶部居中一个按钮，按运行态切换启动/停止；结果写进下面「输出」框）────
 		var coreLog = function (msg) { logLine(out, msg); };
 		var coreState = 'stopped';
+		var coreWord = null;
+		var coreDot = null;
 		var coreSet = function (state) {
 			coreState = state === 'running' ? 'running' : 'stopped';
 			var running = coreState === 'running';
 			btnCore.disabled = false;
-			btnCore.textContent = running ? '■  停止服务' : '▶  启动服务';
+			coreWord.textContent = running ? '停止' : '启动';
+			coreDot.className = 'mh-core-dot ' + (running ? 'is-running' : 'is-stopped');
 			btnCore.className = 'mh-btn mh-core-btn ' + (running ? 'mh-btn-stop' : 'mh-btn-start');
 		};
 		var coreRefresh = function () {
@@ -357,7 +360,11 @@ return view.extend({
 			'background:var(--mh-btn-primary,#1b66bd);color:var(--mh-btn-fg,#ffffff);border:0;padding:0 14px;border-radius:10px;font-size:13px;' +
 			'font-weight:600;font-family:inherit;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.10);' +
 			'transition:transform .16s,box-shadow .16s,opacity .16s;}' +
-			'.mh-core-btn{min-width:104px;}' +
+			'.mh-core-btn{min-width:104px;gap:6px;}' +
+			'.mh-core-dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;' +
+			'background:var(--mh-idle);box-shadow:0 0 0 2px rgba(255,255,255,.24);transition:background .16s;}' +
+			'.mh-core-dot.is-running{background:color-mix(in srgb,var(--mh-ok) 65%,white);}' +
+			'.mh-core-dot.is-stopped{background:color-mix(in srgb,var(--mh-idle) 45%,white);}' +
 			'.mh-btn-start{background:var(--mh-btn-start,#1b66bd);}' +
 			'.mh-btn-stop{background:var(--mh-btn-stop,#c03f3d);}' +
 			'.mh-btn:hover:not([disabled]){transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.16)!important;}' +
@@ -391,15 +398,18 @@ return view.extend({
 			'.mh-loghead{display:block;}.mh-log-title{display:block;text-align:left;}' +
 			'.mh-loghead .mh-hint{position:static;transform:none;display:block;margin-top:4px;text-align:center;white-space:normal;}' +
 			'.mh-loghead>span:empty{display:none;}}');
-		var coreBtn = function (label, cls) {
+		var coreBtn = function (word, cls) {
 			// 复用卡片那套 BTN，只覆盖底色与最小宽度 —— 同页不允许出现第二种按钮尺寸
+			// 按钮内只放「启动/停止 + 状态圆点 + 服务」；圆点颜色表示内核当前运行态。
+			coreWord = E('span', {}, word);
+			coreDot = E('span', { class: 'mh-core-dot is-stopped', 'aria-hidden': 'true' });
 			return E('button', {
 				type: 'button',
 				class: 'mh-btn mh-core-btn ' + cls,
 				click: function () { coreAct(coreState === 'running' ? 'core-stop' : 'core-start'); }
-			}, label);
+			}, [coreWord, coreDot, E('span', {}, '服务')]);
 		};
-		var btnCore = coreBtn('▶  启动服务', 'mh-btn-start');
+		var btnCore = coreBtn('启动', 'mh-btn-start');
 		// ⚠️ start() 是 view 的方法、不在 render 的闭包里 —— 按钮必须挂到 self 上，
 		//    否则在 start 里直接写 btnCore 会抛 ReferenceError（点了没反应，按钮还灰着）。
 		//    单按钮按真实运行态切换文案/颜色与命令；状态同步都走 coreSet。

@@ -417,10 +417,10 @@ def main():
     btn_block = upg[upg.find("'.mh-btn{"):upg.find("'.mh-core-btn")]
     check('border-radius:10px' in btn_block and 'font-size:13px' in btn_block
           and 'min-width:92px' in btn_block and 'height:36px' in btn_block,
-          '升级按钮与启停按钮共用 .mh-btn 尺寸（36 高 / radius 10 / 13px / 92px）')
+          '更新按钮 .mh-btn 基础尺寸（36 高 / radius 10 / 13px / 92px）')
     cb = upg[upg.find('var coreBtn'):upg.find('var btnCore')]
     check("class: 'mh-btn mh-core-btn ' + cls" in cb,
-          '启停按钮复用 .mh-btn 基类，只通过修饰类切换颜色/宽度')
+          '启停按钮复用 .mh-btn 基类，通过修饰类切换颜色/宽度/高度/圆角')
     check(
         "var btnCore = coreBtn('启动', 'mh-btn-start')" in upg
         and "var corebar = E('div', { class: 'mh-core-actions' }, [btnCore]);" in upg
@@ -430,16 +430,19 @@ def main():
         and "coreDot = E('span', { class: 'mh-core-dot is-stopped', 'aria-hidden': 'true' });" in upg
         and "btnCore.className = 'mh-btn mh-core-btn ' + (running ? 'mh-btn-stop' : 'mh-btn-start');" in upg
         and "coreAct(coreState === 'running' ? 'core-stop' : 'core-start');" in upg
-        and '.mh-core-btn{min-width:104px;gap:10px;height:36px;}' in upg
+        and '.mh-core-btn{min-width:104px;gap:10px;height:30px;border-radius:999px;}' in upg
+        and '.mh-core-btn{min-width:104px;gap:10px;height:36px;}' not in upg
         and '.mh-core-dot{width:15px;height:15px;border-radius:50%' in upg
-        and '.mh-core-btn[data-state="running"]{background:var(--mh-btn-run,#15803d);}' in upg
-        and '.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' in upg
+        and '.mh-core-btn[data-state="running"]{background:linear-gradient(180deg,var(--mh-btn-run,#15803d) 0%,color-mix(in srgb,var(--mh-btn-run,#15803d) 86%,black) 100%);box-shadow:0 3px 8px color-mix(in srgb,var(--mh-btn-run,#15803d) 28%,transparent),inset 0 1px 0 rgba(255,255,255,.18);}' in upg
+        and '.mh-core-btn[data-state="stopped"]{background:linear-gradient(180deg,color-mix(in srgb,var(--mh-idle) 75%,black) 0%,color-mix(in srgb,var(--mh-idle) 55%,black) 100%);box-shadow:0 3px 8px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.14);}' in upg
+        and '.mh-core-btn[data-state="running"]:hover:not([disabled]){box-shadow:0 5px 13px color-mix(in srgb,var(--mh-btn-run,#15803d) 30%,transparent)!important;}' in upg
+        and '.mh-core-btn[data-state="stopped"]:hover:not([disabled]){box-shadow:0 5px 13px rgba(0,0,0,.18)!important;}' in upg
         and '.mh-core-dot.is-running{background:var(--mh-btn-stop,#c03f3d);}' in upg
         and '.mh-core-dot.is-stopped{background:var(--mh-btn-start,#1b66bd);}' in upg
         and '--mh-btn-run:#15803d' in css
         and '▶  启动服务' not in upg and '■  停止服务' not in upg
         and 'btnStart' not in upg and 'btnStop' not in upg,
-        '维护中心单按钮：「启动/停止 + 状态圆点 + 服务」，底色表状态、圆点表动作，按运行态切换文案/颜色/命令')
+        '维护中心单按钮：30px 高胶囊 + 状态渐变/柔和阴影；底色表状态、圆点表动作，按运行态切换文案/颜色/命令')
     check('font-size:15px' not in upg, '日志正文不得顶到 15px（保持低于 16px 标题）')
     check('font-size:14px;line-height:1.65' in upg, '日志正文 14px / 行高 1.65')
     lc = upg[upg.find('var LINE_COLORS'):upg.find('];', upg.find('var LINE_COLORS'))]
@@ -755,12 +758,22 @@ def main():
           and 'var(--mh-err)' in common
           and 'position:absolute' in common and 'left:50%' in common
           and 'translate(-50%,-50%)' in common and 'flex-wrap:wrap' in common
-          and '.mh-conn-card{position:relative;display:flex;align-items:center;justify-content:flex-start;' in common
-          and '.mh-conn-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;' in common
+          and '.mh-conn-card{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;min-width:165px;height:36px;padding:0 12px;' in common
+          and 'border-radius:999px;background:var(--mh-card);color:var(--mh-text);' in common
+          and '.mh-conn-txt{position:static;display:flex;flex-direction:row;align-items:baseline;gap:5px;min-width:0;line-height:1;white-space:nowrap;text-align:left;}' in common
+          and '.mh-conn-card{flex:1 1 0;min-width:0;gap:4px;padding:0 8px 0 3px;height:36px;justify-content:flex-start;}' in common
+          and '.mh-conn-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);flex-direction:column;align-items:center;gap:1px;line-height:1.2;text-align:center;}' in common
           and 'text-align:center;' in common
           and 'max-width:1320px' in common and 'max-width:600px' in common and 'max-width:380px' in common
           and 'data-argon-mode' in common and 'min-width:1321px' in common,
-          '连接检测由主机侧 nettest 执行（组件自身不再直连三站）；失败态、整卡居中图标靠左、明暗主题与大屏居中/手机换行齐全')
+          '连接检测由主机侧 nettest 执行；延迟卡统一 36px 胶囊（等宽单行/390 手机图标靠左两行且无溢出），失败态与明暗主题齐全')
+    _view_dir = os.path.join(ROOT, 'package', 'www', 'luci-static', 'resources', 'view', 'mtun-xd')
+    _ui_views = {_v: open(os.path.join(_view_dir, _v + '.js'), encoding='utf-8').read()
+                 for _v in ('panel', 'generator', 'upgrade')}
+    check(all('.mh-conn-card' not in _s and '.mh-conn-txt' not in _s and 'mh-conn-preview-css' not in _s
+              for _s in _ui_views.values())
+          and common.count('.mh-conn-card{') == 3 and common.count('.mh-conn-txt{') == 2,
+          '延迟卡胶囊样式只在 common.js 共享定义（桌面 + mobile + 窄屏），三个视图不重复覆盖')
     panel_js = open(os.path.join(ROOT, 'package', 'www', 'luci-static', 'resources',
                                 'view', 'mtun-xd', 'panel.js'), encoding='utf-8').read()
     check('panelFrame: function (frame)' in common

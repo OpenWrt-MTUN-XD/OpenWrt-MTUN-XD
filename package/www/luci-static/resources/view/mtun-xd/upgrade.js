@@ -361,9 +361,9 @@ return view.extend({
 			'background:var(--mh-btn-primary,#1b66bd);color:var(--mh-btn-fg,#ffffff);border:0;padding:0 14px;border-radius:10px;font-size:13px;' +
 			'font-weight:600;font-family:inherit;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.10);' +
 			'transition:transform .16s,box-shadow .16s,opacity .16s;}' +
-			'.mh-core-btn{min-width:104px;gap:10px;height:36px;}' +
-			'.mh-core-btn[data-state="running"]{background:var(--mh-btn-run,#15803d);}' +
-			'.mh-core-btn[data-state="stopped"]{background:color-mix(in srgb,var(--mh-idle) 82%,black);}' +
+			'.mh-core-btn{min-width:104px;gap:10px;height:30px;border-radius:999px;}' +
+			'.mh-core-btn[data-state="running"]{background:linear-gradient(180deg,var(--mh-btn-run,#15803d) 0%,color-mix(in srgb,var(--mh-btn-run,#15803d) 86%,black) 100%);box-shadow:0 3px 8px color-mix(in srgb,var(--mh-btn-run,#15803d) 28%,transparent),inset 0 1px 0 rgba(255,255,255,.18);}' +
+			'.mh-core-btn[data-state="stopped"]{background:linear-gradient(180deg,color-mix(in srgb,var(--mh-idle) 75%,black) 0%,color-mix(in srgb,var(--mh-idle) 55%,black) 100%);box-shadow:0 3px 8px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.14);}' +
 			'.mh-core-dot{width:15px;height:15px;border-radius:50%;display:inline-block;flex:none;' +
 			'background:var(--mh-idle);box-shadow:0 0 0 2px rgba(255,255,255,.24);transition:background .16s;}' +
 			'.mh-core-dot.is-running{background:var(--mh-btn-stop,#c03f3d);}' +
@@ -371,6 +371,8 @@ return view.extend({
 			'.mh-btn-start{background:var(--mh-btn-start,#1b66bd);}' +
 			'.mh-btn-stop{background:var(--mh-btn-stop,#c03f3d);}' +
 			'.mh-btn:hover:not([disabled]){transform:translateY(-1px);box-shadow:0 8px 20px rgba(0,0,0,.16)!important;}' +
+			'.mh-core-btn[data-state="running"]:hover:not([disabled]){box-shadow:0 5px 13px color-mix(in srgb,var(--mh-btn-run,#15803d) 30%,transparent)!important;}' +
+			'.mh-core-btn[data-state="stopped"]:hover:not([disabled]){box-shadow:0 5px 13px rgba(0,0,0,.18)!important;}' +
 			'.mh-btn[disabled]{background:var(--mh-idle)!important;opacity:.55;cursor:default;box-shadow:none!important;' +
 			'transform:none!important;}' +
 
@@ -402,7 +404,7 @@ return view.extend({
 			'.mh-loghead .mh-hint{position:static;transform:none;display:block;margin-top:4px;text-align:center;white-space:normal;}' +
 			'.mh-loghead>span:empty{display:none;}}');
 		var coreBtn = function (word, cls) {
-			// 复用卡片那套 BTN，只覆盖底色与最小宽度 —— 同页不允许出现第二种按钮尺寸
+			// 复用卡片那套 BTN 的字体与配色；启停按已确认样式做成 30px 高胶囊与状态渐变
 			// 按钮内只放「启动/停止 + 状态圆点 + 服务」；底色表示运行态（绿=运行中、灰=已停止），
 			// 圆点表示动作色（红=停止、蓝=启动）。
 			coreWord = E('span', {}, word);

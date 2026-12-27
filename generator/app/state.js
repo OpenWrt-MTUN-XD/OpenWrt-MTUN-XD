@@ -327,7 +327,7 @@
     var recommended;
     if (wanV6 === false) {
       // WAN 无 IPv6：不劝开；只提醒关掉「普通双栈」。关闭、或明确单栈走节点，都视为已选好方案。
-      if (ipv6 && !viaNode) text = 'IPv6 建议关闭（当前开启）';
+      if (ipv6 && !viaNode) text = '建议关闭 IPv6 或启用单栈 IPv6 走节点（当前开启）';
       recommended = (ipv6 && viaNode)
         ? { ipv6: true, ipv6ViaNode: true }
         : { ipv6: false, ipv6ViaNode: false };

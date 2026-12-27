@@ -537,7 +537,7 @@ describe('buildConfig：选项搬运', () => {
     expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: false }, noV6)).toMatchObject({ mismatch: false, text: '' });
     expect(MH.ipv6Advice({ mode: 'split', ipv6: false, ipv6ViaNode: true }, noV6).text).toBe('');
     const off = MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: false }, noV6);
-    expect(off.text).toBe('IPv6 建议关闭（当前开启）');
+    expect(off.text).toBe('建议关闭 IPv6 或启用单栈 IPv6 走节点（当前开启）');
     expect(off.mismatch).toBe(true);
     expect(MH.ipv6Advice({ mode: 'split', ipv6: true, ipv6ViaNode: true }, noV6).text).toBe('');
     expect(MH.ipv6Advice({ mode: 'oneip', ipv6: true, ipv6ViaNode: false }, noV6).text).toBe('');
@@ -557,7 +557,7 @@ describe('buildConfig：选项搬运', () => {
     expect(MH.configAdvice(
       { mode: 'split', stack: 'mixed', mtu: '1492', ipv6: true, ipv6ViaNode: false, nodes: [{ type: 'ss' }] },
       { wan_mtu: 1492, wan_ipv6: false }
-    )).toBe('MTU 建议 1400（当前 1492；非 mips 栈保守值）；IPv6 建议关闭（当前开启）');
+    )).toBe('MTU 建议 1400（当前 1492；非 mips 栈保守值）；建议关闭 IPv6 或启用单栈 IPv6 走节点（当前开启）');
   });
 
   test('自定义规则：动作是直连时，按 IP / 域名分两类落地', () => {

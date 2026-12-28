@@ -45,7 +45,7 @@
 - [ ] 配置工具不单独设版本；套件与配置工具共用 `APP_VERSION`
 - [ ] 不包含 `dist/`、tag、Release 或构建产物
 
-> **两次提交：** 本地只提交 source release commit（不含 `dist/`）；CI 发布成功后会由 bot 再提交一次 `dist: vX.Y.Z`（含 `dist/` 与 `install.sh`）。不要把两者混成一次提交，也不要在本地预生成 bot 的 dist 提交。
+> **两次提交：** 本地只提交 source release commit（不含 `dist/`）；CI 发布成功后会由 bot 再提交一次 `dist: vX.Y.Z`（只允许修改 `dist/`，其中含 `dist/install.sh`；若提交范围出现非 `dist/` 文件则拒绝 push）。不要把两者混成一次提交，也不要在本地预生成 bot 的 dist 提交。
 
 ### 1.3 版本一致性自查
 
@@ -122,9 +122,12 @@ Write-Host "版本一致：v$V"
 
 - [ ] 用脚本快照历史基线：远端 tags（含 annotated tag 的 `refs/tags/<tag>` 与 `^{}` 解引用行）、上一版 Release 规范化六字段（`tag_name` / `published_at` / `draft` / `prerelease` / `body_sha256` / `assets`）、当前 main 的 `dist/latest.txt` 与 `SHA256SUMS`；`--out` 自动创建父目录。
 - [ ] `PREV_TAG` 取发布前 `dist/latest.txt` 的值（例：发 `v1.2.5` 时上一版为 `v1.2.4`）。
+- [ ] 基线 JSON 绑定脚本身份（`tool_sha256` 记录生成时脚本自身的 SHA-256）；快照后脚本若再改动，旧基线 `verify` 会因身份不一致而失败，必须用当前脚本重新 `snapshot` 后再对账。
 - [ ] 不再手抄 `gh release view`、手算正文 SHA 或手写 `diff -u` 对比基线；基线只写 `/tmp`、不进仓库、不弄脏工作区。
 
 ```sh
+( set -euo pipefail
+
 BASE=/tmp/mtun-release-baseline-$(date +%Y%m%d-%H%M%S)
 mkdir -p "$BASE"
 git branch --show-current | grep -qx main
@@ -134,6 +137,9 @@ git rev-list --count origin/main..HEAD | tee "$BASE/ahead-count.txt"
 git status --short | tee "$BASE/git-status-before.txt"
 PREV_TAG=$(cat dist/latest.txt)   # 发布前 dist/latest.txt 的值，例：v1.2.4（发 v1.2.5 时）
 python3 tools/check-release-baseline.py snapshot --prev-tag "$PREV_TAG" --out "$BASE/release-baseline.json"
+printf '基线目录：%s\n' "$BASE"
+)
+# 子 shell 内 BASE 不会保留在当前终端：记下上面打印的基线目录，§5.2 重新赋值 BASE=<该目录>。
 # 原生 PowerShell 没有 /tmp 与 grep：目录改用 $env:TEMP 下的路径，python3 改用 py -3，
 # 并把 PREV_TAG 用 (Get-Content dist/latest.txt).Trim() 读取。
 ```
@@ -154,13 +160,16 @@ python3 tools/check-release-baseline.py snapshot --prev-tag "$PREV_TAG" --out "$
 > `release.yml` 的 `test` job 必须自含 `ci.yml` test job 的全部必跑项（生成器单测、kit 冒烟、worker、shell/core 回归、apply_net、rootfs 预检与 DoH、发布状态机与基线对账回归、打包自检等），并保留 release 专属静态检查与工作区洁净检查；`tests/test_package.py` 的 CI→release 静态同步断言必须通过（同步匹配 `tests/test_*.py`，包含 `tests/test_release_baseline.py`）。这是 B 类在 CI 强制全过的保证。
 
 ```sh
-# A. 本地跨平台必跑
+( set -euo pipefail
+# A. 本地跨平台必跑（独立子 shell；失败即非零退出，不被后续命令掩盖）
 
 # 1) 生成器单测
 (cd generator && bun test tests/unit)
 
-# 2) kit 冒烟（临时 OUT，不写仓库 dist/）
-(cd generator && KIT_NO_PUBLISH=1 bun scripts/make-router-kit.mjs /tmp/mihomo-deploy && test -f /tmp/mihomo-deploy/mihomo-deploy.tar.gz && test -f /tmp/mihomo-deploy/mihomo-deploy.zip)
+# 2) kit 冒烟（干净独立临时目录，禁用发布；不写仓库 dist/）
+OUT="$(mktemp -d)/mihomo-deploy"
+trap 'rm -rf "$(dirname "$OUT")"' EXIT
+(cd generator && KIT_NO_PUBLISH=1 bun scripts/make-router-kit.mjs "$OUT" && test -f "$OUT/mihomo-deploy.tar.gz" && test -f "$OUT/mihomo-deploy.zip")
 
 # 3) worker 反代白名单
 node worker/test.mjs
@@ -194,11 +203,16 @@ sh tools/check-test-env.sh          # 信息项：报告缺 jq/openssl/pgrep 等
 # 9) 工作区检查
 git diff --check
 git status --short
+[ -z "$(git status --porcelain)" ]
+)
 ```
 
 **B. Linux / CI 环境必跑（单独子块；原生 Windows Git Bash 不作本地必跑）**
 
 ```sh
+( set -euo pipefail
+# B. Linux / CI 环境必跑（独立子 shell）
+
 # 1) Linux / WSL（含真实 python3 与所需工具）；或由 CI ubuntu-latest 强制执行
 sh generator/tests/cgi/subscription.test.sh
 sh tests/test_core_rollback.sh
@@ -212,14 +226,31 @@ docker run --rm openwrt/rootfs:x86_64-24.10.8 \
   sh -c 'command -v jsonfilter && command -v wc && command -v awk && echo ENV_OK'
 docker run --rm -v "$PWD":/w -w /w openwrt/rootfs:x86_64-24.10.8 \
   sh -c 'cd /w && sh tests/test_p1_doh_validate.sh'
+)
 ```
 
 B 类执行口径：上述脚本与 rootfs 容器命令全部由 `ci.yml` / `release.yml` 的 `test` job 在 `ubuntu-latest` 强制执行，**CI 未全过一律禁止发版**；本地仅在 Linux / WSL（含真实 `python3` 与所需工具）或有 Docker 的环境执行，原生 Windows Git Bash 不作本地必跑（实测 `subscription.test.sh` 与 `test_p1e_c4_tls.sh` 会因 WindowsApps `python3` 占位 stub 启动失败）。本地未执行时在记录中写「B 类 Linux 套件未在本地执行，以 CI test 通过为准」，**不得写成已通过，也不得用手工临时 `python3` shim 拼凑结果代替正式 CI**。
 
+A 块末尾的 `[ -z "$(git status --porcelain)" ]` 要求工作区完全干净：应在 source release commit 提交后执行（对应 §1.7 时间点②/③）；若在提交前试跑，先按 §1.7 ①核对预期文件范围，正式记录以提交后的干净运行结果为准。A/B 两块均为独立子 shell，`set -euo pipefail` 与临时变量不会污染终端环境，也不会改变当前目录。
+
+**发版提交内容核验（正式发版流程，source release commit 提交后、push 前执行）**
+
+```sh
+( set -euo pipefail
+
+# source release commit 不得包含 dist/
+test -z "$(git show --format= --name-only HEAD -- dist)"
+# 基线脚本与其回归测试不得混入正式发版 commit
+test -z "$(git diff --name-only origin/main..HEAD -- tools/check-release-baseline.py tests/test_release_baseline.py)"
+)
+```
+
+基线脚本 `tools/check-release-baseline.py` 或其回归测试 `tests/test_release_baseline.py` 的改动，必须先作为独立普通修复合入 `main`，不得与正式发版 commit 混提；否则上面的核验非零退出，应拆分提交后再发版。原生 PowerShell 用对应的 `Test-Path` / 空值比较，或直接在 Git Bash 中执行该 `sh` 块（§1.3 已有约定）。
+
 **勾选标准 — A 类（本地跨平台必跑，无 SKIP 例外）**
 
 - [ ] `bun test` 通过（以实际输出为准）
-- [ ] kit 冒烟通过（`KIT_NO_PUBLISH=1`，OUT 为 `/tmp/mihomo-deploy`，不写仓库 `dist/`；tar.gz 与 zip 均生成）
+- [ ] kit 冒烟通过（`KIT_NO_PUBLISH=1`；OUT 为 `mktemp -d` 下独立临时目录的 `mihomo-deploy`，`trap` 清理，不写死固定路径、不写仓库 `dist/`；tar.gz 与 zip 均生成）
 - [ ] `node worker/test.mjs` 通过（worker 反代白名单）
 - [ ] `tests/test_package.py --strict` 通过：完整全部项（以 `--strict` 退出码 0 且 0 SKIP 为准）、含两次构建字节完全一致；**SKIP 不算必跑通过**，不得写死或引用固定项数
 - [ ] `tests/test_compat_env.sh` 通过（精简 BusyBox / 缺 applet 模拟回归）
@@ -231,7 +262,7 @@ B 类执行口径：上述脚本与 rootfs 容器命令全部由 `ci.yml` / `rel
 - [ ] 四个前端文件 `node --check` 通过
 - [ ] YAML 高亮、复制完整性、文档一致性、共享锁同步全部通过
 - [ ] `check-test-env.sh` 与 `P1E_NET!=1` 的抓包子用例已阅读并记录（信息项），不影响 A 类必跑门禁；除这两项信息项外，A 类测试不得跳过或未执行
-- [ ] `git diff --check` 无输出；`git status --short` 符合 §1.7 时间点口径（提交 source release commit 后与本地门禁全部执行后必须完全干净，除 `/tmp` 基线文件外仓库零变更）
+- [ ] `git diff --check` 无输出；`git status --short` 符合 §1.7 时间点口径，且 A 块末尾 `[ -z "$(git status --porcelain)" ]` 退出 0（提交 source release commit 后与本地门禁全部执行后必须完全干净，除 `/tmp` 基线文件外仓库零变更；脏工作区非零退出）
 - [ ] `git diff --name-only -- dist` 为空，且本次 release commit 不含 `dist/`
 - [ ] Windows 本地：先设 `$env:SUITE_DESKTOP=$env:TEMP`，使用 `py -3` 替代 `python3`；A 类可跨平台执行，B 类不作本地必跑
 
@@ -241,7 +272,13 @@ B 类执行口径：上述脚本与 rootfs 容器命令全部由 `ci.yml` / `rel
 - [ ] 本地仅在 Linux / WSL（含真实 `python3` 与所需工具）或有 Docker 的环境执行；原生 Windows Git Bash 不作本地必跑。本地未执行时记录「B 类 Linux 套件未在本地执行，以 CI test 通过为准」（rootfs Docker 也未执行时一并如实注明「本地未执行 rootfs Docker」）；**不得写成已通过，也不得用手工临时 `python3` shim 拼凑结果代替正式 CI**
 - [ ] `release.yml` test job 自含 `ci.yml` test job 全部必跑脚本与 rootfs DoH（静态同步断言通过）；工作区洁净检查在最后；本地 A 类通过不代替 CI，CI 通过不代替 §5.4 真机验收
 
-> 本地只跑校验，不执行发布链路的 `build.py kit` / `build.py dist` / `build.py release` 写仓库 `dist/`。kit 冒烟只写临时 OUT（`/tmp/mihomo-deploy`），不写仓库 `dist/`；滚动 kit 规则见[第 7 节](#7-滚动-kit-例外)。
+**勾选标准 — 发版提交内容核验（source release commit 提交后、push 前）**
+
+- [ ] `git show --format= --name-only HEAD -- dist` 为空：source release commit 不含 `dist/`
+- [ ] `git diff --name-only origin/main..HEAD -- tools/check-release-baseline.py tests/test_release_baseline.py` 为空：基线脚本与回归测试未混入正式发版 commit
+- [ ] 基线脚本改动已先作为独立普通修复合入 `main`，未与正式发版 commit 混提
+
+> 本地只跑校验，不执行发布链路的 `build.py kit` / `build.py dist` / `build.py release` 写仓库 `dist/`。kit 冒烟只写独立临时 OUT（`mktemp -d` 下的 `mihomo-deploy`），不写仓库 `dist/`；滚动 kit 规则见[第 7 节](#7-滚动-kit-例外)。
 
 ---
 
@@ -259,22 +296,24 @@ B 类执行口径：上述脚本与 rootfs 容器命令全部由 `ci.yml` / `rel
      - `DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0`（全新未进入发布流程）→ 直接失败：「尚未进入发布流程，不允许 force=true」；
      - 其余未锁定的半发布状态，写 `release=true` 前还必须通过以下 HEAD/tag 前置校验（任一查询或执行失败都 exit 1，绝不进入 build/publish、不建任何 Release/产物）：
        - 当前 `HEAD` 必须等于远端 main 最新 commit（`gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha` 对比 `git rev-parse HEAD`）；不等或查询失败直接报错。
-       - 若 `HAS_TAG=1`：prepare checkout 使用 `fetch-depth: 0`；解析 tag 指向的 commit（`git/ref/tags/$TAG` 的 `.object.type`/`.object.sha`，annotated tag 递归查 `git/tags/<sha>` 直到 commit）→ `git cat-file -e "$TAG_SHA^{commit}"` → `git merge-base --is-ancestor "$TAG_SHA" HEAD` → `git show "$TAG_SHA:generator/app/state.js"` 的 `APP_VERSION` 与 `openwrt/Makefile` 的 `PKG_VERSION` 必须行首精确等于 `v$VERSION` / `$VERSION` → `git diff --quiet "$TAG_SHA" HEAD -- install.sh` → 严格非 dist 源码树一致性检查 `git diff --quiet "$TAG_SHA" HEAD -- . ':!dist'`。返回 1（非 dist 源码有差异）拒绝 force 恢复，报错说明「tag 对应的非 dist 源码树与当前 HEAD 不一致，不可复现，禁止补发；请递增 patch 发新版本」；返回 >1（git 执行错误）同样报错退出。不要求 tag 必须等于尚未生成的 bot dist commit：正常 `dist: vX.Y.Z` 提交只改 `dist/`，非 dist/ 源码树一致即可保证 `install.sh`、openwrt 包与 generator 构建输入完全可复现。
+       - 若 `HAS_TAG=1`：prepare checkout 使用 `fetch-depth: 0`；解析 tag 指向的 commit（`git/ref/tags/$TAG` 的 `.object.type`/`.object.sha`，annotated tag 递归查 `git/tags/<sha>` 直到 commit）→ `git cat-file -e "$TAG_SHA^{commit}"` → `git merge-base --is-ancestor "$TAG_SHA" HEAD` → `git show "$TAG_SHA:generator/app/state.js"` 的 `APP_VERSION` 与 `openwrt/Makefile` 的 `PKG_VERSION` 必须行首精确等于 `v$VERSION` / `$VERSION` → `git diff --quiet "$TAG_SHA" HEAD -- install.sh` → 严格非 dist 源码树一致性检查 `git diff --quiet "$TAG_SHA" HEAD -- . ':!dist'`。返回 1（非 dist 源码有差异）拒绝 force 恢复，报错说明「tag 对应的非 dist 源码树与当前 HEAD 不一致，不可复现，禁止补发；请递增 patch 发新版本」；返回 >1（git 执行错误）同样报错退出。不要求 tag 必须等于尚未生成的 bot dist commit：正常 `dist: vX.Y.Z` 提交只改 `dist/`，非 dist/ 源码树一致即可保证 `install.sh`、openwrt 包与 generator 构建输入来自同一源码树；字节级产物以当次 CI 构建结果及其 SHA-256 为准（构建环境 zlib / SDK 等差异见 §7）。
        - 任一不符：输出 `::error::`（写明 tag 实际指向 SHA 与原因，并说明「已存在 tag 不可移动，禁止恢复并生成 Release，请递增 patch 发新版」）后 exit 1。全部通过才 `release=true`。
    - `force=false`：
      - 仅当 `DIST == v$VERSION` 且 `LOCKED` 为真 → `release=false`，跳过发布；
      - 否则只要 `DIST == v$VERSION` 或 `HAS_TAG=1` 或 `HAS_REL=1`（含 `LOCKED` 但 dist 未同步）→ 半发布或本地抢跑，直接失败：「半发布或本地抢跑，停下回报；补齐须用户同意后 workflow_dispatch force=true」；
      - 其余（全新未发布）→ `release=true`。
-4. `test`：自含 `ci.yml` test job 的全部必跑项（生成器单测、kit 冒烟、worker、shell/前端语法、core rollback/alive、b1、P1E、apply_net、rootfs 预检与 DoH、发布状态机回归、基线对账回归、打包自检），另含 release 专属静态检查、sync-lock、test-env、兼容、revision 与工作区洁净；`python3 tests/test_package.py --strict` 在 `ubuntu-latest`（有 node/sh）必须 0 SKIP，出现 `SKIP:` 即失败；CI→release 静态同步断言同时匹配 `tests/test_*.py`（含 `tests/test_release_baseline.py`）；工作区洁净检查必须在最后。
+   - **`LOCKED` 但 `DIST` 不一致出口**（`HAS_TAG=1 && HAS_REL=1 && CORE_OK=1` 且 `DIST != v$VERSION`）：`force=false` 会落入「半发布或本地抢跑」失败分支，`force=true` 会先被「已完整发布，禁止 force」拒绝，**二者都在 `prepare` 失败**。这是「已发布制品与 main dist 指针不一致」：不得同版本恢复，也不得强推改写 dist/tag/Release；停下回报，排查 main 历史 / 外部改动原因，核查后递增新 patch 发布恢复一致（或经用户单独批准的非发布基础设施排查，但不得改写已发布制品）。
+4. `test`：自含 `ci.yml` test job 的全部必跑项（生成器单测、kit 冒烟、worker、shell/前端语法、core rollback/alive、b1、P1E、apply_net、rootfs 预检与 DoH、发布状态机回归、基线对账回归、打包自检），另含 release 专属静态检查、sync-lock、test-env、兼容、revision 与工作区洁净；kit 冒烟使用独立临时父目录下 `mihomo-deploy` OUT 并以 `trap` 清理，不写死固定路径；`python3 tests/test_package.py --strict` 在 `ubuntu-latest`（有 node/sh）必须 0 SKIP，出现 `SKIP:` 即失败；CI→release 静态同步断言同时匹配 `tests/test_*.py`（含 `tests/test_release_baseline.py`）；工作区洁净检查必须在最后。
 5. `build-ipk` / `build-apk`：并行产出当前版本 APK/IPK 并上传 artifact。
 6. `published_check`（已发布检查）：
    - `tag` 不存在 → `skip=false`，继续发布。
    - `tag` 存在且 Release 存在、两个核心包附件齐全 → `skip=true`，后续 `publish` 不重复发。
    - `tag` 存在但 Release 缺失或核心包不全：这是半发布状态。`force != true` → 报错退出（未经用户同意 `force=true` 不得自动补齐）；`force == true` → 输出 `skip=false`，允许 `publish` 补缺。
    - 绝不提示或引导人工创建 Release/tag；`gh` 查询异常必须显式失败。
-7. `publish`：仅当 `release=true` 且 `published_check.skip != true` 时执行，顺序见第 4 节。
+7. `publish`：仅当 `release=true` 且 `published_check.skip != true` 时执行；顺序见第 4 节（本地生成 kit → 本地 dist 闸门 → 上传 genkit → 同源闸门 → 提交 dist → 建 Release → 所有发布执行的制品一致性对账 → CF 对账 → CF↔genkit `--remote` 终验 → Telegram）。
 
 - [ ] 确认 workflow 的 `prepare` 按 LOCKED / force 规则输出 `release=true`（新版本或用户同意的未锁定半发布）或 `release=false`（仅 dist 同步且已锁定才跳过）；已锁定或全新版本传 `force=true` 被拒绝
+- [ ] 确认 `LOCKED` 但 `DIST` 不一致时 `force=false` 与 `force=true` 均在 `prepare` 失败（已发布制品与 main dist 指针不一致，不得同版本恢复或强推改写；停下排查 main 历史 / 外部改动后递增新 patch）
 - [ ] 若 `force=true` 恢复已有 tag：`prepare` 已完成 HEAD == 远端 main、tag 解引用可读、祖先关系、tag 处版本、`install.sh` 与非 dist 源码树一致性（`git diff --quiet "$TAG_SHA" HEAD -- . ':!dist'`）校验；任一失败在准备阶段 exit 1，未创建任何 Release/产物
 - [ ] 确认 `published_check` 对已锁定版本 `skip=true`，对半发布按 force 规则拒绝/允许补缺，且不引导人工创建 tag/Release
 - [ ] 确认 `release.yml` test job 自含 `ci.yml` test job 全部必跑脚本与 rootfs DoH（静态同步断言通过）
@@ -285,32 +324,44 @@ B 类执行口径：上述脚本与 rootfs 容器命令全部由 `ci.yml` / `rel
 
 ## 4. 发布产物同步（publish 内部顺序）
 
-`publish` 必须按以下顺序执行，任一步失败立即停止：
+`publish` 必须按以下顺序执行，任一步失败立即停止。job 级环境变量 `KIT_OUT: /tmp/mtun-kit-${{ github.run_id }}-${{ github.run_attempt }}/mihomo-deploy`：父目录按 run_id / run_attempt 唯一，子目录名 `mihomo-deploy` 满足 `make-router-kit` 的 `guardOut`。统一时序：**先本地同批构建（生成 kit → `build.py kit` / `dist` → 本地闸门），后上传 genkit 并核对同源，再提交 dist**；genkit 与 dist 是先后上线，不存在同步上线步骤。
 
 1. checkout（`fetch-depth: 0`）、setup-bun、下载 ipk/apk artifacts。
-2. **出配置工具 kit（并发 genkit）**：`bun scripts/make-router-kit.mjs /tmp/mihomo-deploy`，`KIT_PUBLISH=1`，同时写入 genkit release 与临时 OUT。
-3. **kit 拷进 dist**：`python3 build.py kit /tmp/mihomo-deploy`。
-4. **更新 dist**：`python3 build.py dist`（写入 APK/IPK、`install.sh`、`latest.txt`、`index.html`、`SHA256SUMS`）。
-5. **dist 自洽硬闸门**：`python3 tools/check-dist-consistency.py --version "v$VERSION"`：
-   - `dist/latest.txt == vX.Y.Z`
-   - `dist/index.html` 引用的本地文件与包文件都存在，当前版本 APK/IPK 存在且被引用
-   - `SHA256SUMS` 全量校验（无缺、无多、无重复）
-   - `dist/install.sh` 与根 `install.sh` 字节一致
-   - `dist/generator.sh` 与 `generator/deploy/generator.sh` 一致
-6. **源码 kit 同步闸门**：`python3 tools/check-kit-dist.py /tmp/mihomo-deploy dist "v$VERSION"`（fresh kit 与 dist 文件逐字节一致、CGI 执行位、`APP_VERSION` 正确）。
-7. **同源闸门**：`sh tools/check-kit-sync.sh`（dist 与 genkit 三个文件摘要一致）。
-8. **提交 dist 和 install.sh**：bot 提交 `dist: v$VERSION` 并 push。这是 CI 的第二个提交（source release commit 已在 main）。
-9. **建 GitHub Release / tag**：`python3 build.py release`，标题 `MTUN-XD vX.Y.Z`；tag 不存在时新建并指向刚提交的 dist commit（dist: commit 与 source release commit 的非 dist/ 源码树完全一致）；tag 已存在时不移动，按 6.2 核对并记录实际指向。Release 不存在时创建并上传全部核心包；已存在时只补缺失附件，不 PATCH 正文/名称、不 DELETE、不重传同名附件。
-10. **强制重跑对账（仅 `force`）**：正文只核对 SHA-256、不改写；核对附件列表；两个核心包的 GitHub asset digest 与本次本地构建包实算 SHA-256 必须一致（digest 为空则下载附件实算），已有同名附件摘要不一致立即失败；job summary 记录「人工强制重跑」、实际补齐上传与校验结果。CF 对账不再放这里。
-11. **CF 线上对账（无条件）**：`python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10`，轮询至 `latest.txt`、`SHA256SUMS`、全部 SemVer 核心包摘要、`install.sh` 与 dist 一致；超时失败。
-12. Telegram 通知。
+2. **本地生成 kit（不发 genkit）**：working-directory 为 `generator`，env `KIT_NO_PUBLISH: '1'`；`rm -rf "$KIT_OUT"` → `bun scripts/make-router-kit.mjs "$KIT_OUT"` → 检查 `mihomo-deploy.tar.gz`、`mihomo-deploy.zip`、`generator.sh` 存在。此步骤不传 `KIT_PUBLISH`，不触碰线上 genkit / dist / Release；OUT 父目录按 run_id / run_attempt 唯一、子目录名 `mihomo-deploy` 满足 guardOut。
+3. **写入本地 dist**：`python3 build.py kit "$KIT_OUT"` → `python3 build.py dist`（写入 APK/IPK、`install.sh`、`latest.txt`、`index.html`、`SHA256SUMS`）。
+4. **本地提交前闸门（此时线上零改动）**：
+   - **dist 自洽硬闸门**：`python3 tools/check-dist-consistency.py --version "v$VERSION"`：
+     - `dist/latest.txt == vX.Y.Z`
+     - `dist/index.html` 引用的本地文件与包文件都存在，当前版本 APK/IPK 存在且被引用
+     - `SHA256SUMS` 全量校验（无缺、无多、无重复）
+     - `dist/install.sh` 与根 `install.sh` 字节一致
+     - `dist/generator.sh` 与 `generator/deploy/generator.sh` 一致
+   - **源码 kit 同步闸门**：`python3 tools/check-kit-dist.py "$KIT_OUT" dist "v$VERSION"`（fresh kit 与 dist 文件逐字节一致、CGI 执行位、`APP_VERSION` 正确）。
+   - 以上闸门必须在 genkit 上传之前完成。
+5. **上传同一批 kit 字节到 genkit**：working-directory 为 `generator`，env `GH_TOKEN: ${{ secrets.GENKIT_TOKEN }}` 与 `KIT_PUBLISH_FROM_OUT: '1'`，执行 `bun scripts/make-router-kit.mjs "$KIT_OUT"`。`KIT_PUBLISH_FROM_OUT=1` 只读取 OUT 三件原文件（zip、tar.gz、`generator.sh` 原样 Buffer，`generator.sh` 已是 LF）调用 `publishKit`，不重打包、不清空 OUT、不写 dist；缺文件或与 `KIT_NO_PUBLISH=1` / `KIT_PUBLISH=1` 冲突时 exit 1 且不发网络请求；成功打印 URL 后 exit 0，上传异常非零。
+6. **同源闸门（dist ↔ genkit）**：`sh tools/check-kit-sync.sh`（`GITHUB_TOKEN`），上传后核对本地 dist 与 genkit 官方 digest；失败即停，此时尚未提交 dist、尚未建 Release（进入 §6.1 窗口 B）。
+7. **提交 dist 和 install.sh**：`git config user.name/user.email`、`git add dist install.sh`；无变化则不创建 bot commit，并跳过提交文件断言；有变化则 commit `dist: v$VERSION`，提交后断言 `git diff-tree --no-commit-id --name-only -r HEAD` 非空且每行都以 `dist/` 开头（含非 dist 文件则拒绝 push），再 push；输出当前 dist commit SHA 与是否新提交到 `GITHUB_ENV`。**先提交 dist 再建 Release**：反过来的话，Release 已建好而提交被拒（non-fast-forward / 临时网络）会让线上仍是旧包、后续运行又判「发过」直接跳过。
+8. **建 GitHub Release**：在 `python3 build.py release 2>&1 | tee /tmp/mtun-release.log` 之前，用 `gh api` 记录运行前 tag 是否已存在及其 commit SHA 到 `GITHUB_ENV`（`TAG_WAS_PRESENT_BEFORE=0/1`、`TAG_COMMIT_SHA_BEFORE`；已存在时解引用 annotated tag 到 commit；查询 / 解引用非 404 失败即 exit 1）。随后 `python3 build.py release`：标题 `MTUN-XD vX.Y.Z`；tag 不存在时新建并指向刚提交的 dist commit（dist: commit 与 source release commit 的非 dist/ 源码树完全一致）；tag 已存在时不移动，按 6.2 核对并记录实际指向；Release 不存在时创建并上传全部核心包，已存在时只补缺失附件，不 PATCH 正文/名称、不 DELETE、不重传同名附件。
+9. **制品一致性对账（所有发布无条件执行，不再有 `if: inputs.force == 'true'`）**：
+   - 正文 SHA-256 比对（只核对、不改写正文）；附件列表与本地核心包一致；本地包 `sha256sum` 记录。
+   - 调用 `python3 tools/check-release-baseline.py --repo "$GITHUB_REPOSITORY" verify-current --tag "$TAG" --expected-tag-sha "$EXPECTED_TAG_SHA" --packages-dir .`（`--repo` 是顶层全局参数，必须写在子命令前）。
+   - `TAG_WAS_PRESENT_BEFORE=0` 时期望（expected）为当前 `git rev-parse HEAD`（bot dist commit）；`=1` 时为 `TAG_COMMIT_SHA_BEFORE`（证明 tag 未被移动）。
+   - 核心包 digest 与「digest 为空则下载实算」统一由 `verify-current` 校验，不再在 shell 重复 digest / 下载逻辑（保留本地 sha 记录与附件列表核对）。
+   - `verify-current` 同时校验 tag 存在 / 解引用、expected tag SHA、Release 存在且 `tag_name` 相符、draft 为 false、prerelease 与版本后缀匹配（正式版 false，不传 `--allow-prerelease`；按 §1 规则的 `-alpha.N` / `-beta.N` / `-rc.N` 预发布为 true，须显式带 `--allow-prerelease`，CI 按 `VERSION` 是否含 `-` 自动传 `PRE_ARGS`）、两核心包存在且 digest 一致；成功打印「✔ 当前发布制品校验通过（tag / Release / 核心包 digest）」并 exit 0，失败打印 `✘` 到 stderr 并 exit 1。
+   - Job summary：正常发布标题为 `## 发布制品一致性对账`；force 使用 `## 人工授权恢复（force）对账`；记录 tag 实际 commit SHA、dist commit SHA、附件数、核心包 digest 校验通过、正文 sha 校验通过；**不得在正常发布写「人工强制重跑」**。
+10. **CF 线上对账（无条件）**：`python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10`，轮询至 `latest.txt`、`SHA256SUMS`、全部 SemVer 核心包摘要、`install.sh` 与 dist 一致；超时失败。
+11. **CF ↔ genkit 线上同源终验（CF 通过后）**：`sh tools/check-kit-sync.sh --remote`（`GITHUB_TOKEN`），直接校验 CF/CDN 三件摘要与 genkit 官方 digest 完全一致；不一致失败且不发 Telegram（用户「工具升级」拿 CF 文件对 genkit 摘要）。
+12. **Telegram 通知（最后，保持 `continue-on-error: true` 现状）**。
 
-- [ ] **第 5–7 任一提交前闸门失败：不得提交 dist、不得建 Release/tag。** 保留失败日志并停止，按第 6 节处理
-- [ ] genkit 与 dist 的 kit 必须在同一受控批次内同源更新并逐项对账；不得只更新一边
-- [ ] 只有 `dist: vX.Y.Z` 提交成功后才建 Release；失败时不得手工补 tag/Release
+- [ ] **第 2–4 步本地生成 / 本地 dist 闸门失败：线上零改动**（主仓库 dist、CF、tag、Release、genkit 均未变）；保留日志，按 §6.1 窗口 A 处理
+- [ ] 第 5 步上传 genkit 后第 6 步 `check-kit-sync` 失败：尚未提交 dist、尚未建 Release，进入 §6.1 窗口 B，禁止手工补 genkit / dist
+- [ ] 同一批 kit 字节：第 2 步本地生成 → 第 4 步本地闸门 → 第 5 步 `KIT_PUBLISH_FROM_OUT=1` 原样上传，无重打包；genkit 与 dist 在同一受控批次内同源并逐项对账；不得只更新一边
+- [ ] 只有 `dist: vX.Y.Z` 提交成功后才建 Release；失败时不得手工补 tag/Release；无变化时不创建 bot commit 并跳过提交文件断言
 - [ ] 已有 Release 补齐只补缺失附件：不 PATCH 正文/名称、不 DELETE、不重传同名附件
-- [ ] `force` 重跑仍有正文 SHA、附件列表、核心包 digest 校验与 CF 对账；已有同名附件摘要必须与本次构建一致，绝不覆盖
+- [ ] **所有发布**（正常与 force）都执行第 9 步制品一致性对账：正文 SHA、附件列表、核心包 digest 与 tag commit 指向均通过；正常发布不写「人工强制重跑」
 - [ ] CF 对账失败：workflow 判失败且不发 Telegram；不手改 Release/tag/dist/SHA，不用 force，也不用 Re-run failed jobs 重跑整个 publish（见 6.3）
+- [ ] CF 通过后 `sh tools/check-kit-sync.sh --remote` 终验通过；失败不发 Telegram
+- [ ] Telegram 通知最后执行（`continue-on-error: true`）
 - [ ] 记录 `prepare`/`test`/`build-ipk`/`build-apk`/`published_check`/`publish` 全部 job 状态与失败日志位置
 
 ---
@@ -336,27 +387,48 @@ git status --short
 - [ ] `dist/mihomo-deploy.tar.gz` / `.zip` 内 `config/state.js` 的 `APP_VERSION` 为 `vX.Y.Z`
 - [ ] 工作区干净；未把 bot 的 dist 提交与 source release commit 混为一次
 
-### 5.2 GitHub Release / tag / 历史未变
+### 5.2 GitHub Release / tag / 历史完整性与当前制品
+
+**职责边界：** CI `publish` 第 9 步已对**所有发布**（正常与 force）执行制品一致性对账：正文 SHA-256、附件列表、核心包 digest（`verify-current`，digest 为空则带认证下载实算）、tag commit 指向、draft 为 false、prerelease 与版本后缀匹配（正式版 false；`-alpha.N` / `-beta.N` / `-rc.N` 预发布 true，CI 按 `VERSION` 是否含 `-` 自动传 `PRE_ARGS`）；第 10–11 步再执行 CF 线上对账与 CF↔genkit `--remote` 同源终验。本地 `tools/check-release-baseline.py verify` 只负责**历史完整性**（历史 tag、上一版 Release、main `latest.txt`、基线版本保留包），**不单独检查本次新 tag / Release**；完整验收必须同时看到 CI 制品一致性对账通过、CF 对账与 `--remote` 同源通过。
 
 ```sh
+( set -euo pipefail
+
+# BASE 在 §1.7 子 shell 内不会保留：这里重新赋值，值为 §1.7 输出并记录的基线目录
 BASE=/tmp/mtun-release-baseline-<timestamp>          # §1.7 记录的基线目录
 python3 tools/check-release-baseline.py verify --baseline "$BASE/release-baseline.json" --new-tag vX.Y.Z
+)
 ```
 
-`verify` 成功打印「✔ 历史 tag、上一版 Release 与保留 dist 包对账通过」并 exit 0；不一致 / API / 网络 / git 错误打印 `✘` 到 stderr 并 exit 1（argparse 缺参为 2）。脚本自动核对四类：
+`verify` 成功打印「✔ 历史 tag、上一版 Release 与保留 dist 包对账通过」并 exit 0；不一致 / API / 网络 / git 错误打印 `✘` 到 stderr 并 exit 1（argparse 缺参为 2）。**基线 JSON 绑定脚本身份（`tool_sha256`）**：`snapshot` 记录生成时脚本自身的 SHA-256，`verify` 在读取任何远端数据前先核对当前脚本与基线记录是否一致；缺字段或不一致会拒绝，说明脚本在快照与对账之间被改动 / 无法确认身份，**需用当前脚本重新 `snapshot`** 后再对账。脚本自动核对四类：
 
 1. 历史 tag 零变动：精确剔除本次新 tag 的 `refs/tags/<new>` 与 `refs/tags/<new>^{}` 后与基线严格相等（新 tag 存在或不存在均可）；
 2. 上一版 Release 六字段零变动：`tag_name` / `published_at` / `draft` / `prerelease` / `body_sha256` / `assets`；
 3. 当前 main 的 `dist/latest.txt` == `--new-tag`；
 4. 基线版本（基线 `latest.txt` 去掉前导 `v`）的保留包在当前 main `SHA256SUMS` 中仍在且哈希不变。
 
-未版本化 kit 文件名不含 `base_ver`，不参与旧包保留比对；更早的回滚版本允许被轮换移除（旧版本筛选只对文件名包含 `base_ver` 的条目）。取消手写 `diff -u` 对比基线；历史 tag / 旧 Release 的变动不再靠人工逐项比对。当前新 Release 的标题、tag 目标与附件另按 Release 页面核对，不参与历史基线比较。
+未版本化 kit 文件名不含 `base_ver`，不参与旧包保留比对；更早的回滚版本允许被轮换移除（旧版本筛选只对文件名包含 `base_ver` 的条目）。取消手写 `diff -u` 对比基线；历史 tag / 旧 Release 的变动不再靠人工逐项比对。
 
-- [ ] Release 标题为 `MTUN-XD vX.Y.Z`、tag 为 `vX.Y.Z`，且非 draft / 非预发布（预发布按规则标 pre-release）
+当前新 Release 的完整性以 CI 第 9 步 `verify-current` 为准（tag 解引用与 expected SHA、Release 存在且 `tag_name` 相符、draft 为 false、prerelease 与版本后缀匹配（正式版 false；预发布 true，校验时须带 `--allow-prerelease`）、两核心包存在且 digest 一致，另由 shell 核对正文 SHA 与附件列表）。本地可如下只读复核（需本地根目录存在当前版本两核心包）；`--repo` 是顶层全局参数，非默认仓库时必须写在子命令前；`--expected-tag-sha` 可省略，或填实际 tag commit——正常新发为 bot dist commit，恢复为运行前记录的 tag commit SHA：
+
+```sh
+( set -euo pipefail
+
+python3 tools/check-release-baseline.py verify-current --tag vX.Y.Z --packages-dir .
+# 或同时锁定期望 tag commit：
+# python3 tools/check-release-baseline.py verify-current --tag vX.Y.Z --expected-tag-sha <commit_sha> --packages-dir .
+)
+```
+
+`verify-current` 成功打印「✔ 当前发布制品校验通过（tag / Release / 核心包 digest）」并 exit 0；失败打印 `✘` 到 stderr 并 exit 1（argparse 缺参为 2）。校验口径：**draft 必须为 false；prerelease 必须与版本后缀匹配——正式版为 false（不带 `--allow-prerelease`），按 §1 规则的 `-alpha.N` / `-beta.N` / `-rc.N` 预发布为 true（此时校验必须显式带 `--allow-prerelease`；CI 按 `VERSION` 是否含 `-` 自动传 `PRE_ARGS`）**。本地手动复核预发布版本时，请在命令末尾加 `--allow-prerelease`；正式版不加。
+
+- [ ] CI 制品一致性对账通过（正文 SHA、附件列表、核心包 digest 与 tag commit 指向；draft 为 false，prerelease 与版本匹配：正式版 false，`-alpha.N` / `-beta.N` / `-rc.N` 预发布 true 且 CI 自动传 `PRE_ARGS`）—— 所有发布均执行
+- [ ] Release 标题为 `MTUN-XD vX.Y.Z`、tag 为 `vX.Y.Z`；draft 为 false，prerelease 与版本匹配（正式版 false；带 `-alpha.N` / `-beta.N` / `-rc.N` 的预发布按规则标 pre-release，为 true）
 - [ ] 正常新发 tag 由 GitHub 指向本次 bot dist commit（`dist:` commit 与 source release commit 的非 `dist/` 源码树完全一致）；恢复时若 tag 已存在则不移动，记录其完整 commit SHA 并确认已通过 prepare 的非 dist 源码树一致性校验
-- [ ] 核心 APK/IPK 附件齐全且 digest 与 `dist/SHA256SUMS` 一致；`-r1` 固件包如由后续 workflow 生成，不得替换基础包
+- [ ] 核心 APK/IPK 附件齐全，Release asset digest 与本地核心包实算 / `dist/SHA256SUMS` 一致（由 `verify-current` 自动校验确认）；`-r1` 固件包如由后续 workflow 生成，不得替换基础包
 - [ ] Release 正文由 `release_body()` 生成，含当前 CHANGELOG；无 U+FFFD；小节标题与安装包表无 emoji
-- [ ] `check-release-baseline.py verify` 四类自动核对通过（历史 tag 零变动 / 上一版 Release 六字段零变动 / main `latest.txt` / 基线版本保留包）；无需手写 `diff -u`
+- [ ] `check-release-baseline.py verify` 四类自动核对通过（历史 tag 零变动 / 上一版 Release 六字段零变动 / main `latest.txt` / 基线版本保留包），且 `tool_sha256` 身份校验通过（脚本变更后已用当前脚本重新 `snapshot`）；无需手写 `diff -u`
+- [ ] CF 对账与 CF↔genkit `--remote` 同源终验通过（见 §5.3）；本地 `verify` 只是历史完整性，不替代以上 CI 对账
 - [ ] 若为 `force` 补齐且恢复前 tag 已存在：记录 tag 实际指向的完整 commit SHA，确认已通过 `prepare` 非 dist 源码树一致性校验；非预期立即停止并改走新 patch
 - [ ] 记录 Release URL 与 tag 目标提交（完整 commit SHA）
 - [ ] 不删除已发布 tag、Release 或附件；历史版本保持可下载
@@ -367,7 +439,8 @@ python3 tools/check-release-baseline.py verify --baseline "$BASE/release-baselin
 
 ```sh
 python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10
-sh tools/check-kit-sync.sh
+sh tools/check-kit-sync.sh                 # dist ↔ genkit（本地文件）
+sh tools/check-kit-sync.sh --remote        # CF/CDN ↔ genkit 线上同源终验（GITHUB_TOKEN；CF 通过后）
 for f in latest.txt SHA256SUMS install.sh generator.sh mihomo-deploy.tar.gz mihomo-deploy.zip; do
   curl -fsSL --max-time 60 "https://mtun-xd.wxcircle.top/$f" -o "/tmp/cf-$f" &&
     cmp -s "/tmp/cf-$f" "dist/$f" && echo "OK $f" || { echo "MISMATCH $f"; exit 1; }
@@ -379,6 +452,7 @@ rm -f /tmp/cf-*
 - [ ] CF 上全部 SemVer 核心包（当前 `1.x` 与保留的上一版）实际 SHA-256 与 dist 清单一致
 - [ ] CF `install.sh` 与 dist 字节一致；线上 `install.sh` 含本次涉及的安装器修复
 - [ ] CF `generator.sh`、kit tar/zip 与 dist 一致；`check-kit-sync.sh`（dist ↔ genkit）通过
+- [ ] CF 通过后 `sh tools/check-kit-sync.sh --remote`（`GITHUB_TOKEN`）终验通过：CF/CDN 三件摘要与 genkit 官方 digest 完全一致；不一致不发 Telegram 并按第 6 节处理
 - [ ] 记录 CF 对账结果与首次一致时间；超时未一致按第 6 节处理
 
 ### 5.4 真机验收（按变更范围触发）
@@ -400,29 +474,40 @@ rm -f /tmp/cf-*
 
 ## 6. 失败处理
 
-### 6.1 CI 在提交 dist 之前失败
+### 6.1 失败窗口 A / B（按线上是否已有改动区分）
 
+**窗口 A（genkit 上传前）**：`test`、`build-ipk` / `build-apk`、本地 kit 生成、本地 dist 自洽、`check-kit-dist` 等步骤失败。
+
+- 主仓库 `dist`、CF、tag、Release、genkit **均无线上改动**。
+- 保留失败 job 日志与 run 链接，修复代码/环境后重新提交并触发 workflow；同一版本正常触发（`force=false`）即可，不需要 `force`。
 - 不手工补 tag、Release、附件或 dist；不直接改 `dist/latest.txt` / `SHA256SUMS`。
-- 保留失败 job 日志与 run 链接，修复代码/环境后重新提交并触发 workflow；这没有产生任何线上改动，同一版本正常触发（`force=false`）即可，不需要 `force`。
+
+**窗口 B（genkit 上传成功后、dist commit 完成前失败；或 dist 已提交但 Release / CF / 制品一致性对账 / `--remote` 终验未完成）**：半发布 / 跨仓库未同步。
+
+- 前段：genkit 已换新而 main `dist` 与 CF 仍旧（工具升级摘要对账可能报错）；后段：`dist` 已换但 Release / CF 未齐。
+- 立即停止回报，记录 run ID、批次标识、genkit 与 dist 各自摘要状态（如 `check-kit-sync.sh` 输出、`dist/latest.txt`、tag / Release 状态）。
+- **严禁手工上传 genkit、手改 dist、手工建 Release**。
+- 须用户明确同意后按 §6.2 状态机恢复，或在 `DIST == v$VERSION` 半发布分支使用 `workflow_dispatch(force=true)`；恢复必须完成同批 genkit / dist 核对、Release 制品一致性对账、CF 对账和 `--remote` 终验才算完成。
 
 ### 6.2 半发布状态（dist 已提交但 Release/tag 未完成，或 tag/Release 已建但核心包不全）
 
 - 停下回报；不得手工建 tag/Release、不得传附件、不得强推覆盖。
 - **只有用户明确同意**后，才能用 Actions → Release → Run workflow 传 `force=true` 补齐同一版本；CI 只补缺失项，不覆盖：不移动已存在 tag、不改 Release 正文、不删改已有同名附件。
-- `force` 重跑必须完成正文 SHA、附件列表、核心包 digest 与 CF 对账；不得跳过。
+- `force` 重跑同样必须完成正文 SHA、附件列表、核心包 digest（第 9 步 `verify-current`）、CF 对账与 `--remote` 终验；不得跳过。
 - 边界：若恢复前 tag 已存在，tag 不会移动；验收时必须记录 tag 实际指向的完整 commit SHA。若指向非预期提交，停止回报，改走新 patch。
-- 已有 tag 的恢复在 `prepare` 阶段即强制校验 HEAD == 远端 main、tag 解引用可读、tag commit 是 HEAD 祖先、tag 处 `APP_VERSION`/`PKG_VERSION` 正确、`install.sh` 与 HEAD 一致，以及严格非 dist 源码树一致性 `git diff --quiet "$TAG_SHA" HEAD -- . ':!dist'`（返回 1 或 >1 均失败）；不合格在创建任何 Release/产物前直接失败并报出实际 tag SHA，不再只依赖事后人工发现。不要求 tag 等于尚未生成的 bot dist commit：正常 `dist: vX.Y.Z` 只改 `dist/`，非 dist/ 源码树一致即可保证 `install.sh`、openwrt 包与 generator 构建输入完全可复现。
+- 已有 tag 的恢复在 `prepare` 阶段即强制校验 HEAD == 远端 main、tag 解引用可读、tag commit 是 HEAD 祖先、tag 处 `APP_VERSION`/`PKG_VERSION` 正确、`install.sh` 与 HEAD 一致，以及严格非 dist 源码树一致性 `git diff --quiet "$TAG_SHA" HEAD -- . ':!dist'`（返回 1 或 >1 均失败）；不合格在创建任何 Release/产物前直接失败并报出实际 tag SHA，不再只依赖事后人工发现。不要求 tag 等于尚未生成的 bot dist commit：正常 `dist: vX.Y.Z` 只改 `dist/`，非 dist/ 源码树一致即可保证 `install.sh`、openwrt 包与 generator 构建输入来自同一源码树；字节级产物以当次 CI 构建结果及其 SHA-256 为准（构建环境 zlib / SDK 等差异见 §7）。
 
 ### 6.3 已完整发布版本及 CF 对账失败
 
 - 已完整发布（`LOCKED` = tag + Release + 两个核心包齐全）的 tag、Release、dist 与附件永不改写；发现问题只能递增 patch 发新版，`prepare` 对已完整发布版本直接拒绝 `force=true`。
-- CF 对账失败但 Release / tag / 核心包已齐：workflow 失败、不发 Telegram；不得手改 Release/tag/dist/SHA，也不用 `force` 重发，**禁止在 GitHub 页面用「Re-run failed jobs」重跑整个 `publish`**（会重走提交 dist 与发布步骤）；改用只读命令 `python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 复查并排查 CF 缓存/回源。制品本身有错则发新 patch。
+- **`LOCKED` 但 `DIST` 不一致出口**（`HAS_TAG=1 && HAS_REL=1 && CORE_OK=1` 且 `DIST != v$VERSION`）：`force=false` 与 `force=true` 都在 `prepare` 失败。这是「已发布制品与 main dist 指针不一致」：不得同版本恢复，也不得强推改写 dist/tag/Release；停下回报，排查 main 历史 / 外部改动原因，核查后递增新 patch 发布恢复一致（或经用户单独批准的非发布基础设施排查，但不得改写已发布制品）。
+- CF 对账失败（含 CF 通过后的 `--remote` 终验失败）但 Release / tag / 核心包已齐：workflow 失败、不发 Telegram；不得手改 Release/tag/dist/SHA，也不用 `force` 重发，**禁止在 GitHub 页面用「Re-run failed jobs」重跑整个 `publish`**（会重走提交 dist 与发布步骤）；改用只读命令 `python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 复查并排查 CF 缓存 / 回源，`--remote` 可单独用 `sh tools/check-kit-sync.sh --remote` 复查。制品本身有错则发新 patch。
 
 ### 6.4 通用规则
 
 - 不手工跳过失败的 Actions，不伪造对账，不在 dist 与 Release 不一致时宣称发布完成。
 - `force=true` 必须用户明确同意，且只允许未锁定的半发布状态；已完整发布或全新未进入发布流程时由 `prepare` 直接拒绝。
-- `force` 对账保留正文 SHA（只核对、不改写）、附件列表、核心包 digest 与 CF；只补缺、不覆盖已有附件；job summary 记录「人工强制重跑」。
+- 所有发布都执行第 9 步制品一致性对账；`force` 只补缺、不覆盖已有附件，Job summary 标题为 `## 人工授权恢复（force）对账`；正常发布标题为 `## 发布制品一致性对账`，**不得在正常发布写「人工强制重跑」**。正文 SHA（只核对、不改写）、附件列表、核心包 digest、CF 对账与 `--remote` 终验均不得跳过。
 - `release.yml` 已有 `concurrency.group: release-main` 且 `cancel-in-progress: false`，同一时刻只跑一个发布流程；运行中的 Release workflow 禁止手动 Cancel（GitHub 页面或 `gh run cancel`），确需中止必须先获用户明确同意并记录当前状态。
 - GitHub 同一 `concurrency.group` 最多同时存在 1 个运行中任务与 1 个排队任务；新 push 可能替换尚未开始运行的排队任务（不会替换正在运行的任务，`cancel-in-progress: false`）；禁止上一个正式发版未完成前推送下一个 source release commit 或连续堆积发版提交；若排队任务被替换，必须核对最终实际执行的 commit SHA 并在发布记录中写明。
 - 任何失败都记录：失败 job/step、run 链接、日志片段（脱敏）、当前线上状态。
@@ -435,37 +520,38 @@ rm -f /tmp/cf-*
 
 - 滚动 kit 发布在独立仓库 `OpenWrt-MTUN-XD/genkit`（tag `genkit`）；主仓库 GitHub Release 只放正式版本。
 - 滚动 kit 不更新 `APP_VERSION` / `PKG_VERSION`，也不产生新的主仓库 tag/Release。
-- **本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 目录做验证**（例如 `/tmp/mihomo-deploy`）；**禁止**把 `build.py kit` 指向仓库 `dist/` 后提交半更新的 `dist/index.html`、`dist/SHA256SUMS` 或 kit 文件。
+- **本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 目录做验证**（例如 `$(mktemp -d)/mihomo-deploy`）；**禁止**把 `build.py kit` 指向仓库 `dist/` 后提交半更新的 `dist/index.html`、`dist/SHA256SUMS` 或 kit 文件。
 - **禁止手工把 kit 文件复制进 `dist/`**，也禁止单独提交 `dist/index.html` 或 `SHA256SUMS` 的部分更新。
-- 若确需滚动更新 genkit + dist：必须**单独获得用户明确授权**。同一受控批次（记录批次标识，主仓库可用 workflow run ID 或自定义批次号）内先后完成 genkit 与 dist 全量更新并逐项对账；跨仓库不具备技术上的绝对原子事务，任一侧失败或未完成对账均不得宣布完成，必须保留批次标识、已完成步骤与恢复记录，按手册恢复流程处理。该批次还须完成 `check-kit-dist`、`check-kit-sync`、`dist` 自洽与 CF 对账；不得只更新其中一边后即宣称完成，必要时改走正式 patch 发版。
-- 正式发版由 CI 按第 4 节一次生成 kit + genkit + dist；`tag` 承诺复现非 dist 源码树（`install.sh`、两种包与 generator 构建输入），不冻结 `dist/` 中的 kit。
-- kit 内文本只允许 LF；内容指纹与版本戳必须稳定；本地与 CI 的 zlib 字节可能不同，跨环境比对以 CI 产物为准。
+- 若确需滚动更新 genkit + dist：必须**单独获得用户明确授权**。同一受控批次（记录批次标识，主仓库可用 workflow run ID 或自定义批次号）内先后完成 genkit 与 dist 全量更新并逐项对账；跨仓库不具备技术上的绝对原子事务，任一侧失败或未完成对账均不得宣布完成，必须保留批次标识、已完成步骤与恢复记录，按手册恢复流程处理；失败窗口与记录 / 恢复原则同样按 §6.1 窗口 B 执行。该批次还须完成 `check-kit-dist`、`check-kit-sync`（含 `--remote`）、`dist` 自洽与 CF 对账；不得只更新其中一边后即宣称完成，必要时改走正式 patch 发版。
+- 正式发版由 CI 按第 4 节先本地同批构建 kit 与 dist、通过本地闸门，再把同一批 kit 字节上传 genkit 核对后提交 dist，最后建 Release 并对账；`tag` 固定正式版本的源码输入（非 dist 源码树）；字节级产物以当次 CI 构建结果及其 SHA-256 为准（构建环境 zlib / SDK 等差异见本节说明）。滚动 kit 仍不随旧 tag 冻结：`dist/` 里的 kit 随发布更新。
+- 构建环境（zlib / SDK 等）差异可能导致本地与 CI 的字节级产物不同；正式发布的字节级产物以当次 CI 构建结果及其 SHA-256 为准，跨环境比对以 CI 产物为准。
+- kit 内文本只允许 LF；内容指纹与版本戳必须稳定。
 
 ---
 
 ## 8. 发布记录模板
 
-每次发布复制填写并附在发布记录/回复中。**`force` 授权需留痕：授权时间 / 原话摘要、恢复前 tag 完整 SHA、`prepare` 非 dist 源码树校验结果，逐项写入下表。**
+每次发布复制填写并附在发布记录/回复中。**不可变规则：已发布的 tag / Release 不得回退或改写；只能前向修复发新 patch，或按 §6.2 状态机恢复。** **`force` 授权需留痕：授权时间 / 原话摘要、恢复前 tag 完整 SHA、`prepare` 非 dist 源码树校验结果，逐项写入下表。**
 
 | 项目 | 记录 |
 | --- | --- |
 | 版本号（SemVer） | `vX.Y.Z` |
-| 实际测试 commit 与本地必跑 | source release commit SHA；测试后复验 HEAD；A 类本地必跑实际结果；`test_package.py --strict` 实际通过项数 / SKIP 数（必须为 0）；基线 JSON 路径（`/tmp/.../release-baseline.json`）；B 类本地执行情况：未执行写「B 类 Linux 套件未在本地执行，以 CI test 通过为准」，rootfs Docker 未执行时一并如实注明「本地未执行 rootfs Docker」，不得写成已通过 |
+| 实际测试 commit 与本地必跑 | source release commit SHA；测试后复验 HEAD；A 类本地必跑实际结果；`test_package.py --strict` 实际通过项数 / SKIP 数（必须为 0）；基线 JSON 路径（`/tmp/.../release-baseline.json`）；B 类本地执行情况：未执行写「B 类 Linux 套件未在本地执行，以 CI test 通过为准」，rootfs Docker 未执行时一并如实注明「本地未执行 rootfs Docker」，不得写成已通过；发版提交内容核验已通过（HEAD 无 `dist/`；基线脚本 / 测试未混入） |
 | 源 release commit | `chore(release): vX.Y.Z` 的 commit SHA |
 | 最终 dist commit | `dist: vX.Y.Z` 的 commit SHA |
 | 发布批次标识 | 同批批次号或 workflow run ID（关联 genkit / dist 与审计） |
 | tag / Release | `vX.Y.Z` / `MTUN-XD vX.Y.Z` URL |
 | Workflow run | run 链接 + 结论（success/failure） |
-| 自动化门禁 | bun / package / compat / apply / shell / docs / sync-lock 结果 |
+| 自动化门禁 | bun / package / compat / apply / shell / docs / sync-lock 结果；CI 制品一致性对账（正文 SHA / 附件列表 / 核心包 digest / tag commit 指向）结果 |
 | dist 自洽闸门 | `check-dist-consistency` 结果；index / SHA256SUMS 核对结果 |
 | kit / genkit 闸门 | `check-kit-dist`、`check-kit-sync` 结果 |
-| 核心包与 digest | APK / IPK 文件名、大小、SHA-256（与 Release digest 一致） |
-| CF 对账 | latest / SHA256SUMS / 核心包 / install.sh / kit；首次一致时间 |
+| 核心包与 digest | APK / IPK 文件名、大小、SHA-256（与 Release digest 一致，由自动对账校验确认） |
+| CF 对账 | latest / SHA256SUMS / 核心包 / install.sh / kit；首次一致时间；CF↔genkit `--remote` 终验结果 |
 | 历史未变（verify 四类自动核对） | 历史 tag 零变动 / 上一版 Release 六字段零变动 / main `latest.txt == vX.Y.Z` / 基线版本保留包仍在且哈希不变；脚本输出与退出码 |
 | force 授权与恢复前 tag SHA | 非 force 填「无（force=false）」；force 填授权时间 / 原话摘要、恢复前 tag 完整 SHA（无 tag 填「不存在」）、`prepare` 非 dist 树校验结果 |
 | 真机验收（如适用） | 设备、升级前后版本、`doctor`、`config.yaml` 哈希、页面/端口结果 |
 | 真机未验证项 | 逐项列出未测范围（无则「无」，不得留空） |
-| 结论 | 通过 / 回滚 / 修复后发新 patch |
+| 结论 | `发布成功` / `CI 门禁失败，未发布` / `半发布，待授权恢复` / `Release 已发布，CF 对账未完成` / `制品缺陷，修复后发新 patch` / `真机验收未完成` |
 | 备注 | 失败与异常说明（脱敏） |
 
 ---

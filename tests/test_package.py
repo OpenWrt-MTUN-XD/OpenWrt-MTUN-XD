@@ -1479,14 +1479,28 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
         + re.findall(r'scripts/make-router-kit\.mjs', ci_test_job)
         + re.findall(r'tests/test_[A-Za-z0-9_]+\.py', ci_test_job)
     ))
+    publish_job = _wf_job_block(wf, 'publish')
+    kit_src = open(os.path.join(ROOT, 'generator', 'scripts', 'make-router-kit.mjs'),
+                   encoding='utf-8').read()
+    i_kit_publish = publish_job.find('KIT_PUBLISH_FROM_OUT')
+    i_kit_dist = publish_job.find('check-kit-dist.py')
+    i_dist_gate = publish_job.find('check-dist-consistency.py')
+    i_dist_push = publish_job.find('git push')
     check(bool(ci_test_job) and bool(rel_test_job) and bool(ci_entries)
           and all(e in rel_test_job for e in ci_entries)
           and 'openwrt/rootfs' in ci_test_job and 'openwrt/rootfs' in rel_test_job
           and 'sh -n generator/deploy/mihomo-sub' in rel_test_job
           and 'tests/test_release_gates.py' in rel_test_job
-          and 'tests/test_package.py' in rel_test_job,
+          and 'tests/test_package.py' in rel_test_job
+          and 'KIT_PUBLISH_FROM_OUT' in kit_src
+          and 0 <= i_dist_gate < i_kit_publish
+          and 0 <= i_kit_dist < i_kit_publish
+          and i_kit_publish < i_dist_push
+          and 'PRE_ARGS' in publish_job,
           'release.yml test job 自含 ci.yml test job 全部必跑脚本与 rootfs DoH 校验',
-          'missing=' + ','.join(e for e in ci_entries if e not in rel_test_job))
+          'missing=%s; kit_order=%s/%s/%s/%s' % (
+              ','.join(e for e in ci_entries if e not in rel_test_job),
+              i_dist_gate, i_kit_dist, i_kit_publish, i_dist_push))
 
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:

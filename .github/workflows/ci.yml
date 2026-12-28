@@ -27,9 +27,11 @@ jobs:
         env:
           KIT_NO_PUBLISH: '1'
         run: |
-          bun scripts/make-router-kit.mjs /tmp/mihomo-deploy
-          test -f /tmp/mihomo-deploy/mihomo-deploy.tar.gz
-          test -f /tmp/mihomo-deploy/mihomo-deploy.zip
+          OUT="$(mktemp -d)/mihomo-deploy"
+          trap 'rm -rf "$(dirname "$OUT")"' EXIT
+          bun scripts/make-router-kit.mjs "$OUT"
+          test -f "$OUT/mihomo-deploy.tar.gz"
+          test -f "$OUT/mihomo-deploy.zip"
       - name: Worker 反代白名单
         run: node worker/test.mjs
       - name: shell 语法

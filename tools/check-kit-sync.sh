@@ -40,7 +40,8 @@ bad=0
 
 for f in generator.sh mihomo-deploy.tar.gz mihomo-deploy.zip; do
     if [ "$MODE" = "--remote" ]; then
-        curl -fsSL -m 180 -o "$TMP/$f" "$CF/$f" 2>/dev/null || { echo "✘ $f：CDN 下载失败"; bad=$((bad + 1)); continue; }
+        curl -fsSL -m 180 -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+            -o "$TMP/$f" "$CF/$f" 2>/dev/null || { echo "✘ $f：CDN 下载失败"; bad=$((bad + 1)); continue; }
         src='CDN'
     else
         [ -f "$ROOT/dist/$f" ] || { echo "✘ $f：dist/ 里没有"; bad=$((bad + 1)); continue; }

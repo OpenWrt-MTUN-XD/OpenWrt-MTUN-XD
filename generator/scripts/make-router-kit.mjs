@@ -68,6 +68,44 @@ const PUBLISH = String(process.env.KIT_PUBLISH || '') === '1' && !NO_PUBLISH;
 const lf = (s) => String(s).replace(/\r\n/g, '\n');
 
 /**
+ * KIT_PUBLISH_FROM_OUT=1：只上传已生成 OUT 里的三件原文件，不重新打包、不清空 OUT、不写 dist/。
+ * 给 release.yml 用：先在本地生成并过完 dist 闸门，再原样上传同一批字节到 genkit。
+ * 必须放在 resetDir / build.mjs / zip/tar 构造之前；publishKit 是函数声明，已提升可用。
+ */
+const FROM_OUT = String(process.env.KIT_PUBLISH_FROM_OUT || '') === '1';
+if (FROM_OUT) {
+  if (NO_PUBLISH) {
+    console.error('✘ KIT_PUBLISH_FROM_OUT=1 与 KIT_NO_PUBLISH=1 互斥：不能同时“从 OUT 上传”和“禁止上传”');
+    process.exit(1);
+  }
+  if (String(process.env.KIT_PUBLISH || '') === '1') {
+    console.error('✘ KIT_PUBLISH_FROM_OUT=1 与 KIT_PUBLISH=1 互斥：请只使用 KIT_PUBLISH_FROM_OUT 从已生成的 OUT 原样上传');
+    process.exit(1);
+  }
+  const files = [
+    { name: 'mihomo-deploy.zip', path: join(OUT, 'mihomo-deploy.zip') },
+    { name: 'mihomo-deploy.tar.gz', path: join(OUT, 'mihomo-deploy.tar.gz') },
+    { name: 'generator.sh', path: join(OUT, 'generator.sh') },
+  ];
+  const missing = files.filter((f) => !existsSync(f.path));
+  if (missing.length > 0) {
+    console.error('✘ KIT_PUBLISH_FROM_OUT=1 但 OUT 缺少产物：' + missing.map((f) => f.name).join('、'));
+    console.error('  请先在本地生成完整 kit 并检查：' + OUT);
+    process.exit(1);
+  }
+  const payload = files.map((f) => ({ name: f.name, data: readFileSync(f.path) }));
+  // generator.sh 在生成时已由 lf() 归一；这里保持 Buffer 原样上传，并拒绝 CR 字节。
+  if (payload[2].data.includes(0x0d)) {
+    console.error('✘ KIT_PUBLISH_FROM_OUT=1：OUT/generator.sh 不是 LF 字节，拒绝上传');
+    process.exit(1);
+  }
+  console.log('  KIT_PUBLISH_FROM_OUT=1：原样上传 OUT 三件产物（不重新打包、不清空 OUT、不写 dist/）');
+  const url = await publishKit(payload);
+  console.log('  发布到 GitHub     ' + url);
+  process.exit(0);
+}
+
+/**
  * 清空一个目录再重建。
  * ⚠️ Windows 上只要有人开着这个文件夹（资源管理器最常见），目录本身被占住删不掉（EBUSY），
  * 但里面的文件能删 —— 删不掉就退而求其次只清空内容，照样能重打。

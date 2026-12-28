@@ -230,9 +230,11 @@ jobs:
         env:
           KIT_NO_PUBLISH: '1'
         run: |
-          bun scripts/make-router-kit.mjs /tmp/mihomo-deploy
-          test -f /tmp/mihomo-deploy/mihomo-deploy.tar.gz
-          test -f /tmp/mihomo-deploy/mihomo-deploy.zip
+          OUT="$(mktemp -d)/mihomo-deploy"
+          trap 'rm -rf "$(dirname "$OUT")"' EXIT
+          bun scripts/make-router-kit.mjs "$OUT"
+          test -f "$OUT/mihomo-deploy.tar.gz"
+          test -f "$OUT/mihomo-deploy.zip"
       - name: Worker 反代白名单
         run: node worker/test.mjs
       - name: 静态检查（shell / 语法 / 文档 / 锁 / 环境）
@@ -399,6 +401,8 @@ jobs:
     needs: [prepare, test, build-ipk, build-apk, published_check]
     if: needs.prepare.outputs.release == 'true' && needs.published_check.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    env:
+      KIT_OUT: /tmp/mtun-kit-${{ github.run_id }}-${{ github.run_attempt }}/mihomo-deploy
     steps:
       - uses: actions/checkout@v4
         with:
@@ -417,23 +421,25 @@ jobs:
           name: apk
           path: .
 
-      - name: 出配置工具 kit（并发 genkit）
+      - name: 本地生成配置工具 kit（不发 genkit）
         working-directory: generator
         env:
-          # GENKIT_TOKEN 只对 genkit 仓库有 Contents 写权限 —— 默认 GITHUB_TOKEN 写不了别的仓库。
-          GH_TOKEN: ${{ secrets.GENKIT_TOKEN }}
-          KIT_PUBLISH: '1'
+          KIT_NO_PUBLISH: '1'
         run: |
-          # kit 必须由 CI 一次生成、同时落到 genkit 与 dist/：
-          #   · tar.gz 字节依赖 zlib 版本，本地与 CI 打出来的不同 ⇒ 只能同批同源；
-          #   · 套件的「工具升级」拿 CF 文件对 genkit 摘要，两边必须是同一批字节。
-          bun scripts/make-router-kit.mjs /tmp/mihomo-deploy
+          # 本步骤只生成 kit 到本次运行唯一 OUT；此时 genkit、dist、Release 都还没有任何线上改动。
+          # 先过本地 dist 闸门，后面再从 OUT 原样上传同一批字节到 genkit。
+          rm -rf "$KIT_OUT"
+          bun scripts/make-router-kit.mjs "$KIT_OUT"
+          test -f "$KIT_OUT/mihomo-deploy.tar.gz"
+          test -f "$KIT_OUT/mihomo-deploy.zip"
+          test -f "$KIT_OUT/generator.sh"
 
-      # ⚠️ 顺序：**先提交 dist、再建 Release**。
-      #    反过来的话，Release 建好了、提交被拒（non-fast-forward / 临时网络）⇒
-      #    线上还是旧包，而后面每次跑都判「发过」直接跳过（2026-10-26 审出来）。
+      # ⚠️ 顺序：本地生成 kit 与 dist 闸门 → 上传同一批 kit 到 genkit → dist↔genkit 同源核对
+      #    → 提交 dist → 建 Release。先提交 dist、再建 Release：反过来的话，Release 建好了、
+      #    提交被拒（non-fast-forward / 临时网络）⇒ 线上还是旧包，而后面每次跑都判「发过」直接跳过
+      #    （2026-10-26 审出来）。
       - name: kit 拷进 dist
-        run: python3 build.py kit /tmp/mihomo-deploy
+        run: python3 build.py kit "$KIT_OUT"
 
       - name: 更新 dist / SHA256SUMS
         run: python3 build.py dist
@@ -446,10 +452,19 @@ jobs:
       - name: 校验 dist 配置工具包与源码同步
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-        run: python3 tools/check-kit-dist.py /tmp/mihomo-deploy dist "v$VERSION"
+        run: python3 tools/check-kit-dist.py "$KIT_OUT" dist "v$VERSION"
+
+      - name: 上传同一批 kit 字节到 genkit
+        working-directory: generator
+        env:
+          # GENKIT_TOKEN 只对 genkit 仓库有 Contents 写权限 —— 默认 GITHUB_TOKEN 写不了别的仓库。
+          GH_TOKEN: ${{ secrets.GENKIT_TOKEN }}
+          KIT_PUBLISH_FROM_OUT: '1'
+        run: bun scripts/make-router-kit.mjs "$KIT_OUT"
 
       - name: 同源闸门（dist ↔ genkit）
-        # 不一致则不提交、不创建 Release：宁可本次构建失败，也不允许用户在「工具升级」时获取不到安装包。
+        # 上传后立即核对本地 dist 与 genkit 官方 digest；不一致即停，尚未提交 dist、尚未建 Release。
+        # 注意顺序：本地生成/本地 dist 闸门 → 上传 genkit → 核对同源 → 提交 dist → 建 Release。
         env:
           # 匿名调 GitHub API 只有 60 次/小时，runner 共享 IP 会 403；带上 token 才稳。
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -459,33 +474,165 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dist install.sh
+          CREATED=0
           if git diff --cached --quiet; then
-            echo "dist 没变化"
+            echo "dist 没变化：本次不创建新的 dist bot commit"
           else
             git commit -m "dist: v$VERSION"
+            CHANGED=$(git diff-tree --no-commit-id --name-only -r HEAD)
+            if [ -z "$CHANGED" ]; then
+              echo "::error::dist 提交没有文件变更，无法校验提交范围"
+              exit 1
+            fi
+            BAD=$(printf '%s\n' "$CHANGED" | grep -v '^dist/' || true)
+            if [ -n "$BAD" ]; then
+              echo "::error::dist bot 提交包含非 dist/ 文件，拒绝 push："
+              printf '%s\n' "$BAD"
+              exit 1
+            fi
             git push
+            CREATED=1
           fi
+          DIST_COMMIT_SHA=$(git rev-parse HEAD)
+          {
+            echo "DIST_COMMIT_SHA=$DIST_COMMIT_SHA"
+            echo "DIST_COMMIT_CREATED=$CREATED"
+          } >> "$GITHUB_ENV"
+          echo "当前 dist commit：$DIST_COMMIT_SHA（本次新提交=$CREATED）"
 
       - name: 建 GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          python3 build.py release 2>&1 | tee /tmp/mtun-release.log
-
-      - name: 强制重跑对账
-        if: inputs.force == 'true'
-        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
           TAG="v$VERSION"
-          echo "## 人工强制重跑" >> "$GITHUB_STEP_SUMMARY"
+          ERR=$(mktemp)
+          trap 'rm -f "$ERR"' EXIT
+
+          resolve_tag_commit() {
+            local tag="$1" ref type sha obj depth=0
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha' 2>"$ERR") || return 1
+            type=${ref%% *}
+            sha=${ref#* }
+            if [ -z "$type" ] || [ -z "$sha" ] || [ "$sha" = "$ref" ]; then
+              return 1
+            fi
+            while [ "$type" = "tag" ]; do
+              depth=$((depth + 1))
+              if [ "$depth" -gt 10 ]; then
+                echo "annotated tag 解引用超过 10 层" >&2
+                return 1
+              fi
+              obj=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '.object.type + " " + .object.sha' 2>"$ERR") || return 1
+              type=${obj%% *}
+              sha=${obj#* }
+              if [ -z "$type" ] || [ -z "$sha" ] || [ "$sha" = "$obj" ]; then
+                return 1
+              fi
+            done
+            if [ "$type" != "commit" ]; then
+              echo "tag 解引用结果是 $type，不是 commit" >&2
+              return 1
+            fi
+            printf '%s\n' "$sha"
+          }
+
+          # 在 build.py release 前记录 tag 是否已存在；恢复已有 tag 时记录其完整 commit SHA。
+          TAG_WAS_PRESENT_BEFORE=0
+          TAG_COMMIT_SHA_BEFORE=""
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>"$ERR"; then
+            TAG_WAS_PRESENT_BEFORE=1
+            if ! TAG_COMMIT_SHA_BEFORE=$(resolve_tag_commit "$TAG"); then
+              echo "::error::读取已存在 tag $TAG 的 commit 失败：$(tr '\n' ' ' <"$ERR")"
+              exit 1
+            fi
+          elif grep -qiE 'not found|HTTP 404' "$ERR"; then
+            TAG_WAS_PRESENT_BEFORE=0
+          else
+            echo "::error::查询 tag $TAG 失败：$(tr '\n' ' ' <"$ERR")"
+            exit 1
+          fi
+          {
+            echo "TAG_WAS_PRESENT_BEFORE=$TAG_WAS_PRESENT_BEFORE"
+            echo "TAG_COMMIT_SHA_BEFORE=$TAG_COMMIT_SHA_BEFORE"
+          } >> "$GITHUB_ENV"
+          echo "运行前 tag 状态：存在=$TAG_WAS_PRESENT_BEFORE，commit=${TAG_COMMIT_SHA_BEFORE:-无}"
+          python3 build.py release 2>&1 | tee /tmp/mtun-release.log
+
+      - name: 制品一致性对账
+        # 所有发布（正常发布与 force 恢复）都执行；不再只在 force 下运行。
+        # 校验正文 sha、附件列表、核心包 digest、tag 指向；draft=false，prerelease 与版本后缀匹配。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          FORCE="${FORCE:-false}"
+          # 与 build.py 的 is_pre 规则对齐：版本号含 '-' 时 Release 合法标记为 pre-release，
+          # 此时才传 --allow-prerelease；正式版数组为空，绝不传该参数。
+          PRE_ARGS=()
+          case "$VERSION" in
+            *-*) PRE_ARGS=(--allow-prerelease) ;;
+          esac
+          ERR=$(mktemp)
+          trap 'rm -f "$ERR"' EXIT
+
+          resolve_tag_commit() {
+            local tag="$1" ref type sha obj depth=0
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha' 2>"$ERR") || return 1
+            type=${ref%% *}
+            sha=${ref#* }
+            if [ -z "$type" ] || [ -z "$sha" ] || [ "$sha" = "$ref" ]; then
+              return 1
+            fi
+            while [ "$type" = "tag" ]; do
+              depth=$((depth + 1))
+              if [ "$depth" -gt 10 ]; then
+                echo "annotated tag 解引用超过 10 层" >&2
+                return 1
+              fi
+              obj=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '.object.type + " " + .object.sha' 2>"$ERR") || return 1
+              type=${obj%% *}
+              sha=${obj#* }
+              if [ -z "$type" ] || [ -z "$sha" ] || [ "$sha" = "$obj" ]; then
+                return 1
+              fi
+            done
+            if [ "$type" != "commit" ]; then
+              echo "tag 解引用结果是 $type，不是 commit" >&2
+              return 1
+            fi
+            printf '%s\n' "$sha"
+          }
+
+          TAG_COMMIT_SHA=$(resolve_tag_commit "$TAG") || {
+            echo "::error::读取 Release tag $TAG 的 commit 失败：$(tr '\n' ' ' <"$ERR")"
+            exit 1
+          }
+          CURRENT_HEAD=$(git rev-parse HEAD)
+          DIST_COMMIT_SHA="${DIST_COMMIT_SHA:-$CURRENT_HEAD}"
+          if [ "${TAG_WAS_PRESENT_BEFORE:-0}" = "1" ]; then
+            EXPECTED_TAG_SHA="${TAG_COMMIT_SHA_BEFORE:-}"
+          else
+            EXPECTED_TAG_SHA="$CURRENT_HEAD"
+          fi
+
+          if [ "$FORCE" = "true" ]; then
+            echo "## 人工授权恢复（force）对账" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## 发布制品一致性对账" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "" >> "$GITHUB_STEP_SUMMARY"
+
           BODY=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body)
           EXPECTED_BODY=$(python3 -c 'import build,glob; print(build.release_body(sorted(glob.glob("luci-app-mtun-xd*"))),end="")')
           # 统一 LF 并 rstrip 尾随空白后再比；GitHub 回读可能丢尾随换行
@@ -497,8 +644,9 @@ jobs:
           ASSETS=$(printf '%s' "$ASSET_JSON" | jq -r '.assets[].name' | LC_ALL=C sort)
           EXPECTED_ASSETS=$(ls luci-app-mtun-xd-*.apk luci-app-mtun-xd_*.ipk | LC_ALL=C sort)
           ASSET_COUNT=$(printf '%s\n' "$ASSETS" | sed '/^$/d' | wc -l | tr -d ' ')
+
           if [ "$BODY_SHA" != "$EXPECTED_SHA" ]; then
-            echo "::error::强制重跑正文 sha 不一致：release=$BODY_SHA expected=$EXPECTED_SHA"
+            echo "::error::制品对账正文 sha 不一致：release=$BODY_SHA expected=$EXPECTED_SHA"
             echo "::group::release body first 5 lines"
             printf '%s\n' "$BODY_NORM" | head -n 5
             echo "::endgroup::"
@@ -508,36 +656,19 @@ jobs:
             exit 1
           fi
           if [ "$ASSETS" != "$EXPECTED_ASSETS" ]; then
-            echo "::error::强制重跑附件列表不一致"
+            echo "::error::制品对账附件列表不一致"
             printf 'release:\n%s\nexpected:\n%s\n' "$ASSETS" "$EXPECTED_ASSETS"
             exit 1
           fi
 
-          # 已有同名附件绝不覆盖：拿 GitHub asset digest 与本次构建包实算 SHA-256 对比；
-          # digest 为空时下载该附件到临时目录实算。正文只核对、不改写。
-          TMPDL=$(mktemp -d)
-          trap 'rm -rf "$TMPDL"' EXIT
+          # 统一由 verify-current 校验 tag 指向、Release 状态与两核心包 digest（digest 为空时下载实算）；
+          # 本地不再重复 digest/下载逻辑，避免两套实现对同一制品得出不同结论。
+          python3 tools/check-release-baseline.py --repo "$GITHUB_REPOSITORY" verify-current \
+            --tag "$TAG" --expected-tag-sha "$EXPECTED_TAG_SHA" --packages-dir . "${PRE_ARGS[@]}"
+
           for fn in "luci-app-mtun-xd-${VERSION}.apk" "luci-app-mtun-xd_${VERSION}_all.ipk"; do
             LOCAL_SHA=$(sha256sum "$fn" | awk '{print $1}')
-            DIGEST=$(printf '%s' "$ASSET_JSON" | jq -r --arg n "$fn" '.assets[] | select(.name == $n) | .digest // empty')
-            if [ -n "$DIGEST" ]; then
-              case "$DIGEST" in
-                sha256:*) REMOTE_SHA=${DIGEST#sha256:} ;;
-                *) echo "::error::附件 $fn 的 digest 格式无法识别：$DIGEST"; exit 1 ;;
-              esac
-              REMOTE_SHA=$(printf '%s' "$REMOTE_SHA" | tr 'A-F' 'a-f')
-              MODE="GitHub asset digest"
-            else
-              echo "- 附件 $fn 的 digest 为空，下载实算 SHA-256"
-              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$fn" --dir "$TMPDL" --clobber
-              REMOTE_SHA=$(sha256sum "$TMPDL/$fn" | awk '{print $1}')
-              MODE="下载实算"
-            fi
-            if [ "$REMOTE_SHA" != "$LOCAL_SHA" ]; then
-              echo "::error::已有附件 $fn 摘要与本次构建不一致：release=$REMOTE_SHA expected=$LOCAL_SHA（绝不覆盖已有附件）"
-              exit 1
-            fi
-            echo "- 核心包 $fn SHA-256: \`$LOCAL_SHA\`（$MODE 一致）" >> "$GITHUB_STEP_SUMMARY"
+            echo "- 核心包 \`$fn\` SHA-256: \`$LOCAL_SHA\`（verify-current 已确认与 Release 附件一致）" >> "$GITHUB_STEP_SUMMARY"
           done
 
           UPLOADED=""
@@ -545,14 +676,17 @@ jobs:
             UPLOADED=$(grep -F 'GitHub 附件 →' /tmp/mtun-release.log | sed 's/.*→ //' | tr '\n' ' ' || true)
           fi
           if [ -n "$UPLOADED" ]; then
-            echo "- 本次补齐上传: \`$UPLOADED\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- 本次上传: \`$UPLOADED\`" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "- 本次补齐上传: 无（已有附件未重传）" >> "$GITHUB_STEP_SUMMARY"
+            echo "- 本次上传: 无（已有附件未重传）" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "- 正文 sha256: \`$BODY_SHA\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- 附件数量: \`$ASSET_COUNT\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- tag \`$TAG\` 实际 commit: \`$TAG_COMMIT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- dist commit: \`$DIST_COMMIT_SHA\`（本次新提交=${DIST_COMMIT_CREATED:-0}）" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 正文 sha256 校验通过: \`$BODY_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 附件数量: \`$ASSET_COUNT\`；附件列表与核心包 digest 校验通过" >> "$GITHUB_STEP_SUMMARY"
+          echo "- tag commit 指向校验通过（恢复前已有 tag=${TAG_WAS_PRESENT_BEFORE:-0}）；非 draft，prerelease 状态与版本匹配（${VERSION}）" >> "$GITHUB_STEP_SUMMARY"
           echo "- 已有附件未改写；未 PATCH 正文、未 DELETE 附件" >> "$GITHUB_STEP_SUMMARY"
-          echo "强制重跑对账通过"
+          echo "制品一致性对账通过"
 
       - name: CF 线上对账
         # 无条件执行（不再只在 force 重跑里对账）：最新版本、SHA256SUMS、
@@ -560,6 +694,13 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10
+
+      - name: CF ↔ genkit 线上同源终验
+        # 用户「工具升级」拿 CF 上的 kit 文件对 genkit 官方 digest；CF 对账通过后再做一次 --remote 终验。
+        # 不一致即失败，且不会发送 Telegram。
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: sh tools/check-kit-sync.sh --remote
 
       - name: 通知 Telegram 群
         # 通知失败不拖红发版，但不许静默：缺 secret / HTTP / ok / message_id 都要告警

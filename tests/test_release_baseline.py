@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """tools/check-release-baseline.py 的离线回归。
 
-不访问真实 GitHub：Release/Contents API 由本机 ThreadingHTTPServer 提供，
-远端 tag 由临时 git 仓库经真实 `git ls-remote --tags` 读取。比较逻辑用
-函数级 mock 覆盖，另用真实 Python 子进程跑 snapshot / verify 端到端。
+不访问真实 GitHub：Release / Contents / git refs / git tags / 附件下载均由本机
+ThreadingHTTPServer 提供，远端 tag 由临时 git 仓库经真实 `git ls-remote --tags`
+读取。比较逻辑用函数级 mock 覆盖，另用真实 Python 子进程跑 snapshot / verify /
+verify-current 端到端；所有临时目录在测试结束后必须清理。
 """
 
 import contextlib
@@ -32,6 +33,16 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / 'tools' / 'check-release-baseline.py'
 REPO = 'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD'
 NEW_TAG = 'v1.2.5'
+CUR_TAG = 'v1.2.5'
+CUR_COMMIT = 'c' * 40
+CUR_ANNOTATED_SHA = 'a' * 40
+APK_NAME = 'luci-app-mtun-xd-1.2.5.apk'
+IPK_NAME = 'luci-app-mtun-xd_1.2.5_all.ipk'
+APK_BYTES = b'MTUN-XD offline fixture apk payload 1.2.5\n'
+IPK_BYTES = b'MTUN-XD offline fixture ipk payload 1.2.5\n'
+APK_SHA = hashlib.sha256(APK_BYTES).hexdigest()
+IPK_SHA = hashlib.sha256(IPK_BYTES).hexdigest()
+CREATED_TEMP_DIRS = []
 
 
 def load_tool():
@@ -146,6 +157,8 @@ def baseline_fixture():
         'prev_release': copy.deepcopy(BASE_RELEASE),
         'baseline_latest_txt': 'v1.2.4',
         'sha256sums': copy.deepcopy(BASE_SUMS),
+        # 基线必须绑定生成它的脚本当前字节哈希；不写死，随工具改动自动跟随。
+        'tool_sha256': tool.tool_sha256(),
     }
 
 
@@ -203,14 +216,25 @@ class QuietServer(ThreadingHTTPServer):
 
 
 class MockGitHub:
-    """本地 Release / Contents API mock；所有请求都留在 127.0.0.1。"""
+    """本地 GitHub API mock：Release / Contents / git refs / git tags / 附件下载。
+
+    所有请求都留在 127.0.0.1；未知路径仍返回 404。
+    """
 
     def __init__(self):
         self.releases = {}
         self.contents = {}
+        self.tag_refs = {}
+        self.tag_objects = {}
+        self.downloads = {}
         self.release_errors = {}
         self.contents_errors = {}
+        self.tag_ref_errors = {}
+        self.tag_object_errors = {}
+        self.download_errors = {}
         self.bad_json_tags = set()
+        self.bad_json_paths = set()
+        self.drop_paths = set()
         self.drop = False
         self.all_error = 0
         self.requests = []
@@ -249,7 +273,7 @@ class MockGitHub:
                         'query': query,
                         'headers': {k.lower(): v for k, v in self.headers.items()},
                     })
-                if state.drop:
+                if state.drop or path in state.drop_paths:
                     self.close_connection = True
                     try:
                         self.connection.shutdown(socket.SHUT_RDWR)
@@ -259,6 +283,9 @@ class MockGitHub:
                         self.connection.close()
                     except OSError:
                         pass
+                    return
+                if path in state.bad_json_paths:
+                    self._send(200, b'{not-json')
                     return
 
                 m = re.match(r'^/repos/([^/]+/[^/]+)/releases/tags/(.+)$', path)
@@ -285,6 +312,42 @@ class MockGitHub:
                         self._send(404, json.dumps({'message': 'Not Found'}))
                     else:
                         self._send(200, state.contents[rel], 'application/octet-stream')
+                    return
+
+                m = re.match(r'^/repos/([^/]+/[^/]+)/git/ref/tags/(.+)$', path)
+                if m:
+                    tag = m.group(2)
+                    status = state.tag_ref_errors.get(tag) or state.all_error
+                    if status:
+                        self._send(status, json.dumps({'message': 'injected error'}))
+                    elif tag not in state.tag_refs:
+                        self._send(404, json.dumps({'message': 'Not Found'}))
+                    else:
+                        self._send(200, json.dumps(state.tag_refs[tag], ensure_ascii=False))
+                    return
+
+                m = re.match(r'^/repos/([^/]+/[^/]+)/git/tags/(.+)$', path)
+                if m:
+                    sha = m.group(2)
+                    status = state.tag_object_errors.get(sha) or state.all_error
+                    if status:
+                        self._send(status, json.dumps({'message': 'injected error'}))
+                    elif sha not in state.tag_objects:
+                        self._send(404, json.dumps({'message': 'Not Found'}))
+                    else:
+                        self._send(200, json.dumps(state.tag_objects[sha], ensure_ascii=False))
+                    return
+
+                m = re.match(r'^/download/(.+)$', path)
+                if m:
+                    name = m.group(1)
+                    status = state.download_errors.get(name) or state.all_error
+                    if status:
+                        self._send(status, json.dumps({'message': 'injected error'}))
+                    elif name not in state.downloads:
+                        self._send(404, json.dumps({'message': 'Not Found'}))
+                    else:
+                        self._send(200, state.downloads[name], 'application/octet-stream')
                     return
 
                 self._send(404, json.dumps({'message': 'Not Found'}))
@@ -350,15 +413,197 @@ def subprocess_env(base_url, token=None):
 def configure_ok(server):
     server.releases.clear()
     server.contents.clear()
+    server.tag_refs.clear()
+    server.tag_objects.clear()
+    server.downloads.clear()
     server.release_errors.clear()
     server.contents_errors.clear()
+    server.tag_ref_errors.clear()
+    server.tag_object_errors.clear()
+    server.download_errors.clear()
     server.bad_json_tags.clear()
+    server.bad_json_paths.clear()
+    server.drop_paths.clear()
     server.drop = False
     server.all_error = 0
     server.requests.clear()
     server.releases['v1.2.4'] = copy.deepcopy(BASE_RELEASE_RAW)
     server.contents['dist/latest.txt'] = 'v1.2.4\n'
     server.contents['dist/SHA256SUMS'] = BASE_SUMS_TEXT
+
+
+@contextlib.contextmanager
+def temp_dir(prefix='mtun-release-baseline-'):
+    """登记用过的临时目录，便于测试结束后断言无残留。"""
+    with tempfile.TemporaryDirectory(prefix=prefix) as td:
+        CREATED_TEMP_DIRS.append(td)
+        yield Path(td)
+
+
+def write_packages(directory, *, apk_bytes=APK_BYTES, ipk_bytes=IPK_BYTES,
+                   include_apk=True, include_ipk=True):
+    d = Path(directory)
+    d.mkdir(parents=True, exist_ok=True)
+    if include_apk:
+        (d / APK_NAME).write_bytes(apk_bytes)
+    if include_ipk:
+        (d / IPK_NAME).write_bytes(ipk_bytes)
+    return d
+
+
+def mixed_case_hex(digest):
+    return ''.join(ch.upper() if i % 2 else ch for i, ch in enumerate(digest))
+
+
+def find_asset(assets, name):
+    for a in assets:
+        if a['name'] == name:
+            return a
+    raise AssertionError('fixture 中没有附件：%s' % name)
+
+
+def current_assets(base_url, apk_digest='SHA256:' + APK_SHA.upper(),
+                   ipk_digest='sHa256:' + mixed_case_hex(IPK_SHA),
+                   include_apk=True, include_ipk=True):
+    """verify-current 的 Release 附件；browser_download_url 动态指向本地 mock。"""
+    assets = []
+    if include_apk:
+        assets.append({
+            'name': APK_NAME,
+            'digest': apk_digest,
+            'size': len(APK_BYTES),
+            'browser_download_url': '%s/download/%s'
+                                    % (base_url, urllib.parse.quote(APK_NAME)),
+        })
+    if include_ipk:
+        assets.append({
+            'name': IPK_NAME,
+            'digest': ipk_digest,
+            'size': len(IPK_BYTES),
+            'browser_download_url': '%s/download/%s'
+                                    % (base_url, urllib.parse.quote(IPK_NAME)),
+        })
+    assets.append({
+        'name': '说明-中文.txt',
+        'digest': 'sha256:' + h(77),
+        'size': 8,
+        'browser_download_url': '%s/download/%s'
+                                % (base_url, urllib.parse.quote('说明-中文.txt')),
+    })
+    return assets
+
+
+def current_release(server, **changes):
+    raw = {
+        'tag_name': CUR_TAG,
+        'published_at': '2026-12-28T00:00:00Z',
+        'draft': False,
+        'prerelease': False,
+        'body': '## 更新内容\n\n- 当前发布样本\n',
+        'assets': current_assets(server.base_url),
+    }
+    raw.update(changes)
+    return raw
+
+
+def configure_current(server, *, ref_type='tag', target_type='commit', target_sha=CUR_COMMIT,
+                      release_changes=None, assets=None, include_release=True,
+                      downloads=None):
+    """配置 verify-current 的成功样本，再让单个用例按需改坏一处。"""
+    configure_ok(server)
+    if ref_type == 'tag':
+        server.tag_refs[CUR_TAG] = {
+            'ref': 'refs/tags/' + CUR_TAG,
+            'object': {'type': 'tag', 'sha': CUR_ANNOTATED_SHA},
+        }
+        server.tag_objects[CUR_ANNOTATED_SHA] = {
+            'sha': CUR_ANNOTATED_SHA,
+            'object': {'type': target_type, 'sha': target_sha},
+        }
+    else:
+        server.tag_refs[CUR_TAG] = {
+            'ref': 'refs/tags/' + CUR_TAG,
+            'object': {'type': ref_type, 'sha': target_sha},
+        }
+    raw = current_release(server, **(release_changes or {}))
+    if assets is not None:
+        raw['assets'] = assets
+    if include_release:
+        server.releases[CUR_TAG] = raw
+    server.downloads[APK_NAME] = APK_BYTES
+    server.downloads[IPK_NAME] = IPK_BYTES
+    if downloads:
+        server.downloads.update(downloads)
+    return raw
+
+
+def configure_tag_chain(server, depth):
+    """构造 depth 层 annotated tag 链，最后一层指向 commit。"""
+    configure_ok(server)
+    shas = ['%040x' % (0xd000 + i) for i in range(depth)]
+    for i, sha in enumerate(shas):
+        if i + 1 < len(shas):
+            child = {'type': 'tag', 'sha': shas[i + 1]}
+        else:
+            child = {'type': 'commit', 'sha': CUR_COMMIT}
+        server.tag_objects[sha] = {'sha': sha, 'object': child}
+    server.tag_refs[CUR_TAG] = {
+        'ref': 'refs/tags/' + CUR_TAG,
+        'object': {'type': 'tag', 'sha': shas[0]},
+    }
+    server.releases[CUR_TAG] = current_release(server)
+    return shas
+
+
+def run_verify_current(server, packages_dir=None, expected_tag_sha=None,
+                       allow_prerelease=False, tag=CUR_TAG, token=None):
+    """走真实本地 HTTP 调用 verify_current，捕获 stdout 与 BaselineError。"""
+    buf = io.StringIO()
+    with local_env(server.base_url, token=token):
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = tool.verify_current(REPO, tag, expected_tag_sha=expected_tag_sha,
+                                         packages_dir=packages_dir,
+                                         allow_prerelease=allow_prerelease)
+            return True, rc, buf.getvalue(), ''
+        except tool.BaselineError as e:
+            return False, None, buf.getvalue(), str(e)
+
+
+def current_case(label, want_ok, server, contains=(), **kwargs):
+    ok, rc, out, err = run_verify_current(server, **kwargs)
+    if want_ok:
+        passed = (ok and rc == 0 and out.splitlines() == [tool.SUCCESS_CURRENT_MSG] and not err)
+    else:
+        passed = ((not ok) and bool(err) and all(s in err for s in contains)
+                  and tool.SUCCESS_CURRENT_MSG not in out)
+    expect(label, passed, 'ok=%r rc=%r err=%r out=%r' % (ok, rc, err[:500], out[:200]))
+
+
+def verify_identity_case(label, baseline, contains=()):
+    """在 mock 掉所有 git/HTTP 读取的前提下，确认身份检查先于它们执行。"""
+    calls = []
+
+    def boom(*args, **kwargs):
+        calls.append(1)
+        raise AssertionError('identity check must happen before git/HTTP')
+
+    buf = io.StringIO()
+    with mock.patch.object(tool, 'remote_tags', side_effect=boom), \
+            mock.patch.object(tool, 'fetch_release', side_effect=boom), \
+            mock.patch.object(tool, 'fetch_contents', side_effect=boom):
+        try:
+            with contextlib.redirect_stdout(buf):
+                tool.verify_baseline(baseline, REPO, 'origin', NEW_TAG)
+            err = ''
+        except tool.BaselineError as e:
+            err = str(e)
+        except AssertionError as e:
+            err = 'identity check did not happen first: %s' % e
+    passed = (not calls and bool(err) and 'identity check did not happen first' not in err
+              and all(s in err for s in contains)
+              and tool.SUCCESS_MSG not in buf.getvalue())
+    expect(label, passed, 'calls=%r err=%r out=%r' % (calls, err[:500], buf.getvalue()[:200]))
 
 
 def test_compare_logic():
@@ -449,6 +694,22 @@ def test_compare_logic():
                     sums=sums_text(s), contains=('哈希变化', name))
     verify_case('SHA256SUMS 格式损坏 → 失败', False,
                 sums='not-a-valid-sha-line\n', contains=('SHA256SUMS',))
+
+
+def test_tool_identity():
+    print('== 基线与脚本身份绑定（tool_sha256） ==')
+    b = baseline_fixture()
+    b['tool_sha256'] = '0' * 64
+    verify_identity_case('基线 tool_sha256 不匹配 → 读取 tag/Release/dist 前即失败', b,
+                         contains=('tool_sha256', tool.tool_sha256(), '重新 snapshot'))
+    b = baseline_fixture()
+    del b['tool_sha256']
+    verify_identity_case('基线缺少 tool_sha256 → 读取 tag/Release/dist 前即失败', b,
+                         contains=('缺少 tool_sha256', '重新 snapshot'))
+    b = baseline_fixture()
+    b['tool_sha256'] = None
+    verify_identity_case('基线 tool_sha256 为 null → 无法确认身份而失败', b,
+                         contains=('缺少 tool_sha256',))
 
 
 def test_http_errors(server):
@@ -583,7 +844,7 @@ def test_cli_e2e(server):
         return
     expect('git 可用（CLI 端到端前提）', True)
 
-    with tempfile.TemporaryDirectory(prefix='mtun-release-baseline-') as td:
+    with temp_dir() as td:
         remote = Path(td) / 'remote-repo'
         remote.mkdir()
         git_run(git, remote, ['init', '-q'])
@@ -627,6 +888,12 @@ def test_cli_e2e(server):
                and data.get('sha256sums') == BASE_SUMS,
                repr({k: data.get(k) for k in (
                    'prev_tag', 'prev_release', 'baseline_latest_txt', 'sha256sums')})[:500])
+        expect('snapshot 基线记录当前脚本 tool_sha256（与工具文件实际 SHA-256 一致）',
+               data.get('tool_sha256') == tool.tool_sha256()
+               and data.get('tool_sha256') == hashlib.sha256(TOOL.read_bytes()).hexdigest()
+               and re.fullmatch(r'[0-9a-f]{64}', data.get('tool_sha256', '')) is not None,
+               repr(data.get('tool_sha256')))
+
         reqs = list(server.requests)
         rel_req = next((x for x in reqs if '/releases/tags/v1.2.4' in x['path']), None)
         contents = [x for x in reqs if '/contents/' in x['path']]
@@ -644,6 +911,32 @@ def test_cli_e2e(server):
                and rel_req['headers'].get('authorization') == 'Bearer local-test-token'
                and all(x['headers'].get('authorization') == 'Bearer local-test-token'
                        for x in contents))
+
+        tampered = json.loads(out.read_text(encoding='utf-8'))
+        tampered['tool_sha256'] = '0' * 64
+        tampered_path = Path(td) / 'tampered-baseline.json'
+        tampered_path.write_text(json.dumps(tampered, ensure_ascii=False), encoding='utf-8')
+        server.requests.clear()
+        r = run_cli(['--repo', 'fixture/repo', '--remote', remote.as_posix(),
+                     'verify', '--baseline', str(tampered_path), '--new-tag', 'v1.2.5'], env_token)
+        expect('CLI verify 基线 tool_sha256 不匹配 → exit 1，且零 HTTP 请求',
+               r.returncode == 1 and '✘' in r.stderr and 'tool_sha256' in r.stderr
+               and '重新 snapshot' in r.stderr and not server.requests
+               and tool.SUCCESS_MSG not in r.stdout,
+               'rc=%s out=%r err=%r reqs=%r' % (r.returncode, r.stdout[-200:], r.stderr[-400:],
+                                                [x['path'] for x in server.requests]))
+        del tampered['tool_sha256']
+        missing_path = Path(td) / 'missing-tool-sha-baseline.json'
+        missing_path.write_text(json.dumps(tampered, ensure_ascii=False), encoding='utf-8')
+        server.requests.clear()
+        r = run_cli(['--repo', 'fixture/repo', '--remote', remote.as_posix(),
+                     'verify', '--baseline', str(missing_path), '--new-tag', 'v1.2.5'], env_token)
+        expect('CLI verify 基线缺 tool_sha256 → exit 1，且零 HTTP 请求',
+               r.returncode == 1 and '✘' in r.stderr and '缺少 tool_sha256' in r.stderr
+               and '重新 snapshot' in r.stderr and not server.requests
+               and tool.SUCCESS_MSG not in r.stdout,
+               'rc=%s out=%r err=%r reqs=%r' % (r.returncode, r.stdout[-200:], r.stderr[-400:],
+                                                [x['path'] for x in server.requests]))
 
         # 模拟发布完成：新增 annotated tag v1.2.5（ref + ^{}），main dist 更新。
         git_run(git, remote, [
@@ -700,6 +993,282 @@ def test_cli_e2e(server):
                'rc=%s err=%r' % (r.returncode, r.stderr[-400:]))
 
 
+def test_verify_current(server):
+    print('== verify-current：tag 解引用 / 期望 SHA / API 异常 ==')
+    with temp_dir() as td:
+        pkgs = write_packages(td / 'packages')
+
+        configure_current(server)
+        current_case('annotated tag → commit、expected SHA（大写）与两核心包混合大小写 digest → 通过',
+                     True, server, packages_dir=str(pkgs),
+                     expected_tag_sha=CUR_COMMIT.upper(), token='local-test-token')
+        reqs = list(server.requests)
+        ref_req = next((r for r in reqs
+                        if r['path'] == '/repos/%s/git/ref/tags/%s' % (REPO, CUR_TAG)), None)
+        obj_req = next((r for r in reqs
+                        if r['path'] == '/repos/%s/git/tags/%s' % (REPO, CUR_ANNOTATED_SHA)), None)
+        rel_reqs = [r for r in reqs
+                    if r['path'] == '/repos/%s/releases/tags/%s' % (REPO, CUR_TAG)]
+        downloads = [r for r in reqs if r['path'].startswith('/download/')]
+        expect('verify-current 走 git ref → git tag 对象 → Release，Release 只取一次且 digest 匹配时零下载',
+               ref_req is not None and obj_req is not None and len(rel_reqs) == 1 and not downloads,
+               repr([r['path'] for r in reqs]))
+        expect('git ref / git tag / Release 请求带 UA、GitHub JSON Accept 与 Bearer token',
+               all(x is not None
+                   and x['headers'].get('user-agent') == tool.USER_AGENT
+                   and x['headers'].get('accept') == 'application/vnd.github+json'
+                   and x['headers'].get('authorization') == 'Bearer local-test-token'
+                   for x in (ref_req, obj_req, rel_reqs[0] if rel_reqs else None)),
+               repr([(r['path'], r['headers']) for r in reqs])[:800])
+
+        configure_current(server, ref_type='commit')
+        current_case('轻量 tag 直接指向 commit → 通过', True, server, packages_dir=str(pkgs))
+        expect('轻量 tag 不请求 git/tags 对象',
+               not any('/git/tags/' in r['path'] for r in server.requests),
+               repr([r['path'] for r in server.requests]))
+
+        configure_current(server)
+        wrong = 'f' * 40
+        current_case('expected tag SHA 不符 → 失败并打印实际与期望 SHA', False, server,
+                     expected_tag_sha=wrong,
+                     contains=('commit SHA 与期望不一致', CUR_COMMIT, wrong))
+
+        configure_current(server)
+        server.tag_refs.clear()
+        current_case('tag 不存在（git ref 404）→ 明确失败', False, server,
+                     contains=('tag ' + CUR_TAG + ' 不存在', 'HTTP 404'))
+
+        configure_current(server)
+        server.tag_ref_errors[CUR_TAG] = 500
+        current_case('tag ref API 500 → 非零失败', False, server, contains=('HTTP 500',))
+
+        configure_current(server)
+        server.tag_object_errors[CUR_ANNOTATED_SHA] = 500
+        current_case('tag 对象 API 500 → 非零失败', False, server, contains=('HTTP 500',))
+
+        configure_current(server, target_type='blob', target_sha='d' * 40)
+        current_case('annotated tag 解引用到 blob（非 commit）→ 失败', False, server,
+                     contains=('不是 commit', 'blob'))
+
+        configure_tag_chain(server, 10)
+        current_case('10 层 annotated tag 链 → 解引用到 commit 通过', True, server)
+        configure_tag_chain(server, 11)
+        current_case('11 层 annotated tag 链 → 超过 10 层失败', False, server,
+                     contains=('超过 10 层',))
+
+        configure_current(server)
+        server.bad_json_paths.add('/repos/%s/git/ref/tags/%s' % (REPO, CUR_TAG))
+        current_case('tag ref 返回非法 JSON → 明确失败', False, server, contains=('JSON',))
+
+        configure_current(server)
+        server.bad_json_paths.add('/repos/%s/releases/tags/%s' % (REPO, CUR_TAG))
+        current_case('Release 返回非法 JSON → 明确失败', False, server, contains=('JSON',))
+
+        configure_current(server)
+        server.drop = True
+        current_case('连接断开/网络异常 → 明确失败', False, server, contains=('网络错误',))
+
+        print('== verify-current：Release 元数据 ==')
+        configure_current(server, release_changes={'draft': True})
+        current_case('Release draft=true → 失败', False, server, packages_dir=str(pkgs),
+                     contains=('draft', '未发布'))
+
+        configure_current(server, release_changes={'prerelease': True})
+        current_case('Release prerelease=true 默认拒绝 → 失败', False, server,
+                     packages_dir=str(pkgs), contains=('prerelease', '--allow-prerelease'))
+        current_case('Release prerelease=true 且显式 --allow-prerelease → 通过', True, server,
+                     packages_dir=str(pkgs), allow_prerelease=True)
+
+        configure_current(server, release_changes={'draft': True, 'prerelease': True})
+        current_case('draft=true 即使 --allow-prerelease 也失败', False, server,
+                     packages_dir=str(pkgs), allow_prerelease=True, contains=('draft',))
+
+        configure_current(server, include_release=False)
+        current_case('Release 不存在（404）→ 明确失败', False, server,
+                     contains=('Release ' + CUR_TAG + ' 不存在', 'HTTP 404'))
+
+        configure_current(server)
+        server.release_errors[CUR_TAG] = 500
+        current_case('Release API 500 → 非零失败', False, server, contains=('HTTP 500',))
+
+        configure_current(server, release_changes={'tag_name': 'v1.2.4'})
+        current_case('Release tag_name 与请求 tag 不符 → 失败', False, server,
+                     contains=('tag_name', 'v1.2.4', CUR_TAG))
+
+        print('== verify-current：核心包附件 / digest / 下载回退 ==')
+        configure_current(server, assets=current_assets(server.base_url, include_apk=False))
+        current_case('缺核心包附件 apk → 失败并点名', False, server, packages_dir=str(pkgs),
+                     contains=('缺少核心包附件', APK_NAME))
+
+        configure_current(server, assets=current_assets(server.base_url, include_ipk=False))
+        current_case('缺核心包附件 ipk → 失败并点名', False, server, packages_dir=str(pkgs),
+                     contains=('缺少核心包附件', IPK_NAME))
+
+        assets = current_assets(server.base_url)
+        assets.append(copy.deepcopy(find_asset(assets, APK_NAME)))
+        configure_current(server, assets=assets)
+        current_case('同名核心包附件重复（apk 两份）→ 失败', False, server,
+                     packages_dir=str(pkgs), contains=('重名附件', APK_NAME))
+
+        assets = current_assets(server.base_url)
+        assets.append(copy.deepcopy(find_asset(assets, IPK_NAME)))
+        configure_current(server, assets=assets)
+        current_case('同名核心包附件重复（ipk 两份）→ 失败', False, server,
+                     packages_dir=str(pkgs), contains=('重名附件', IPK_NAME))
+
+        configure_current(server,
+                          assets=current_assets(server.base_url, apk_digest='sha256:' + h(1)))
+        current_case('apk digest 与本地实算不符 → 失败', False, server,
+                     packages_dir=str(pkgs), contains=('digest 不一致', APK_NAME, '本地实算'))
+
+        configure_current(server,
+                          assets=current_assets(server.base_url, ipk_digest='sha256:' + h(2)))
+        current_case('ipk digest 与本地实算不符 → 失败', False, server,
+                     packages_dir=str(pkgs), contains=('digest 不一致', IPK_NAME, '本地实算'))
+
+        wrong_apk_dir = write_packages(td / 'wrong-apk', apk_bytes=b'locally different apk bytes')
+        configure_current(server)
+        current_case('本地 apk 文件内容与 Release digest 不符 → 失败', False, server,
+                     packages_dir=str(wrong_apk_dir),
+                     contains=('digest 不一致', APK_NAME, '本地实算'))
+
+        miss_apk_dir = write_packages(td / 'missing-apk', include_apk=False)
+        configure_current(server)
+        current_case('本地核心包 apk 文件缺失 → 失败', False, server,
+                     packages_dir=str(miss_apk_dir),
+                     contains=('本地核心包文件缺失或无法读取', APK_NAME))
+
+        miss_ipk_dir = write_packages(td / 'missing-ipk', include_ipk=False)
+        configure_current(server)
+        current_case('本地核心包 ipk 文件缺失 → 失败', False, server,
+                     packages_dir=str(miss_ipk_dir),
+                     contains=('本地核心包文件缺失或无法读取', IPK_NAME))
+
+        assets = current_assets(server.base_url, apk_digest=None, ipk_digest=None)
+        configure_current(server, assets=assets,
+                          downloads={APK_NAME: APK_BYTES, IPK_NAME: IPK_BYTES})
+        current_case('digest 均为 None：下载两核心包实算匹配 → 通过', True, server,
+                     packages_dir=str(pkgs), token='local-test-token')
+        reqs = list(server.requests)
+        dl = [r for r in reqs if r['path'].startswith('/download/')]
+        expect('下载回退满足 apk/ipk 两个附件且带 UA / Bearer / 二进制 Accept',
+               {r['path'] for r in dl} == {'/download/' + APK_NAME, '/download/' + IPK_NAME}
+               and all(r['headers'].get('user-agent') == tool.USER_AGENT for r in dl)
+               and all(r['headers'].get('authorization') == 'Bearer local-test-token' for r in dl)
+               and all(r['headers'].get('accept') == 'application/octet-stream' for r in dl),
+               repr([(r['path'], r['headers']) for r in dl])[:900])
+
+        assets = current_assets(server.base_url, apk_digest='', ipk_digest=None)
+        configure_current(server, assets=assets)
+        current_case('apk digest 为空字符串、ipk digest 为 None → 均回退下载并通过', True, server,
+                     packages_dir=str(pkgs))
+
+        assets = current_assets(server.base_url, apk_digest=None, ipk_digest=None)
+        configure_current(server, assets=assets, downloads={APK_NAME: b'tampered apk payload'})
+        current_case('digest 为 None 时 apk 下载内容哈希不符 → 失败', False, server,
+                     packages_dir=str(pkgs), contains=('下载内容 sha256 不一致', APK_NAME))
+
+        configure_current(server, assets=assets, downloads={IPK_NAME: b'tampered ipk payload'})
+        current_case('digest 为 None 时 ipk 下载内容哈希不符 → 失败', False, server,
+                     packages_dir=str(pkgs), contains=('下载内容 sha256 不一致', IPK_NAME))
+
+        configure_current(server, assets=assets)
+        server.download_errors[APK_NAME] = 500
+        current_case('digest 为 None 时附件下载 HTTP 500 → 失败', False, server,
+                     packages_dir=str(pkgs), contains=('附件下载 HTTP 500', APK_NAME))
+
+        configure_current(server, assets=assets)
+        server.drop_paths.add('/download/' + APK_NAME)
+        current_case('digest 为 None 时附件下载连接断开 → 网络错误失败', False, server,
+                     packages_dir=str(pkgs), contains=('附件下载网络错误',))
+
+        for label, bad_digest in (
+                ('前缀错误', 'md5:' + APK_SHA),
+                ('长度不对', 'sha256:' + 'abc'),
+                ('非十六进制', 'sha256:' + 'z' * 64),
+                ('非字符串', 123),
+        ):
+            configure_current(server,
+                              assets=current_assets(server.base_url, apk_digest=bad_digest))
+            current_case('digest 非空但格式无法识别（%s）→ 失败' % label, False, server,
+                         packages_dir=str(pkgs),
+                         contains=('digest 格式无法识别', APK_NAME))
+
+
+def test_verify_current_cli(server):
+    print('== CLI 端到端：verify-current（真实 Python 子进程 + 本地 HTTP + 临时目录） ==')
+    with temp_dir() as td:
+        pkgs = write_packages(td / 'packages')
+        env = subprocess_env(server.base_url)
+
+        configure_current(server)
+        r = run_cli(['--repo', 'fixture/repo', 'verify-current', '--tag', CUR_TAG,
+                     '--expected-tag-sha', CUR_COMMIT.upper(),
+                     '--packages-dir', '.'], env, cwd=pkgs)
+        expect('CLI verify-current 成功（cwd 内 --packages-dir .）：exit 0，stdout 仅精确一行成功文案，stderr 为空',
+               r.returncode == 0 and r.stdout.splitlines() == [tool.SUCCESS_CURRENT_MSG]
+               and r.stderr == '',
+               'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+        reqs = list(server.requests)
+        expect('CLI verify-current：--repo 顶层参数生效，请求 fixture/repo 的 ref/tag/Release',
+               any(x['path'] == '/repos/fixture/repo/git/ref/tags/' + CUR_TAG for x in reqs)
+               and any(x['path'] == '/repos/fixture/repo/git/tags/' + CUR_ANNOTATED_SHA
+                       for x in reqs)
+               and any(x['path'] == '/repos/fixture/repo/releases/tags/' + CUR_TAG
+                       for x in reqs),
+               repr([x['path'] for x in reqs]))
+
+        configure_current(server)
+        wrong = 'e' * 40
+        r = run_cli(['--repo', 'fixture/repo', 'verify-current', '--tag', CUR_TAG,
+                     '--expected-tag-sha', wrong, '--packages-dir', str(pkgs)], env)
+        expect('CLI verify-current 期望 SHA 不符：exit 1，stderr 有 ✘/实际/期望 SHA，stdout 无成功文案',
+               r.returncode == 1 and '✘' in r.stderr and CUR_COMMIT in r.stderr
+               and wrong in r.stderr and tool.SUCCESS_CURRENT_MSG not in r.stdout,
+               'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-300:], r.stderr[-500:]))
+
+        configure_current(server)
+        server.tag_refs.clear()
+        r = run_cli(['--repo', 'fixture/repo', 'verify-current', '--tag', CUR_TAG,
+                     '--packages-dir', str(pkgs)], env)
+        expect('CLI verify-current tag 404：exit 1，stderr 明确 tag 不存在与 HTTP 404',
+               r.returncode == 1 and '✘' in r.stderr
+               and ('tag ' + CUR_TAG + ' 不存在') in r.stderr and 'HTTP 404' in r.stderr
+               and tool.SUCCESS_CURRENT_MSG not in r.stdout,
+               'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-300:], r.stderr[-500:]))
+
+        configure_current(server, release_changes={'prerelease': True})
+        r = run_cli(['--repo', 'fixture/repo', 'verify-current', '--tag', CUR_TAG,
+                     '--packages-dir', str(pkgs)], env)
+        expect('CLI verify-current prerelease 默认拒绝：exit 1 并提示 --allow-prerelease',
+               r.returncode == 1 and '✘' in r.stderr and 'prerelease' in r.stderr
+               and '--allow-prerelease' in r.stderr
+               and tool.SUCCESS_CURRENT_MSG not in r.stdout,
+               'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-300:], r.stderr[-500:]))
+        r = run_cli(['--repo', 'fixture/repo', 'verify-current', '--tag', CUR_TAG,
+                     '--packages-dir', str(pkgs), '--allow-prerelease'], env)
+        expect('CLI verify-current --allow-prerelease：exit 0 且精确成功文案',
+               r.returncode == 0 and r.stdout.splitlines() == [tool.SUCCESS_CURRENT_MSG]
+               and r.stderr == '',
+               'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+
+        r = run_cli(['--repo', 'fixture/repo', 'verify-current'], env)
+        expect('CLI verify-current 缺 --tag：argparse exit 2',
+               r.returncode == 2 and '--tag' in r.stderr
+               and tool.SUCCESS_CURRENT_MSG not in r.stdout,
+               'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-200:], r.stderr[-300:]))
+
+        assets = current_assets(server.base_url, apk_digest=None, ipk_digest=None)
+        configure_current(server, assets=assets, downloads={IPK_NAME: b'wrong ipk payload'})
+        r = run_cli(['--repo', 'fixture/repo', 'verify-current', '--tag', CUR_TAG,
+                     '--packages-dir', str(pkgs)], env)
+        expect('CLI verify-current 下载回退哈希不符：exit 1，stderr 指出下载不一致与附件名',
+               r.returncode == 1 and '✘' in r.stderr
+               and '下载内容 sha256 不一致' in r.stderr and IPK_NAME in r.stderr
+               and tool.SUCCESS_CURRENT_MSG not in r.stdout,
+               'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-300:], r.stderr[-500:]))
+
+
 def main():
     git = shutil.which('git')
     if not git:
@@ -708,10 +1277,19 @@ def main():
     server = MockGitHub().start()
     try:
         test_compare_logic()
+        test_tool_identity()
         test_http_errors(server)
         test_cli_e2e(server)
+        test_verify_current(server)
+        test_verify_current_cli(server)
     finally:
         server.stop()
+    expect('MockGitHub 已停止：服务线程退出',
+           server.thread is not None and not server.thread.is_alive())
+    expect('MockGitHub 已停止：监听 socket 已关闭（端口释放）',
+           server.httpd is not None and server.httpd.socket.fileno() == -1)
+    leftovers = [d for d in CREATED_TEMP_DIRS if os.path.exists(d)]
+    expect('所有测试临时目录已清理（无残留）', not leftovers, repr(leftovers))
     failed = [label for label, ok in results if not ok]
     if failed:
         print('\n✘ 发布基线回归失败 %d/%d 项：' % (len(failed), len(results)))

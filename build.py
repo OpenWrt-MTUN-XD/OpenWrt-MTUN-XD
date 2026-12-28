@@ -535,14 +535,39 @@ def release_title():
     return 'MTUN-XD v%s' % VERSION
 
 
-def publish_release(made):
+def _release_http_api(token, url, data=None, method=None, ctype='application/json'):
+    r = urllib.request.Request(url, data=data, method=method)
+    r.add_header('Authorization', 'token ' + token)
+    r.add_header('Accept', 'application/vnd.github+json')
+    if data is not None:
+        r.add_header('Content-Type', ctype)
+    try:
+        with urllib.request.urlopen(r, timeout=120) as f:
+            return f.status, json.loads(f.read().decode('utf-8') or '{}')
+    except urllib.error.HTTPError as e:
+        # 错误页不一定是 JSON（502 那种 HTML）—— 解析失败即按空对象处理，不要中断整个流程
+        try:
+            return e.code, json.loads(e.read().decode('utf-8') or '{}')
+        except ValueError:
+            return e.code, {}
+    except (urllib.error.URLError, OSError, ValueError):
+        # DNS / TLS / 连接被重置：返回 0 交调用方按「未发出」处理，不要中断整个流程
+        return 0, {}
+
+
+def publish_release(made, *, api=None, token=None):
     """把这次的包也发到 **GitHub Releases** —— 用户自己上网页下载方便。
 
     仓库已开源，附件任何人都能下载；国内访问不稳时可走镜像（见 README）。
-    失败只警告，GitHub 不通 / 没凭据都不该拦着本地打包。
+    返回 False 表示本次未发出（无凭据、API/上传失败或附件未完整上传）；
+    `both` 本地打包路径只告警不阻断，`release` / `publish` 子命令遇到 False 会非零退出。
     只在两种包都造出来时才发（`python build.py ipk` 那种半份不发）。
+
+    Release 已存在时只补缺失附件：不 PATCH 正文/名称，不 DELETE、不重传同名附件；
+    已有同名附件的摘要由 release.yml 的 force 对账步骤校验，不一致即失败。
+    api / token 仅用于本地单元测试注入；默认走真实 GitHub API。
     """
-    tok = gh_token()
+    tok = token if token is not None else gh_token()
     if not tok:
         print('⚠️ 没发 GitHub Release（GCM 里没有 GitHub 凭据）—— 不影响本地和 CF')
         return False
@@ -553,47 +578,35 @@ def publish_release(made):
     if not _release_body_digest(body):
         return False
 
-    def api(url, data=None, method=None, ctype='application/json'):
-        r = urllib.request.Request(url, data=data, method=method)
-        r.add_header('Authorization', 'token ' + tok)
-        r.add_header('Accept', 'application/vnd.github+json')
-        if data is not None:
-            r.add_header('Content-Type', ctype)
-        try:
-            with urllib.request.urlopen(r, timeout=120) as f:
-                return f.status, json.loads(f.read().decode('utf-8') or '{}')
-        except urllib.error.HTTPError as e:
-            # 错误页不一定是 JSON（502 那种 HTML）—— 解析失败即按空对象处理，不要中断整个流程
-            try:
-                return e.code, json.loads(e.read().decode('utf-8') or '{}')
-            except ValueError:
-                return e.code, {}
-        except (urllib.error.URLError, OSError, ValueError):
-            # DNS / TLS / 连接被重置：返回 0 交调用方按「未发出」处理，不要中断整个流程
-            return 0, {}
+    if api is None:
+        api = lambda url, data=None, method=None, ctype='application/json': _release_http_api(
+            tok, url, data=data, method=method, ctype=ctype)
 
     repo = 'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD'
     st, d = api('https://api.github.com/repos/%s/releases' % repo,
                 json.dumps({'tag_name': tag, 'name': name, 'body': body, 'prerelease': is_pre},
                            ensure_ascii=False).encode('utf-8'))
-    if st == 422:   # 已经有了（重跑同版本）
+    if st == 422:   # 已存在：只可能走「用户明确同意后的半发布补齐」，只补缺、不覆盖
         st, d = api('https://api.github.com/repos/%s/releases/tags/%s' % (repo, tag))
-        # 说明也一起刷新：模板改过 / CHANGELOG 补过之后，重跑能同步到已发布的版本
-        if st == 200 and d.get('id'):
-            api('https://api.github.com/repos/%s/releases/%d' % (repo, d['id']),
-                json.dumps({'body': body, 'name': name, 'prerelease': is_pre}, ensure_ascii=False).encode('utf-8'), method='PATCH')
-    if st not in (200, 201):
+        if st != 200 or not d.get('id'):
+            print('⚠️ Release 已存在，但读取该 Release 失败（HTTP %s）—— 停止补齐' % st)
+            return False
+        print('GitHub Release 已存在 → 只补缺失附件（不 PATCH 正文、不 DELETE 旧附件）')
+    elif st not in (200, 201) or not d.get('id'):
         print('⚠️ 没发 GitHub Release（HTTP %s）—— 不影响本地和 CF' % st)
         return False
     rid = d['id']
-    # 注意：同名附件不能覆盖：先删旧的再传（重跑同版本时会碰到）
     st, assets = api('https://api.github.com/repos/%s/releases/%d/assets' % (repo, rid))
-    have = {a['name']: a['id'] for a in (assets or [])} if isinstance(assets, list) else {}
+    if st != 200 or not isinstance(assets, list):
+        print('⚠️ 读取 Release 附件失败（HTTP %s）—— 停止补齐，不盲目重传' % st)
+        return False
+    have = {a['name']: a['id'] for a in assets if isinstance(a, dict) and a.get('name')}
     bad = False
     for p in made:
         fn = os.path.basename(p)
         if fn in have:
-            api('https://api.github.com/repos/%s/releases/assets/%d' % (repo, have[fn]), method='DELETE')
+            print('  GitHub 附件已存在 → 跳过：%s' % fn)
+            continue
         up = 'https://uploads.github.com/repos/%s/releases/%d/assets?name=%s' % (repo, rid, urllib.parse.quote(fn))
         st, _ = api(up, open(p, 'rb').read(), 'POST', 'application/octet-stream')
         if st == 201:
@@ -603,7 +616,7 @@ def publish_release(made):
             print('  ⚠️ 附件没传上：%s（HTTP %s）' % (fn, st))
     if bad:
         # 半份 Release 不能当成功（下次重跑会补传——见 release.yml 的判定）
-        print('⚠️ Release 已创建，但有附件未上传 —— 请重新执行')
+        print('⚠️ Release 已存在，但仍有附件未上传 —— 不能当成功')
         return False
     print('GitHub Release → %s' % tag)
     return True

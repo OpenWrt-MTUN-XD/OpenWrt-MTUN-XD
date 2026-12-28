@@ -66,6 +66,9 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/w -w /w openwrt/rootfs:x86_64-24.10.8 \
             sh -c 'cd /w && sh tests/test_p1_doh_validate.sh'
+      - name: 发布状态机回归
+        # 从 release.yml 提取真实 prepare / published_check shell，用 mock gh/git 验状态判定
+        run: python3 tests/test_release_gates.py
       - name: 打包自检
         # 造一遍 ipk 再逐项验：control 字段、指纹文件名、menu.d 指向、执行位、
         # 目录条目、两次构建字节一致、install.sh 不再写死版本号 —— 全在 tests/test_package.py

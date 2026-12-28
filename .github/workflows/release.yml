@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: 版本已发布时仍强制重跑一次
+        description: 仅用于同版本半发布补齐（须用户明确同意）；已完整发布版本禁止使用
         type: boolean
         default: false
 
@@ -33,30 +33,80 @@ jobs:
       - id: v
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force }}
         run: |
+          set -euo pipefail
+          [ -n "${GH_TOKEN:-}" ] || { echo "::error::GH_TOKEN 缺失"; exit 1; }
           # ⚠️ 版本号只从 build.py 读一份（生成器 state.js 的写法变了也不会两边对不上）
           V=$(python3 build.py version)
           [ -n "$V" ] || { echo "✘ 读不到版本号"; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
-          # ⚠️ 「发过没有」要**两样都齐**才算：dist 已经是这版，且 Release 也在。
-          #    只看 Release 的话：Release 建好了、dist 没提交成功（推送被拒/半路失败），
-          #    之后再怎么推都判「发过」→ 永远补不回来（2026-10-26 审出来）。
-          DIST=$(git show HEAD:dist/latest.txt 2>/dev/null | tr -d '\r\n')
-          # 本地抢跑：dist 已是这版但 Release 还没建 → 禁止发布；force 例外
-          if [ "${{ inputs.force }}" != "true" ] && [ "$DIST" = "v$V" ] && ! gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::dist 已是 v$V 但 Release 不存在（本地抢跑）。确需重建 Release，请 workflow_dispatch + force=true"
+          TAG="v$V"
+          FORCE="${FORCE:-false}"
+          ERR=$(mktemp)
+          trap 'rm -f "$ERR"' EXIT
+
+          DIST=$(git show HEAD:dist/latest.txt 2>/dev/null | tr -d '\r\n' || true)
+
+          # gh 查询：只有明确 404/Not Found 才当作不存在；鉴权/网络/服务错误必须显式失败。
+          HAS_TAG=0
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>"$ERR"; then
+            HAS_TAG=1
+          elif grep -qiE 'not found|HTTP 404' "$ERR"; then
+            HAS_TAG=0
+          else
+            echo "::error::查询 tag $TAG 失败：$(tr '\n' ' ' <"$ERR")"
             exit 1
           fi
-          DONE=0
-          if [ "$DIST" = "v$V" ] && gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            DONE=1
-          fi
-          if [ "${{ inputs.force }}" != "true" ] && [ "$DONE" = 1 ]; then
-            echo "release=false" >> "$GITHUB_OUTPUT"
-            echo "v$V 已经发过（dist + Release 都在）→ 跳过"
+
+          HAS_REL=0
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>"$ERR"; then
+            HAS_REL=1
+          elif grep -qiE 'not found|HTTP 404' "$ERR"; then
+            HAS_REL=0
           else
+            echo "::error::查询 Release $TAG 失败：$(tr '\n' ' ' <"$ERR")"
+            exit 1
+          fi
+
+          CORE_OK=0
+          if [ "$HAS_REL" = 1 ]; then
+            if ! ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>"$ERR"); then
+              echo "::error::读取 Release $TAG 附件失败：$(tr '\n' ' ' <"$ERR")"
+              exit 1
+            fi
+            CORE_OK=1
+            for want in "luci-app-mtun-xd-${V}.apk" "luci-app-mtun-xd_${V}_all.ipk"; do
+              printf '%s\n' "$ASSETS" | grep -Fxq "$want" || CORE_OK=0
+            done
+          fi
+
+          LOCKED=0
+          if [ "$HAS_TAG" = 1 ] && [ "$HAS_REL" = 1 ] && [ "$CORE_OK" = 1 ]; then LOCKED=1; fi
+          echo "state: dist=${DIST:-无} has_tag=$HAS_TAG has_rel=$HAS_REL core_ok=$CORE_OK locked=$LOCKED force=$FORCE"
+
+          if [ "$FORCE" = "true" ]; then
+            if [ "$LOCKED" = 1 ]; then
+              echo "::error::v$V 已完整发布（tag + Release + 核心包齐全），禁止 force=true 重跑或覆盖，请递增 patch 发新版"
+              exit 1
+            fi
+            if [ "$DIST" != "v$V" ] && [ "$HAS_TAG" = 0 ] && [ "$HAS_REL" = 0 ]; then
+              echo "::error::v$V 尚未进入发布流程，不允许 force=true；正常发布请使用 force=false"
+              exit 1
+            fi
             echo "release=true" >> "$GITHUB_OUTPUT"
-            echo "准备发布 v$V（dist=${DIST:-无}）"
+            echo "半发布状态：按用户同意的 force=true 补齐 v$V（dist=${DIST:-无}）"
+          else
+            if [ "$DIST" = "v$V" ] && [ "$LOCKED" = 1 ]; then
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              echo "v$V 已完整发布（tag + Release + 核心包齐全）→ 跳过"
+            elif [ "$DIST" = "v$V" ] || [ "$HAS_TAG" = 1 ] || [ "$HAS_REL" = 1 ]; then
+              echo "::error::v$V 处于半发布或本地抢跑（dist=${DIST:-无}，tag=$HAS_TAG，Release=$HAS_REL，核心包齐全=$CORE_OK）：停下回报；补齐须用户同意后 workflow_dispatch force=true"
+              exit 1
+            else
+              echo "release=true" >> "$GITHUB_OUTPUT"
+              echo "准备发布 v$V（dist=${DIST:-无}）"
+            fi
           fi
 
   test:
@@ -91,6 +141,9 @@ jobs:
         run: |
           sh tests/test_compat_env.sh
           sh tests/test_apply_revision.sh
+      - name: 发布状态机回归
+        # prepare（force/锁定/半发布）与 published_check 的本地 mock gh/git 回归
+        run: python3 tests/test_release_gates.py
       - name: 打包自检
         # 发版前先造一遍 ipk 逐项验（见 tests/test_package.py）—— 包坏了别等用户装的时候才发现
         run: python3 tests/test_package.py
@@ -147,23 +200,59 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          FORCE: ${{ inputs.force }}
         run: |
-          if gh api "repos/${{ github.repository }}/git/ref/tags/v$VERSION" >/dev/null 2>&1; then
-            echo "v$VERSION 已有 tag，按已发布处理"
-            NAMES=$(gh api "repos/${{ github.repository }}/releases/tags/v$VERSION" --jq '.assets[].name' 2>/dev/null || true)
-            MISSING=0
-            for want in "luci-app-mtun-xd-${VERSION}.apk" "luci-app-mtun-xd_${VERSION}_all.ipk"; do
-              echo "$NAMES" | grep -qx "$want" || { echo "::error::缺 $want"; MISSING=1; }
-            done
-            if [ "$MISSING" -ne 0 ]; then
-              echo "::error::tag v$VERSION 存在但核心包不全，属半截状态，需人工补 Release"
-              exit 1
-            fi
-            echo "核心包齐全"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          [ -n "${GH_TOKEN:-}" ] || { echo "::error::GH_TOKEN 缺失"; exit 1; }
+          TAG="v$VERSION"
+          FORCE="${FORCE:-false}"
+          ERR=$(mktemp)
+          trap 'rm -f "$ERR"' EXIT
+
+          HAS_TAG=0
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>"$ERR"; then
+            HAS_TAG=1
+          elif grep -qiE 'not found|HTTP 404' "$ERR"; then
+            HAS_TAG=0
           else
-            echo "v$VERSION 尚未发布"
+            echo "::error::查询 tag $TAG 失败：$(tr '\n' ' ' <"$ERR")"
+            exit 1
+          fi
+
+          if [ "$HAS_TAG" = 0 ]; then
+            echo "v$VERSION 尚未发布（tag 不存在）"
             echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          HAS_REL=0
+          REL_ASSETS=""
+          if REL_ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>"$ERR"); then
+            HAS_REL=1
+          elif grep -qiE 'not found|HTTP 404' "$ERR"; then
+            HAS_REL=0
+          else
+            echo "::error::查询 Release $TAG 失败：$(tr '\n' ' ' <"$ERR")"
+            exit 1
+          fi
+
+          CORE_OK=0
+          if [ "$HAS_REL" = 1 ]; then
+            CORE_OK=1
+            for want in "luci-app-mtun-xd-${VERSION}.apk" "luci-app-mtun-xd_${VERSION}_all.ipk"; do
+              printf '%s\n' "$REL_ASSETS" | grep -Fxq "$want" || CORE_OK=0
+            done
+          fi
+
+          if [ "$HAS_REL" = 1 ] && [ "$CORE_OK" = 1 ]; then
+            echo "v$VERSION tag/Release/核心包齐全 → skip=true"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "$FORCE" = "true" ]; then
+            echo "v$VERSION 处于半发布状态（tag 存在，Release=$HAS_REL，核心包齐全=$CORE_OK）；按用户同意的 force=true 允许补齐"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::v$VERSION 处于半发布状态（tag 存在，Release=$HAS_REL，核心包齐全=$CORE_OK）：未经用户同意 force=true 不得自动补齐；请停下回报，待用户明确同意后 workflow_dispatch force=true"
+            exit 1
           fi
 
   publish:
@@ -244,7 +333,9 @@ jobs:
       - name: 建 GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 build.py release
+        run: |
+          set -euo pipefail
+          python3 build.py release 2>&1 | tee /tmp/mtun-release.log
 
       - name: 强制重跑对账
         if: inputs.force == 'true'
@@ -263,7 +354,8 @@ jobs:
           EXPECTED_NORM=$(printf '%s' "$EXPECTED_BODY" | python3 -c 'import sys; print(sys.stdin.read().replace("\r\n","\n").replace("\r","\n").rstrip(),end="")')
           BODY_SHA=$(printf '%s' "$BODY_NORM" | sha256sum | awk '{print $1}')
           EXPECTED_SHA=$(printf '%s' "$EXPECTED_NORM" | sha256sum | awk '{print $1}')
-          ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | LC_ALL=C sort)
+          ASSET_JSON=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets)
+          ASSETS=$(printf '%s' "$ASSET_JSON" | jq -r '.assets[].name' | LC_ALL=C sort)
           EXPECTED_ASSETS=$(ls luci-app-mtun-xd-*.apk luci-app-mtun-xd_*.ipk | LC_ALL=C sort)
           ASSET_COUNT=$(printf '%s\n' "$ASSETS" | sed '/^$/d' | wc -l | tr -d ' ')
           if [ "$BODY_SHA" != "$EXPECTED_SHA" ]; then
@@ -281,8 +373,46 @@ jobs:
             printf 'release:\n%s\nexpected:\n%s\n' "$ASSETS" "$EXPECTED_ASSETS"
             exit 1
           fi
+
+          # 已有同名附件绝不覆盖：拿 GitHub asset digest 与本次构建包实算 SHA-256 对比；
+          # digest 为空时下载该附件到临时目录实算。正文只核对、不改写。
+          TMPDL=$(mktemp -d)
+          trap 'rm -rf "$TMPDL"' EXIT
+          for fn in "luci-app-mtun-xd-${VERSION}.apk" "luci-app-mtun-xd_${VERSION}_all.ipk"; do
+            LOCAL_SHA=$(sha256sum "$fn" | awk '{print $1}')
+            DIGEST=$(printf '%s' "$ASSET_JSON" | jq -r --arg n "$fn" '.assets[] | select(.name == $n) | .digest // empty')
+            if [ -n "$DIGEST" ]; then
+              case "$DIGEST" in
+                sha256:*) REMOTE_SHA=${DIGEST#sha256:} ;;
+                *) echo "::error::附件 $fn 的 digest 格式无法识别：$DIGEST"; exit 1 ;;
+              esac
+              REMOTE_SHA=$(printf '%s' "$REMOTE_SHA" | tr 'A-F' 'a-f')
+              MODE="GitHub asset digest"
+            else
+              echo "- 附件 $fn 的 digest 为空，下载实算 SHA-256"
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$fn" --dir "$TMPDL" --clobber
+              REMOTE_SHA=$(sha256sum "$TMPDL/$fn" | awk '{print $1}')
+              MODE="下载实算"
+            fi
+            if [ "$REMOTE_SHA" != "$LOCAL_SHA" ]; then
+              echo "::error::已有附件 $fn 摘要与本次构建不一致：release=$REMOTE_SHA expected=$LOCAL_SHA（绝不覆盖已有附件）"
+              exit 1
+            fi
+            echo "- 核心包 $fn SHA-256: \`$LOCAL_SHA\`（$MODE 一致）" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          UPLOADED=""
+          if [ -f /tmp/mtun-release.log ]; then
+            UPLOADED=$(grep -F 'GitHub 附件 →' /tmp/mtun-release.log | sed 's/.*→ //' | tr '\n' ' ' || true)
+          fi
+          if [ -n "$UPLOADED" ]; then
+            echo "- 本次补齐上传: \`$UPLOADED\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- 本次补齐上传: 无（已有附件未重传）" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "- 正文 sha256: \`$BODY_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- 附件数量: \`$ASSET_COUNT\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 已有附件未改写；未 PATCH 正文、未 DELETE 附件" >> "$GITHUB_STEP_SUMMARY"
           echo "强制重跑对账通过"
 
       - name: CF 线上对账

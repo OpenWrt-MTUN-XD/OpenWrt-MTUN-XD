@@ -115,22 +115,22 @@ node tools/check-docs-consistency.mjs # 文档一致性
 
 ```text
 push main（source release commit）
-  → prepare：版本 / 防本地抢跑 / 已发布检查
+  → prepare：版本 / 防本地抢跑 / LOCKED 与 force 边界判定
   → test：生成器单测 + shell/前端语法 + YAML/copy + docs 一致性 + sync-lock
-          + test-env + compat + apply-revision + 打包自检 + 工作区洁净
-  → build-ipk ∥ build-apk → published_check
+          + test-env + compat + apply-revision + 发布状态机回归 + 打包自检 + 工作区洁净
+  → build-ipk ∥ build-apk → published_check（半发布仅 force=true 可补缺）
   → publish：
       make-router-kit（KIT_PUBLISH=1，并发 genkit）
         → build.py kit → build.py dist
         → dist 自洽硬闸门 → check-kit-dist → check-kit-sync
-        → bot 提交 dist: vX.Y.Z（第二次提交）→ 建 tag / GitHub Release
-        → force 专属正文/附件对账 → CF 线上对账（无条件）→ Telegram
+        → bot 提交 dist: vX.Y.Z（第二次提交）→ 建 tag / GitHub Release（已有 Release 只补缺）
+        → force 专属正文/附件/核心包摘要对账 → CF 线上对账（无条件）→ Telegram
   → 发布后：git pull --ff-only 同步 bot dist 提交并验收
 ```
 
 - **source release commit 与 CI bot 的 `dist: vX.Y.Z` 提交是两次提交**；本地 release commit 不带 dist。
 - 不手动 `git tag` / `git push --tags` / 建 Release；已发布 tag/Release 永不改写，已发布版本有问题只能发新 patch。
-- 只有同一版本处于半发布状态且用户明确同意时，才可用 `workflow_dispatch(force=true)` 补齐；CF 对账在正常发布路径也会执行。
+- 只有未锁定的半发布状态、且用户明确同意时，才可用 `workflow_dispatch(force=true)` 只补缺、不覆盖；已完整发布（tag + Release + 两个核心包齐全）或全新未进入发布流程时 `force=true` 会在 `prepare` 被拒绝，已发布版本只能发新 patch。CF 对账失败但 Release/tag/核心包已齐时，不用 force、不要用「Re-run failed jobs」重跑整个 publish，改用只读 `check-cf-release.py` 复查。
 - 本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 做验证；禁止只跑 `build.py kit` 后提交半更新 `dist/index.html` / `SHA256SUMS`。滚动 genkit + dist 必须单独获得用户授权并同批原子更新（见手册第 7 节）。
 
 ---

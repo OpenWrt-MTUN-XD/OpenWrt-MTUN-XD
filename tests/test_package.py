@@ -1117,6 +1117,93 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
         and '## 📣 更新内容' not in rel_wf,
         'Release 正文/安装包表无 emoji，小节固定且空 CHANGELOG 回退「- 常规维护更新」')
 
+    # publish_release 幂等补齐：mock api，不访问真实 GitHub；已发布内容绝不 PATCH/DELETE/重传
+    def _pub_files(parent):
+        os.makedirs(parent, exist_ok=True)
+        names = ('%s-%s.apk' % (build_mod.NAME, ver), '%s_%s_all.ipk' % (build_mod.NAME, ver))
+        made = []
+        for i, fn in enumerate(names):
+            p = os.path.join(parent, fn)
+            with open(p, 'wb') as f:
+                f.write(('fixture-%d-%s\n' % (i, fn)).encode())
+            made.append(p)
+        return made
+
+    class _FakeReleaseAPI:
+        def __init__(self, exists=False, assets=None, upload_fail=()):
+            self.exists = exists
+            self.assets = list(assets or [])
+            self.upload_fail = set(upload_fail)
+            self.calls = []
+            self.rid = 4242
+
+        def uploads(self):
+            return [c['url'].split('?name=', 1)[1] for c in self.calls
+                    if c['method'] == 'POST' and '/assets?name=' in c['url']]
+
+        def __call__(self, url, data=None, method=None, ctype='application/json'):
+            if method is None:
+                method = 'POST' if data is not None else 'GET'
+            self.calls.append({'method': method, 'url': url, 'data': data, 'ctype': ctype})
+            if method == 'POST' and url.endswith('/releases'):
+                if self.exists:
+                    return 422, {}
+                self.exists = True
+                return 201, {'id': self.rid}
+            if method == 'GET' and '/releases/tags/' in url:
+                if self.exists:
+                    return 200, {'id': self.rid, 'body': 'stale published body', 'name': 'stale name'}
+                return 404, {}
+            if method == 'GET' and url.endswith('/releases/%d/assets' % self.rid):
+                return 200, list(self.assets)
+            if method == 'POST' and '/assets?name=' in url:
+                fn = url.split('?name=', 1)[1]
+                if fn in self.upload_fail:
+                    return 500, {}
+                if any(a['name'] == fn for a in self.assets):
+                    return 422, {}
+                self.assets.append({'name': fn, 'id': 700 + len(self.assets)})
+                return 201, {'id': 700 + len(self.assets)}
+            return 200, {}
+
+    td_pub = tempfile.mkdtemp(prefix='mtun-publish-api-')
+    try:
+        made = _pub_files(os.path.join(td_pub, 'files'))
+        want = {os.path.basename(p) for p in made}
+
+        f = _FakeReleaseAPI()
+        ok = build_mod.publish_release(made, api=f, token='test-token')
+        check(ok and set(f.uploads()) == want
+              and not any(c['method'] in ('PATCH', 'DELETE') for c in f.calls),
+              'publish_release 新建 Release：全部附件上传成功才返回 True，不 PATCH/DELETE')
+
+        existing = {'name': os.path.basename(made[0]), 'id': 11}
+        f = _FakeReleaseAPI(exists=True, assets=[existing])
+        ok = build_mod.publish_release(made, api=f, token='test-token')
+        check(ok and f.uploads() == [os.path.basename(made[1])]
+              and not any(c['method'] in ('PATCH', 'DELETE') for c in f.calls),
+              'publish_release 已有 Release（422→200）：只补缺失附件，不 PATCH/DELETE、不重传同名附件')
+
+        f = _FakeReleaseAPI(exists=True, assets=[{'name': n, 'id': 20} for n in sorted(want)])
+        ok = build_mod.publish_release(made, api=f, token='test-token')
+        check(ok and not f.uploads()
+              and not any(c['method'] in ('PATCH', 'DELETE') for c in f.calls),
+              'publish_release 已有 Release 且正文不同：不发 PATCH，已有同名附件不重传')
+
+        f = _FakeReleaseAPI(exists=True, assets=[existing], upload_fail={os.path.basename(made[1])})
+        ok = build_mod.publish_release(made, api=f, token='test-token')
+        check(not ok and f.uploads() == [os.path.basename(made[1])]
+              and not any(c['method'] in ('PATCH', 'DELETE') for c in f.calls),
+              'publish_release 已有 Release 补传失败：返回 False，且不 PATCH/DELETE')
+
+        f = _FakeReleaseAPI(upload_fail={os.path.basename(made[1])})
+        ok = build_mod.publish_release(made, api=f, token='test-token')
+        check(not ok and set(f.uploads()) == want
+              and not any(c['method'] in ('PATCH', 'DELETE') for c in f.calls),
+              'publish_release 新建 Release 任一附件上传失败：返回 False')
+    finally:
+        shutil.rmtree(td_pub, ignore_errors=True)
+
     # 版本归一：mtun-xd norm_ver 与 install.sh ver_base 必须同口径（含 APK 预发布回读）
     def _shell_fn(src, name):
         m = re.search(r'^%s\(\) \{.*?^\}' % re.escape(name), src, re.M | re.S)
@@ -1343,6 +1430,16 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
     rel_md = open(rel_path, encoding='utf-8').read() if os.path.exists(rel_path) else ''
     check('RELEASE-CHECKLIST.md' in rel_md and '首个 SemVer' in rel_md,
           'docs-site/reference/release.md 链接唯一权威清单并统一旧日期迁移表述')
+    ci_wf = open(os.path.join(ROOT, '.github', 'workflows', 'ci.yml'), encoding='utf-8').read()
+    check(os.path.isfile(os.path.join(ROOT, 'tests', 'test_release_gates.py'))
+          and 'tests/test_release_gates.py' in wf
+          and 'tests/test_release_gates.py' in ci_wf
+          and 'tests/test_release_gates.py' in cl
+          and '仅用于同版本半发布补齐' in wf
+          and '人工补 Release' not in wf
+          and '版本已发布时仍强制重跑一次' not in wf
+          and '只有 `force=true` 允许对已存在 dist/Release 的同一版本重跑' not in cl,
+          '发布状态机回归接入 CI/发布门禁；force 描述与半发布口径已更新')
 
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:

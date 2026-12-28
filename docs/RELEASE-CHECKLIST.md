@@ -18,7 +18,7 @@
 - [ ] 已发布的 **Git tag 与 GitHub Release 永不改写、移动、覆盖或删除**。已发布版本需要修复时，递增版本发布新的 patch。
 - [ ] 本地**不生成、不提交 dist/，不建 tag，不建 Release，不传附件**；发布产物全部由 release workflow 在完整闸门通过后生成并提交。
 - [ ] 不手改 `dist/`、`dist/latest.txt`、`dist/SHA256SUMS`，不手工执行 `git tag`、`git push --tags`、`gh release create`。
-- [ ] 只有用户明确同意，才能使用 `workflow_dispatch` 的 `force=true`；且只允许用于同一版本的半发布补齐，绝不用于重写已完整发布的版本。
+- [ ] 只有用户明确同意，才能使用 `workflow_dispatch` 的 `force=true`；仅允许用于尚未锁定（见第 3 节）的半发布状态，已完整发布（tag + Release + 两个核心包齐全）或全新未进入发布流程的版本禁止 `force=true`。
 - [ ] 发布期间出现失败，按[第 6 节](#6-失败处理)停止并回报；不得强推、伪造对账或让“看起来发完了”替代实际结果。
 
 ---
@@ -52,6 +52,25 @@ python3 build.py version                         # 必须输出 X.Y.Z（不带 v
 grep '^PKG_VERSION:=' openwrt/Makefile           # 必须同值
 grep "APP_VERSION" generator/app/state.js         # vX.Y.Z
 grep "^## X.Y.Z$" CHANGELOG.md                    # 本节存在
+```
+
+原生 PowerShell 没有 `grep`，请用下方 PowerShell 块，或在 Git Bash 中执行上方 `sh` 块：
+
+```powershell
+# Windows PowerShell 7（不使用 Git Bash）；版本或文件缺失/不一致时必须非零退出
+$V = (& py -3 build.py version | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or -not $V) { throw '读不到 build.py 版本号' }
+$mkLine = Select-String -Path openwrt/Makefile -Pattern '^PKG_VERSION:=(\S+)$' | Select-Object -First 1
+$appLine = Select-String -Path generator/app/state.js -Pattern "APP_VERSION = 'v([^']+)'" | Select-Object -First 1
+if (-not $mkLine) { throw '读不到 PKG_VERSION' }
+if (-not $appLine) { throw '读不到 APP_VERSION' }
+$mk = $mkLine.Matches[0].Groups[1].Value
+$app = $appLine.Matches[0].Groups[1].Value
+$hasCl = Select-String -Path CHANGELOG.md -Pattern ("^## " + [regex]::Escape($V) + "$") -Quiet
+if ($mk -ne $V -or $app -ne $V -or -not $hasCl) {
+  throw "版本不一致：build=$V Makefile=$mk APP=$app CHANGELOG=$hasCl"
+}
+Write-Host "版本一致：v$V"
 ```
 
 - [ ] `APP_VERSION` 与 `PKG_VERSION` 一致，且 `python3 build.py version` 与 `PKG_VERSION` 一致
@@ -95,6 +114,9 @@ python3 tests/test_package.py
 sh tests/test_compat_env.sh
 sh tests/test_apply_revision.sh
 
+# 3b) 发布状态机（release.yml 的 prepare / published_check；mock gh/git，需要 bash）
+python3 tests/test_release_gates.py
+
 # 4) shell 语法与前端语法
 sh tools/check-shell.sh
 node --check package/www/luci-static/resources/mtun-xd/common.js
@@ -118,6 +140,7 @@ git status --short
 - [ ] `tests/test_package.py` 通过（以「打包自检通过（N 项）」为准，含两次构建字节完全一致）
 - [ ] `tests/test_compat_env.sh` 通过（精简 BusyBox / 缺 applet 模拟回归）
 - [ ] `tests/test_apply_revision.sh` 通过（revision 乐观锁与写锁回归）
+- [ ] `tests/test_release_gates.py` 通过（release.yml 状态机 mock 回归；Windows 需 Git Bash 提供 `bash`）
 - [ ] `tools/check-shell.sh` 通过；如缺少 ShellCheck，至少完成 `sh -n`，并在记录中注明
 - [ ] 四个前端文件 `node --check` 通过
 - [ ] YAML 高亮、复制完整性、文档一致性、共享锁同步全部通过
@@ -136,19 +159,28 @@ git status --short
 2. `.github/workflows/release.yml` 自动触发。**禁止手动 `git tag` / `git push --tags` / 手动创建 Release。**
 3. `prepare`（查版本）：
    - 运行 `python3 build.py version` 取唯一版本号。
-   - 比较 `dist/latest.txt` 与 `gh release view v$VERSION`：
-     - 若 `dist/latest.txt == v$VERSION` 且 Release 不存在、且非 `force` → 判定「dist 被本地抢跑」，直接失败，禁止发布。
-     - 若 dist 与 Release 都已存在、且非 `force` → `release=false`，跳过发布。
-     - 只有 `force=true` 允许对已存在 dist/Release 的同一版本重跑。
-4. `test`：生成器单测；静态检查（shell、四个视图 `node --check`、yaml、copy、**docs consistency**、sync-lock、test-env、`git diff --check`）；兼容与 revision 回归（`test_compat_env.sh`、`test_apply_revision.sh`）；打包自检；测试后工作区洁净。
+   - 分别查询 `DIST`（`HEAD:dist/latest.txt` 是否等于 `v$VERSION`）、`HAS_TAG`（`git/ref/tags/v$VERSION`）、`HAS_REL`（`gh release view`）与 `CORE_OK`（Release assets 中同时有 `luci-app-mtun-xd-$VERSION.apk` 和 `luci-app-mtun-xd_${VERSION}_all.ipk`）。
+   - 定义 **`LOCKED`（已完整发布）** = `HAS_TAG && HAS_REL && CORE_OK`。
+   - `gh` 查询使用 `GH_TOKEN`；只有明确的 404 / Not Found 才按不存在处理，鉴权、网络或服务错误直接失败，不得静默通过。
+   - `force=true`（必须已获用户明确同意）：
+     - `LOCKED` 为真 → 直接失败：「已完整发布，禁止 force=true 重跑或覆盖，请递增 patch 发新版」；
+     - `DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0`（全新未进入发布流程）→ 直接失败：「尚未进入发布流程，不允许 force=true」；
+     - 其余未锁定的半发布状态 → `release=true`。
+   - `force=false`：
+     - 仅当 `DIST == v$VERSION` 且 `LOCKED` 为真 → `release=false`，跳过发布；
+     - 否则只要 `DIST == v$VERSION` 或 `HAS_TAG=1` 或 `HAS_REL=1`（含 `LOCKED` 但 dist 未同步）→ 半发布或本地抢跑，直接失败：「半发布或本地抢跑，停下回报；补齐须用户同意后 workflow_dispatch force=true」；
+     - 其余（全新未发布）→ `release=true`。
+4. `test`：生成器单测；静态检查（shell、四个视图 `node --check`、yaml、copy、**docs consistency**、sync-lock、test-env、`git diff --check`）；兼容与 revision 回归（`test_compat_env.sh`、`test_apply_revision.sh`）；发布状态机回归（`tests/test_release_gates.py`）；打包自检；测试后工作区洁净。
 5. `build-ipk` / `build-apk`：并行产出当前版本 APK/IPK 并上传 artifact。
 6. `published_check`（已发布检查）：
-   - 若 tag 已存在，检查核心 APK/IPK 附件是否齐全；缺任一包判半截状态并失败，不跳过。
-   - tag 不存在则继续；核心包齐全时标记 `skip=true`，后续 `publish` 不重复发。
+   - `tag` 不存在 → `skip=false`，继续发布。
+   - `tag` 存在且 Release 存在、两个核心包附件齐全 → `skip=true`，后续 `publish` 不重复发。
+   - `tag` 存在但 Release 缺失或核心包不全：这是半发布状态。`force != true` → 报错退出（未经用户同意 `force=true` 不得自动补齐）；`force == true` → 输出 `skip=false`，允许 `publish` 补缺。
+   - 绝不提示或引导人工创建 Release/tag；`gh` 查询异常必须显式失败。
 7. `publish`：仅当 `release=true` 且 `published_check.skip != true` 时执行，顺序见第 4 节。
 
-- [ ] 确认 workflow 的 `prepare` 输出 `release=true`（新版本）或按已发布逻辑跳过
-- [ ] 确认 `published_check` 未发现半截状态
+- [ ] 确认 workflow 的 `prepare` 按 LOCKED / force 规则输出 `release=true`（新版本或用户同意的未锁定半发布）或 `release=false`（仅 dist 同步且已锁定才跳过）；已锁定或全新版本传 `force=true` 被拒绝
+- [ ] 确认 `published_check` 对已锁定版本 `skip=true`，对半发布按 force 规则拒绝/允许补缺，且不引导人工创建 tag/Release
 - [ ] 记录 workflow run 链接；等待全部 job 完成
 - [ ] **`force` 必须用户明确同意**；不得自行 dispatch 或跳过失败 job
 
@@ -171,16 +203,17 @@ git status --short
 6. **源码 kit 同步闸门**：`python3 tools/check-kit-dist.py /tmp/mihomo-deploy dist "v$VERSION"`（fresh kit 与 dist 文件逐字节一致、CGI 执行位、`APP_VERSION` 正确）。
 7. **同源闸门**：`sh tools/check-kit-sync.sh`（dist 与 genkit 三个文件摘要一致）。
 8. **提交 dist 和 install.sh**：bot 提交 `dist: v$VERSION` 并 push。这是 CI 的第二个提交（source release commit 已在 main）。
-9. **建 GitHub Release / tag**：`python3 build.py release`，标题 `MTUN-XD vX.Y.Z`、tag `vX.Y.Z`（tag 指向 dist 提交）。
-10. **强制重跑对账（仅 `force`）**：核对 Release 正文 sha 与附件列表；CF 对账不再放这里。
+9. **建 GitHub Release / tag**：`python3 build.py release`，标题 `MTUN-XD vX.Y.Z`；tag 不存在时新建并指向刚提交的 dist commit；tag 已存在时不移动，按 6.2 核对并记录实际指向。Release 不存在时创建并上传全部核心包；已存在时只补缺失附件，不 PATCH 正文/名称、不 DELETE、不重传同名附件。
+10. **强制重跑对账（仅 `force`）**：正文只核对 SHA-256、不改写；核对附件列表；两个核心包的 GitHub asset digest 与本次本地构建包实算 SHA-256 必须一致（digest 为空则下载附件实算），已有同名附件摘要不一致立即失败；job summary 记录「人工强制重跑」、实际补齐上传与校验结果。CF 对账不再放这里。
 11. **CF 线上对账（无条件）**：`python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10`，轮询至 `latest.txt`、`SHA256SUMS`、全部 SemVer 核心包摘要、`install.sh` 与 dist 一致；超时失败。
 12. Telegram 通知。
 
 - [ ] **第 5–7 任一提交前闸门失败：不得提交 dist、不得建 Release/tag。** 保留失败日志并停止，按第 6 节处理
 - [ ] genkit 与 dist 的 kit 必须同批同源；不得只更新一边
 - [ ] 只有 `dist: vX.Y.Z` 提交成功后才建 Release；失败时不得手工补 tag/Release
-- [ ] `force` 重跑仍有正文/附件/CF 对账；CF 对账在正常发布路径也会执行
-- [ ] CF 对账失败：workflow 判失败且不发 Telegram；不手改已存在 Release/tag/dist，按第 6 节处理
+- [ ] 已有 Release 补齐只补缺失附件：不 PATCH 正文/名称、不 DELETE、不重传同名附件
+- [ ] `force` 重跑仍有正文 SHA、附件列表、核心包 digest 校验与 CF 对账；已有同名附件摘要必须与本次构建一致，绝不覆盖
+- [ ] CF 对账失败：workflow 判失败且不发 Telegram；不手改 Release/tag/dist/SHA，不用 force，也不用 Re-run failed jobs 重跑整个 publish（见 6.3）
 - [ ] 记录 `prepare`/`test`/`build-ipk`/`build-apk`/`published_check`/`publish` 全部 job 状态与失败日志位置
 
 ---
@@ -218,6 +251,7 @@ gh release view vX.Y.Z --json name,tagName,assets,url
 - [ ] 核心 APK/IPK 附件齐全且 digest 与 `dist/SHA256SUMS` 一致；`-r1` 固件包如由后续 workflow 生成，不得替换基础包
 - [ ] Release 正文由 `release_body()` 生成，含当前 CHANGELOG；无 U+FFFD；小节标题与安装包表无 emoji
 - [ ] 本次发布前已有的 tag 与 Release 指向/内容未变（记录对照值）
+- [ ] 若为 `force` 补齐且恢复前 tag 已存在：记录 tag 实际指向 commit，确认指向预期提交；非预期立即停止并改走新 patch
 - [ ] 记录 Release URL 与 tag 目标提交
 - [ ] 不删除已发布 tag、Release 或附件；历史版本保持可下载
 - [ ] 如需清理 Actions 运行记录：只清理当前与上一正式版本之前的已完成运行，保留进行中的运行与近两版发布记录
@@ -263,25 +297,25 @@ rm -f /tmp/cf-*
 ### 6.1 CI 在提交 dist 之前失败
 
 - 不手工补 tag、Release、附件或 dist；不直接改 `dist/latest.txt` / `SHA256SUMS`。
-- 保留失败 job 日志与 run 链接，修复代码/环境后重新提交并触发 workflow。
-- 若只是测试门禁失败，没有产生任何线上改动，可修复后重跑同一版本（尚未发布）。
+- 保留失败 job 日志与 run 链接，修复代码/环境后重新提交并触发 workflow；这没有产生任何线上改动，同一版本正常触发（`force=false`）即可，不需要 `force`。
 
-### 6.2 dist 已提交、Release 尚未建
+### 6.2 半发布状态（dist 已提交但 Release/tag 未完成，或 tag/Release 已建但核心包不全）
 
-- 这是「同一版本半发布」：不得手工建 tag/Release，也不得强推覆盖。
-- 必须停下回报；**只有用户明确同意**后，才可用 Actions → Release → Run workflow 传 `force=true` 补齐同一版本。
-- `force` 重跑必须完成 Release 正文 sha、附件列表、CF 对账；不得跳过。
+- 停下回报；不得手工建 tag/Release、不得传附件、不得强推覆盖。
+- **只有用户明确同意**后，才能用 Actions → Release → Run workflow 传 `force=true` 补齐同一版本；CI 只补缺失项，不覆盖：不移动已存在 tag、不改 Release 正文、不删改已有同名附件。
+- `force` 重跑必须完成正文 SHA、附件列表、核心包 digest 与 CF 对账；不得跳过。
+- 边界：若恢复前 tag 已存在，tag 不会移动；验收时必须记录 tag 实际指向的 commit。若指向非预期提交，停止回报，改走新 patch。
 
-### 6.3 已对外发布版本发现问题
+### 6.3 已完整发布版本及 CF 对账失败
 
-- 已发布的 tag、Release、dist 资产不可改写；只能递增 patch 版本并发布新版本。
-- 相同版本只有“尚未发完”的半发布状态才允许经用户同意的 `force` 重跑。
-- CF 对账失败但 Release 已建：workflow 失败且 Telegram 不发送；不得改 Release/tag/dist，不得手工改 SHA；停在失败状态并回报，经用户同意后再决定重跑或发新 patch。
+- 已完整发布（`LOCKED` = tag + Release + 两个核心包齐全）的 tag、Release、dist 与附件永不改写；发现问题只能递增 patch 发新版，`prepare` 对已完整发布版本直接拒绝 `force=true`。
+- CF 对账失败但 Release / tag / 核心包已齐：workflow 失败、不发 Telegram；不得手改 Release/tag/dist/SHA，也不用 `force` 重发，**禁止在 GitHub 页面用「Re-run failed jobs」重跑整个 `publish`**（会重走提交 dist 与发布步骤）；改用只读命令 `python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 复查并排查 CF 缓存/回源。制品本身有错则发新 patch。
 
 ### 6.4 通用规则
 
 - 不手工跳过失败的 Actions，不伪造对账，不在 dist 与 Release 不一致时宣称发布完成。
-- `force` 必须用户明确同意，并核对正文 sha、附件数量、CF 三方；job summary 记录「人工强制重跑」。
+- `force=true` 必须用户明确同意，且只允许未锁定的半发布状态；已完整发布或全新未进入发布流程时由 `prepare` 直接拒绝。
+- `force` 对账保留正文 SHA（只核对、不改写）、附件列表、核心包 digest 与 CF；只补缺、不覆盖已有附件；job summary 记录「人工强制重跑」。
 - 任何失败都记录：失败 job/step、run 链接、日志片段（脱敏）、当前线上状态。
 
 ---

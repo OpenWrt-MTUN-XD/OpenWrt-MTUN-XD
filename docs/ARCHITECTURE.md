@@ -316,17 +316,17 @@ Windows 上 `generator/tests/cgi/subscription.test.sh` 会在夹具启动阶段�
 push main（source release commit；本地不带 dist/）
    │
    ▼
-prepare 查版本 / 防本地抢跑 / 判断是否已发布
+prepare 查版本 / 防本地抢跑 / LOCKED 与 force 边界判定
    │
    ▼
 test：bun + shell/前端语法 + YAML/copy + docs 一致性 + sync-lock +
-      test-env + compat + apply-revision + 打包自检 + 工作区洁净
+      test-env + compat + apply-revision + 发布状态机回归 + 打包自检 + 工作区洁净
    │
    ▼
 build-ipk ∥ build-apk（artifacts）
    │
    ▼
-published_check（tag 已存在时核对核心包；半截失败）
+published_check（tag 存在时核对 Release 核心包；半发布仅 force=true 可补缺）
    │
    ▼
 publish：
@@ -335,8 +335,9 @@ publish：
     → dist 自洽硬闸门（latest / index 包链接 / SHA256SUMS / install.sh / generator.sh）
     → check-kit-dist → check-kit-sync（dist ↔ genkit）
     → bot 提交 dist: vX.Y.Z（与 source release commit 分开的第二次提交）
-    → build.py release（tag + GitHub Release）
-    → force 专属正文/附件对账 → CF 线上对账（无条件）→ Telegram
+    → build.py release（tag + GitHub Release；已有 Release 只补缺失附件）
+    → force 专属对账（正文 sha / 附件列表 / 核心包 digest，只补缺不改写）
+    → CF 线上对账（无条件）→ Telegram
    │
    ▼
 发布后：git pull --ff-only 同步 bot dist 提交 → dist/Release/CF/旧版本验收
@@ -351,5 +352,6 @@ publish：
 - **`dist/` 只能由 release workflow 在完整闸门通过后提交**。本地不得手改 dist，也不得只跑 `build.py kit` 留下半更新 `dist/index.html` / `SHA256SUMS`；本地 kit 构建只允许写临时 OUT 做验证。
 - 提交前闸门（dist 自洽、check-kit-dist、check-kit-sync）任一失败，不提交 dist、不建 Release。
 - 已发布的 tag、Release 永不覆盖；已发布版本发现问题只能递增 patch。
-- 只有同一版本处于半发布状态、且用户明确同意时，才可用 `workflow_dispatch(force=true)` 补齐；正常发布路径也会执行 CF 对账。
+- 已完整发布（`LOCKED` = tag + Release + 两个核心包齐全）的版本禁止 `force=true`；只有未锁定的半发布状态、且用户明确同意时，才可用 `workflow_dispatch(force=true)` 只补缺、不覆盖；全新未进入发布流程也禁止 `force=true`。正常发布路径也会执行 CF 对账。
+- CF 对账失败但 Release / tag / 核心包已齐：workflow 失败、不发 Telegram；不改 Release/tag/dist/SHA，不用 `force`，也不要在 GitHub 用「Re-run failed jobs」重跑整个 publish；用只读 `check-cf-release.py` 复查并排查 CF 缓存/回源，制品有错只发新 patch。
 - 滚动 kit 不属于正式发版：滚动更新 genkit + dist 必须单独获得用户授权并同批原子更新，不得只更新一边或提交半更新 dist；详见手册第 7 节。

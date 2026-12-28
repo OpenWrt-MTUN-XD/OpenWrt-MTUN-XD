@@ -65,10 +65,10 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 
 ### CI 职责（`.github/workflows/release.yml`）
 
-1. **准备（`prepare` / 查版本）**：从 `python3 build.py version` 取唯一版本号；比较 `dist/latest.txt` 与 Release，防止本地抢跑（dist 已是本版但 Release 不存在时直接失败）；若 dist 与 Release 均已存在且非 `force`，则跳过发布。
-2. **测试（`test`）**：生成器单测、shell/前端语法、YAML/复制完整性、文档一致性、共享锁同步、测试环境自检、兼容模拟、revision 并发回归、打包自检、测试后工作区洁净。
+1. **准备（`prepare` / 查版本）**：从 `python3 build.py version` 取唯一版本号，并查询 `DIST`（`HEAD:dist/latest.txt`）、`HAS_TAG`（`git/ref/tags/v$V`）、`HAS_REL`（`gh release view`）、`CORE_OK`（两个核心包附件齐全）；定义 `LOCKED = HAS_TAG && HAS_REL && CORE_OK`。`force=false`：全新 → `release=true`；仅当 `DIST == v$V` 且 `LOCKED` → `release=false` 跳过；其余半发布或本地抢跑（含 `LOCKED` 但 dist 未同步）→ 直接失败；`force=true`（须用户明确同意）：LOCKED 或全新未进入发布流程 → 直接失败，其余未锁定半发布 → `release=true`。`gh` 查询仅把明确 404 当不存在，其他错误显式失败。
+2. **测试（`test`）**：生成器单测、shell/前端语法、YAML/复制完整性、文档一致性、共享锁同步、测试环境自检、兼容模拟、revision 并发回归、发布状态机回归、打包自检、测试后工作区洁净。
 3. **构建（`build-ipk` / `build-apk`）**：并行生成当前版本 IPK 与 APK 并上传 artifact。
-4. **已发布检查（`published_check`）**：tag 已存在时核对核心 APK/IPK 附件是否齐全；半截状态直接失败，不跳过。
+4. **已发布检查（`published_check`）**：tag 不存在 → `skip=false`；tag + Release + 两个核心包齐全 → `skip=true`；tag 存在但 Release 缺失或核心包不全时：非 `force` 报错退出，`force=true` 时 `skip=false` 允许补缺；不引导人工创建 tag/Release。
 5. **发布（`publish`）**，必须按顺序通过：
    1. `make-router-kit`（`KIT_PUBLISH=1`，并发发布 genkit）
    2. `python3 build.py kit /tmp/mihomo-deploy`
@@ -77,13 +77,13 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
    5. **kit 源码同步闸门**：`python3 tools/check-kit-dist.py /tmp/mihomo-deploy dist "v$VERSION"`
    6. **同源闸门**：`sh tools/check-kit-sync.sh`（dist ↔ genkit）
    7. bot 提交 `dist: vX.Y.Z`（含 dist 与 install.sh）——这是与 source release commit 分开的**第二次提交**
-   8. `python3 build.py release`：建 tag `vX.Y.Z` 与 GitHub Release `MTUN-XD vX.Y.Z`
-   9. `force` 专属：Release 正文 sha 与附件列表对账
+   8. `python3 build.py release`：建 tag `vX.Y.Z` 与 GitHub Release `MTUN-XD vX.Y.Z`；Release 已存在时只补缺失附件，不 PATCH 正文/名称、不 DELETE、不重传同名附件
+   9. `force` 专属：正文 SHA（只核对）、附件列表、核心包 SHA-256 与 GitHub asset digest（空则下载实算）对账；已有同名附件摘要不一致失败
    10. **CF 线上对账（无条件）**：`python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10`，轮询 `latest.txt`、`SHA256SUMS`、全部 SemVer 核心包与 `install.sh`
    11. Telegram 通知
 6. **发布后验收**：`git pull --ff-only` 同步 bot 的 `dist: vX.Y.Z`；核对 dist、Release/tag、旧版本未变、CF 与 genkit 同源，并记录 dist commit 与 workflow run。
 
-**发布失败与 `force`：** 第 5 步 4–6 任一闸门失败时不得提交 dist、不得建 Release；已发布 tag/Release 永不改写。仅“同一版本尚未发完”的半发布状态可在用户明确同意后使用 `workflow_dispatch(force=true)`；已经对外发布的版本需要修复时必须发新 patch。详见手册第 6 节。
+**发布失败与 `force`：** 第 5 步 4–6 任一闸门失败时不得提交 dist、不得建 Release；已发布 tag/Release 永不改写。仅尚未锁定的半发布状态（tag + Release + 两个核心包未齐全）可在用户明确同意后使用 `workflow_dispatch(force=true)`，只补缺、不覆盖；已完整发布版本会在 `prepare` 直接拒绝 `force=true`，只能发新 patch；全新未进入发布流程也禁止 `force=true`。CF 对账失败但 Release/tag/核心包已齐时，不用 force，也不要在 GitHub 页面用「Re-run failed jobs」重跑整个 publish；改用只读 `python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 复查并排查 CF 缓存/回源，制品有错则发新 patch。详见手册第 6 节。
 
 **滚动 kit 不属于正式发版：** 本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 验证，禁止单独提交半更新 `dist/index.html` / `SHA256SUMS`；滚动 genkit + dist 必须单独获得用户授权并同批原子更新。详见手册第 7 节。
 

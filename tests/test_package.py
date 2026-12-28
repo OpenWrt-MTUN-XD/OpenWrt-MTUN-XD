@@ -1486,6 +1486,10 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
     i_kit_dist = publish_job.find('check-kit-dist.py')
     i_dist_gate = publish_job.find('check-dist-consistency.py')
     i_dist_push = publish_job.find('git push')
+    i_base_cap = publish_job.find('capture-pre-upload-state.py')
+    i_base_art = publish_job.find('upload-artifact@v4')
+    capture_tool_ok = os.path.isfile(
+        os.path.join(ROOT, 'tools', 'capture-pre-upload-state.py'))
     check(bool(ci_test_job) and bool(rel_test_job) and bool(ci_entries)
           and all(e in rel_test_job for e in ci_entries)
           and 'openwrt/rootfs' in ci_test_job and 'openwrt/rootfs' in rel_test_job
@@ -1493,14 +1497,19 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
           and 'tests/test_release_gates.py' in rel_test_job
           and 'tests/test_package.py' in rel_test_job
           and 'KIT_PUBLISH_FROM_OUT' in kit_src
+          and capture_tool_ok
           and 0 <= i_dist_gate < i_kit_publish
           and 0 <= i_kit_dist < i_kit_publish
+          and 0 <= i_kit_dist < i_base_cap < i_base_art < i_kit_publish
           and i_kit_publish < i_dist_push
+          and '--expected-main-sha' in publish_job
+          and 'if-no-files-found: error' in publish_job
           and 'PRE_ARGS' in publish_job,
           'release.yml test job 自含 ci.yml test job 全部必跑脚本与 rootfs DoH 校验',
-          'missing=%s; kit_order=%s/%s/%s/%s' % (
+          'missing=%s; kit_order=%s/%s/%s/%s; baseline_order=%s/%s/%s' % (
               ','.join(e for e in ci_entries if e not in rel_test_job),
-              i_dist_gate, i_kit_dist, i_kit_publish, i_dist_push))
+              i_dist_gate, i_kit_dist, i_kit_publish, i_dist_push,
+              i_kit_dist, i_base_cap, i_base_art))
 
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:

@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import urllib.parse
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -147,6 +148,44 @@ BASE_SUMS_TEXT = sums_text(BASE_SUMS)
 CURRENT_SUMS_TEXT = sums_text(CURRENT_SUMS)
 BASE_RETAINED = sorted(name for name in BASE_SUMS if '1.2.4' in name)
 
+CAPTURE_TOOL = ROOT / 'tools' / 'capture-pre-upload-state.py'
+CAP_GENKIT_REPO = 'OpenWrt-MTUN-XD/genkit'
+CAP_MAIN_SHA = 'e' * 40
+CAP_OTHER_MAIN_SHA = 'd' * 40
+CAP_SOURCE_SHA = 'b' * 40
+CAP_TAG = 'v1.2.5'
+CAP_RUN_ID = '987654321'
+CAP_RUN_ATTEMPT = '2'
+CAP_ANNOTATED_SHA = '9' * 40
+CAP_TAG_COMMIT = '7' * 40
+CAP_TARGET_BODY = '## 更新内容\n\n- 目标版本正文\n'
+CAP_GENKIT_RAW = {
+    'tag_name': 'genkit',
+    'assets': [
+        {'name': 'generator.sh', 'digest': 'SHA256:' + h(201).upper(), 'size': 37358},
+        {'name': 'mihomo-deploy.tar.gz', 'digest': 'sha256:' + h(202), 'size': 337403},
+        {'name': 'mihomo-deploy.zip', 'digest': 'sha256:' + h(203), 'size': 348803},
+    ],
+}
+CAP_TARGET_RELEASE_RAW = {
+    'tag_name': CAP_TAG,
+    'name': 'MTUN-XD v1.2.5',
+    'published_at': '2026-12-29T00:00:00Z',
+    'draft': False,
+    'prerelease': False,
+    'body': CAP_TARGET_BODY,
+    'assets': [
+        {'name': APK_NAME, 'digest': 'sha256:' + h(301), 'size': 109034,
+         'state': 'uploaded'},
+        {'name': IPK_NAME, 'digest': 'sha256:' + h(302), 'size': 110077,
+         'state': 'uploaded'},
+    ],
+}
+CAP_MAIN_LATEST = b'v1.2.5\n'
+CAP_MAIN_SUMS = b'main-dist-sums-fixture\n'
+CAP_CF_LATEST = b'v1.2.5\n'
+CAP_CF_SUMS = b'cf-sums-fixture\n'
+
 
 def baseline_fixture():
     return {
@@ -224,6 +263,12 @@ class MockGitHub:
     def __init__(self):
         self.releases = {}
         self.contents = {}
+        self.contents_by_ref = {}
+        self.enforce_contents_ref = False
+        self.main_sha = None
+        self.main_commit_error = 0
+        self.cf_latest = b'v1.2.5\n'
+        self.cf_sums = b''
         self.tag_refs = {}
         self.tag_objects = {}
         self.downloads = {}
@@ -288,6 +333,22 @@ class MockGitHub:
                     self._send(200, b'{not-json')
                     return
 
+                if path in ('/latest.txt', '/SHA256SUMS'):
+                    data = state.cf_latest if path == '/latest.txt' else state.cf_sums
+                    self._send(200, data, 'text/plain; charset=utf-8')
+                    return
+
+                m = re.match(r'^/repos/([^/]+/[^/]+)/commits/main$', path)
+                if m:
+                    status = state.main_commit_error or state.all_error
+                    if status:
+                        self._send(status, json.dumps({'message': 'injected error'}))
+                    elif not state.main_sha:
+                        self._send(404, json.dumps({'message': 'Not Found'}))
+                    else:
+                        self._send(200, json.dumps({'sha': state.main_sha}))
+                    return
+
                 m = re.match(r'^/repos/([^/]+/[^/]+)/releases/tags/(.+)$', path)
                 if m:
                     tag = m.group(2)
@@ -305,9 +366,14 @@ class MockGitHub:
                 m = re.match(r'^/repos/([^/]+/[^/]+)/contents/(.+)$', path)
                 if m:
                     rel = m.group(2)
+                    ref = (query.get('ref') or [None])[0]
                     status = state.contents_errors.get(rel) or state.all_error
                     if status:
                         self._send(status, json.dumps({'message': 'injected error'}))
+                    elif ref is not None and state.enforce_contents_ref and ref != state.main_sha:
+                        self._send(404, json.dumps({'message': 'Not Found (ref mismatch)'}))
+                    elif ref is not None and (rel, ref) in state.contents_by_ref:
+                        self._send(200, state.contents_by_ref[(rel, ref)], 'application/octet-stream')
                     elif rel not in state.contents:
                         self._send(404, json.dumps({'message': 'Not Found'}))
                     else:
@@ -372,7 +438,7 @@ class MockGitHub:
 
 
 ENV_KEYS = (
-    'GITHUB_API_BASE', 'GH_TOKEN', 'GITHUB_TOKEN', 'NO_PROXY', 'no_proxy',
+    'GITHUB_API_BASE', 'CF_BASE_URL', 'GH_TOKEN', 'GITHUB_TOKEN', 'NO_PROXY', 'no_proxy',
     'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy',
 )
 
@@ -383,6 +449,7 @@ def local_env(base_url, token=None):
     for k in ENV_KEYS:
         os.environ.pop(k, None)
     os.environ['GITHUB_API_BASE'] = base_url
+    os.environ['CF_BASE_URL'] = base_url
     os.environ['NO_PROXY'] = '127.0.0.1,localhost'
     os.environ['no_proxy'] = '127.0.0.1,localhost'
     if token:
@@ -402,6 +469,7 @@ def subprocess_env(base_url, token=None):
     for k in ENV_KEYS:
         env.pop(k, None)
     env['GITHUB_API_BASE'] = base_url
+    env['CF_BASE_URL'] = base_url
     env['NO_PROXY'] = '127.0.0.1,localhost'
     env['no_proxy'] = '127.0.0.1,localhost'
     env['PYTHONIOENCODING'] = 'utf-8'
@@ -413,6 +481,12 @@ def subprocess_env(base_url, token=None):
 def configure_ok(server):
     server.releases.clear()
     server.contents.clear()
+    server.contents_by_ref.clear()
+    server.enforce_contents_ref = False
+    server.main_sha = None
+    server.main_commit_error = 0
+    server.cf_latest = b'v1.2.5\n'
+    server.cf_sums = b''
     server.tag_refs.clear()
     server.tag_objects.clear()
     server.downloads.clear()
@@ -553,6 +627,62 @@ def configure_tag_chain(server, depth):
     }
     server.releases[CUR_TAG] = current_release(server)
     return shas
+
+
+def configure_capture(server, *, main_sha=CAP_MAIN_SHA, tag_kind='none',
+                      with_target_release=False):
+    """配置 capture-pre-upload-state.py 的离线成功样本；单个用例再按需改坏一处。"""
+    configure_ok(server)
+    server.main_sha = main_sha
+    server.enforce_contents_ref = True
+    server.cf_latest = CAP_CF_LATEST
+    server.cf_sums = CAP_CF_SUMS
+    server.contents_by_ref[('dist/latest.txt', main_sha)] = CAP_MAIN_LATEST
+    server.contents_by_ref[('dist/SHA256SUMS', main_sha)] = CAP_MAIN_SUMS
+    server.contents_by_ref[('dist/latest.txt', CAP_OTHER_MAIN_SHA)] = b'v0.0.0\n'
+    server.contents_by_ref[('dist/SHA256SUMS', CAP_OTHER_MAIN_SHA)] = b'other-dist-sums\n'
+    server.releases['genkit'] = copy.deepcopy(CAP_GENKIT_RAW)
+    if with_target_release:
+        server.releases[CAP_TAG] = copy.deepcopy(CAP_TARGET_RELEASE_RAW)
+    if tag_kind == 'annotated':
+        server.tag_refs[CAP_TAG] = {
+            'ref': 'refs/tags/' + CAP_TAG,
+            'object': {'type': 'tag', 'sha': CAP_ANNOTATED_SHA},
+        }
+        server.tag_objects[CAP_ANNOTATED_SHA] = {
+            'sha': CAP_ANNOTATED_SHA,
+            'object': {'type': 'commit', 'sha': CAP_TAG_COMMIT},
+        }
+    elif tag_kind == 'blob':
+        server.tag_refs[CAP_TAG] = {
+            'ref': 'refs/tags/' + CAP_TAG,
+            'object': {'type': 'blob', 'sha': '6' * 40},
+        }
+
+
+def capture_cli(out, *, tag=CAP_TAG, expected=None, require_complete=False,
+                run_meta=False):
+    args = ['--repo', REPO, '--genkit-repo', CAP_GENKIT_REPO,
+            '--tag', tag, '--out', str(out)]
+    if expected is not None:
+        args += ['--expected-main-sha', expected]
+    if require_complete:
+        args.append('--require-complete')
+    if run_meta:
+        args += ['--run-id', CAP_RUN_ID, '--run-attempt', CAP_RUN_ATTEMPT,
+                 '--source-sha', CAP_SOURCE_SHA]
+    return args
+
+
+def run_capture(server, args, token='test-token'):
+    env = subprocess_env(server.base_url, token=token)
+    return subprocess.run([sys.executable, str(CAPTURE_TOOL)] + args,
+                          cwd=str(ROOT), env=env, capture_output=True, text=True,
+                          encoding='utf-8', errors='replace', timeout=60)
+
+
+def load_capture_json(path):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
 def run_verify_current(server, packages_dir=None, expected_tag_sha=None,
@@ -1269,6 +1399,287 @@ def test_verify_current_cli(server):
                'rc=%s out=%r err=%r' % (r.returncode, r.stdout[-300:], r.stderr[-500:]))
 
 
+def test_capture_pre_upload(server):
+    print('== 发布前线上基线采集：独立工具离线 mock 端到端 ==')
+    expect('采集工具文件存在', CAPTURE_TOOL.is_file())
+    pyc_before = {str(p) for p in (ROOT / 'tools').rglob('*.pyc')}
+    with temp_dir('mtun-capture-pre-upload-') as td:
+        # ① 正常全新发布：main 匹配 expected，目标 tag/Release 404。
+        configure_capture(server, tag_kind='none', with_target_release=False)
+        out = td / 'fresh.json'
+        r = run_capture(server, capture_cli(out, expected=CAP_MAIN_SHA, run_meta=True))
+        d = load_capture_json(out) if out.exists() else {}
+        expect('全新发布基线：exit 0、精确成功文案、complete=true',
+               r.returncode == 0
+               and r.stdout.strip() == '✔ 发布前线上基线已采集（complete=true，main=%s）' % CAP_MAIN_SHA
+               and r.stderr == '' and d.get('complete') is True,
+               'rc=%s out=%r err=%r data=%r' % (r.returncode, r.stdout[-300:], r.stderr[-300:], d))
+        content_reqs = [req for req in server.requests if '/contents/dist/' in req['path']]
+        main = d.get('main_dist') or {}
+        expect('全新发布基线：main_dist 来自远端 commits/main，dist 请求 ref 固定为该 SHA',
+               len(content_reqs) == 2
+               and all(req['query'].get('ref') == [CAP_MAIN_SHA] for req in content_reqs)
+               and main.get('commit_sha') == CAP_MAIN_SHA
+               and main.get('latest_txt') == 'v1.2.5'
+               and main.get('latest_sha256') == hashlib.sha256(CAP_MAIN_LATEST).hexdigest()
+               and main.get('sha256sums_sha256') == hashlib.sha256(CAP_MAIN_SUMS).hexdigest(),
+               'content_reqs=%r main=%r' % (content_reqs, main))
+        expected_genkit = {
+            'generator.sh': h(201),
+            'mihomo-deploy.tar.gz': h(202),
+            'mihomo-deploy.zip': h(203),
+        }
+        expected_cf = {
+            'latest_txt': 'v1.2.5',
+            'latest_sha256': hashlib.sha256(CAP_CF_LATEST).hexdigest(),
+            'sha256sums_sha256': hashlib.sha256(CAP_CF_SUMS).hexdigest(),
+        }
+        expect('全新发布基线：genkit digest 归一为小写裸 64hex，CF 字段及 404 tag/Release 正确',
+               d.get('genkit_sha256') == expected_genkit
+               and d.get('cf') == expected_cf
+               and d.get('target_tag') == {'exists': False, 'commit_sha': None, 'object_type': None}
+               and d.get('target_release') == {
+                   'exists': False, 'tag_name': None, 'name': None, 'draft': None,
+                   'prerelease': None, 'published_at': None, 'body_sha256': None, 'assets': {},
+               },
+               'genkit=%r cf=%r tag=%r release=%r' % (
+                   d.get('genkit_sha256'), d.get('cf'), d.get('target_tag'), d.get('target_release')))
+        try:
+            cap_dt = datetime.fromisoformat(d.get('captured_at', ''))
+            captured_ok = (cap_dt.utcoffset() is not None
+                           and cap_dt.utcoffset().total_seconds() == 0)
+        except (TypeError, ValueError):
+            captured_ok = False
+        expect('全新发布基线：run_id/run_attempt/source_sha/captured_at/expected/main_matches 正确',
+               captured_ok
+               and d.get('run_id') == CAP_RUN_ID
+               and d.get('run_attempt') == CAP_RUN_ATTEMPT
+               and d.get('source_commit_sha') == CAP_SOURCE_SHA
+               and d.get('expected_main_sha') == CAP_MAIN_SHA
+               and d.get('main_matches_expected') is True,
+               'data=%r' % d)
+        all_reqs = list(server.requests)
+        api_reqs = [req for req in all_reqs
+                    if req['path'].startswith('/repos/') and '/contents/' not in req['path']]
+        cf_reqs = [req for req in all_reqs if req['path'] in ('/latest.txt', '/SHA256SUMS')]
+        paths = {req['path'] for req in all_reqs}
+        expect('全新发布基线：鉴权/UA、API 与 raw Accept、CF 禁缓存头及请求路由正确',
+               all(req['headers'].get('authorization') == 'Bearer test-token'
+                   and req['headers'].get('user-agent') == 'mtun-pre-upload-baseline'
+                   for req in all_reqs)
+               and all(req['headers'].get('accept') == 'application/vnd.github+json'
+                       for req in api_reqs)
+               and all(req['headers'].get('accept') == 'application/vnd.github.raw'
+                       for req in content_reqs)
+               and len(cf_reqs) == 2
+               and all(req['headers'].get('cache-control') == 'no-cache'
+                       and req['headers'].get('pragma') == 'no-cache' for req in cf_reqs)
+               and '/repos/%s/commits/main' % REPO in paths
+               and '/repos/%s/releases/tags/genkit' % CAP_GENKIT_REPO in paths,
+               'paths=%r' % sorted(paths))
+
+        # ② 已存在 annotated tag 与 Release：附件 digest 带 sha256: 前缀，body_sha256 同 normalize_release。
+        configure_capture(server, tag_kind='annotated', with_target_release=True)
+        out = td / 'existing.json'
+        r = run_capture(server, capture_cli(out, require_complete=True))
+        d = load_capture_json(out) if out.exists() else {}
+        expected_body_sha = tool.normalize_release(
+            copy.deepcopy(CAP_TARGET_RELEASE_RAW))['body_sha256']
+        tr = d.get('target_release') or {}
+        expect('已存在 tag/Release：exit 0、--require-complete 通过、complete=true',
+               r.returncode == 0 and r.stderr == '' and d.get('complete') is True,
+               'rc=%s out=%r err=%r data=%r' % (r.returncode, r.stdout[-300:], r.stderr[-300:], d))
+        expect('已存在 tag/Release：tag 指向 commit，Release 标题/状态/正文 SHA 正确',
+               d.get('target_tag') == {
+                   'exists': True, 'commit_sha': CAP_TAG_COMMIT, 'object_type': 'commit'}
+               and tr.get('exists') is True
+               and tr.get('tag_name') == CAP_TAG
+               and tr.get('name') == 'MTUN-XD v1.2.5'
+               and tr.get('draft') is False and tr.get('prerelease') is False
+               and tr.get('published_at') == '2026-12-29T00:00:00Z'
+               and tr.get('body_sha256') == expected_body_sha,
+               'tag=%r release=%r' % (d.get('target_tag'), tr))
+        expected_assets = {a['name']: {
+            'digest': a['digest'], 'size': a['size'], 'state': a['state']}
+            for a in CAP_TARGET_RELEASE_RAW['assets']}
+        expect('已存在 tag/Release：附件 sha256: 前缀 digest 未被误杀，size/state 保留',
+               tr.get('assets') == expected_assets,
+               'assets=%r expected=%r' % (tr.get('assets'), expected_assets))
+        expect('已存在 tag/Release：未传 expected-main-sha 时 main_matches_expected=true',
+               d.get('expected_main_sha') is None and d.get('main_matches_expected') is True,
+               'expected=%r matched=%r' % (d.get('expected_main_sha'), d.get('main_matches_expected')))
+
+        # ②b Release body=None 与 normalize_release 同口径（按空串）。
+        configure_capture(server, tag_kind='annotated', with_target_release=True)
+        server.releases[CAP_TAG]['body'] = None
+        out = td / 'body-none.json'
+        r = run_capture(server, capture_cli(out, expected=CAP_MAIN_SHA, require_complete=True))
+        d = load_capture_json(out) if out.exists() else {}
+        expect('Release 正文 None 按空串计算 body_sha256（与 normalize_release 同口径）',
+               r.returncode == 0 and d.get('complete') is True
+               and d.get('target_release', {}).get('body_sha256')
+               == hashlib.sha256(b'').hexdigest(),
+               'rc=%s body=%r err=%r' % (
+                   r.returncode, d.get('target_release', {}).get('body_sha256'), r.stderr[-300:]))
+
+        # ③ complete=False + --require-complete：JSON 先落盘、exit 1、stderr 指明不完整类别。
+        def run_incomplete(name, setup, category):
+            setup(server)
+            out = td / (name + '.json')
+            r = run_capture(server, capture_cli(out, expected=CAP_MAIN_SHA, require_complete=True))
+            exists = out.exists()
+            d = load_capture_json(out) if exists else {}
+            ok = (r.returncode == 1 and exists and d.get('complete') is False
+                  and '✘' in r.stderr and '发布前线上基线不完整，禁止继续发布' in r.stderr
+                  and category in r.stderr and not r.stdout.strip())
+            return ok, d, r
+
+        def setup_missing_genkit(s):
+            configure_capture(s)
+            s.releases['genkit']['assets'] = [
+                a for a in s.releases['genkit']['assets'] if a['name'] != 'generator.sh']
+
+        ok, d, r = run_incomplete('missing-genkit', setup_missing_genkit, 'genkit')
+        expect('genkit 缺附件 + --require-complete：写盘 complete=false、exit 1、stderr 指出 genkit',
+               ok, 'rc=%s err=%r data=%r' % (r.returncode, r.stderr[-400:], d.get('complete')))
+
+        def setup_tag_blob(s):
+            configure_capture(s)
+            s.tag_refs[CAP_TAG] = {
+                'ref': 'refs/tags/' + CAP_TAG,
+                'object': {'type': 'blob', 'sha': '6' * 40},
+            }
+
+        ok, d, r = run_incomplete('tag-blob', setup_tag_blob, 'target_tag')
+        expect('目标 tag 解引用到 blob：写盘 complete=false、exit 1，object_type=blob/commit_sha=None',
+               ok and d.get('target_tag') == {
+                   'exists': True, 'commit_sha': None, 'object_type': 'blob'},
+               'rc=%s err=%r tag=%r' % (r.returncode, r.stderr[-400:], d.get('target_tag')))
+
+        def setup_release_digest_prefix(s):
+            configure_capture(s, tag_kind='annotated', with_target_release=True)
+            s.releases[CAP_TAG]['assets'][0]['digest'] = 'deadbeef'
+
+        ok, d, r = run_incomplete('release-digest-prefix', setup_release_digest_prefix, 'target_release')
+        expect('Release 附件 digest 缺 sha256: 前缀 + --require-complete：写盘 complete=false、exit 1',
+               ok, 'rc=%s err=%r' % (r.returncode, r.stderr[-400:]))
+
+        def setup_release_digest_none(s):
+            configure_capture(s, tag_kind='annotated', with_target_release=True)
+            s.releases[CAP_TAG]['assets'][1]['digest'] = None
+
+        ok, d, r = run_incomplete('release-digest-none', setup_release_digest_none, 'target_release')
+        expect('Release 附件 digest 为 None + --require-complete：写盘 complete=false、exit 1',
+               ok, 'rc=%s err=%r' % (r.returncode, r.stderr[-400:]))
+
+        def setup_release_name_none(s):
+            configure_capture(s, tag_kind='annotated', with_target_release=True)
+            s.releases[CAP_TAG]['name'] = None
+
+        ok, d, r = run_incomplete('release-name-none', setup_release_name_none, 'target_release')
+        expect('目标 Release name=None + --require-complete：写盘 complete=false、exit 1',
+               ok, 'rc=%s err=%r' % (r.returncode, r.stderr[-400:]))
+
+        def setup_tag_deep(s):
+            configure_capture(s)
+            shas = ['%040x' % (0xe000 + i) for i in range(11)]
+            for i, sha in enumerate(shas):
+                child = ({'type': 'tag', 'sha': shas[i + 1]} if i + 1 < len(shas)
+                         else {'type': 'commit', 'sha': CAP_TAG_COMMIT})
+                s.tag_objects[sha] = {'sha': sha, 'object': child}
+            s.tag_refs[CAP_TAG] = {
+                'ref': 'refs/tags/' + CAP_TAG,
+                'object': {'type': 'tag', 'sha': shas[0]},
+            }
+
+        ok, d, r = run_incomplete('tag-deep', setup_tag_deep, 'target_tag')
+        expect('超过 10 层 annotated tag：不死循环，object_type=tag/commit_sha=None、complete=false',
+               ok and d.get('target_tag') == {
+                   'exists': True, 'commit_sha': None, 'object_type': 'tag'},
+               'rc=%s err=%r tag=%r' % (r.returncode, r.stderr[-400:], d.get('target_tag')))
+
+        # ④ complete=False 但未加 --require-complete：CI 修复窗口 B 现场时仍保存基线、exit 0。
+        configure_capture(server)
+        server.releases['genkit']['assets'] = [
+            a for a in server.releases['genkit']['assets'] if a['name'] != 'generator.sh']
+        out = td / 'incomplete-no-require.json'
+        r = run_capture(server, capture_cli(out, expected=CAP_MAIN_SHA))
+        d = load_capture_json(out) if out.exists() else {}
+        expect('complete=false 但未加 --require-complete：JSON 保存 complete=false、exit 0',
+               r.returncode == 0 and r.stderr == '' and out.exists()
+               and d.get('complete') is False and 'complete=false' in r.stdout,
+               'rc=%s out=%r err=%r data=%r' % (r.returncode, r.stdout[-300:], r.stderr[-300:], d))
+
+        # ⑤ expected main SHA 不一致：先写盘，再 exit 1。
+        configure_capture(server)
+        zero = '0' * 40
+        out = td / 'expected-mismatch.json'
+        r = run_capture(server, capture_cli(out, expected=zero))
+        d = load_capture_json(out) if out.exists() else {}
+        expect('远端 main 与 --expected-main-sha 不一致：写盘 main_matches_expected=false、exit 1',
+               r.returncode == 1 and out.exists() and d.get('complete') is True
+               and d.get('main_matches_expected') is False
+               and CAP_MAIN_SHA in r.stderr and zero in r.stderr
+               and '远端 main 在发布期间发生变动' in r.stderr
+               and '禁止上传 genkit' in r.stderr and '✔' not in r.stdout,
+               'rc=%s exists=%s data=%r err=%r' % (
+                   r.returncode, out.exists(), d.get('main_matches_expected'), r.stderr[-500:]))
+
+        # ⑤b expected-main-sha 忽略大小写。
+        configure_capture(server)
+        out = td / 'expected-upper.json'
+        r = run_capture(server, capture_cli(out, expected=CAP_MAIN_SHA.upper()))
+        d = load_capture_json(out) if out.exists() else {}
+        expect('--expected-main-sha 忽略大小写比较',
+               r.returncode == 0 and out.exists()
+               and d.get('main_matches_expected') is True
+               and d.get('expected_main_sha') == CAP_MAIN_SHA,
+               'rc=%s err=%r data=%r' % (r.returncode, r.stderr[-300:], d))
+
+        # ⑤c commits/main 返回非法 SHA：直接失败且不写 JSON。
+        configure_capture(server, main_sha='not-a-valid-sha')
+        out = td / 'bad-main-sha.json'
+        r = run_capture(server, capture_cli(out, expected=CAP_MAIN_SHA))
+        expect('commits/main 返回非法 SHA：exit 1、stderr 指出 40 位十六进制、未写 JSON',
+               r.returncode == 1 and not out.exists()
+               and '✘' in r.stderr and '40 位十六进制' in r.stderr,
+               'rc=%s exists=%s err=%r' % (r.returncode, out.exists(), r.stderr[-400:]))
+
+        # ⑥ commits/main 或 genkit API 错误 / 断连：显式非零退出。
+        def run_capture_error(name, setup, fragment):
+            configure_capture(server)
+            setup(server)
+            out = td / (name + '.json')
+            r = run_capture(server, capture_cli(out, expected=CAP_MAIN_SHA))
+            ok = (r.returncode == 1 and not out.exists()
+                  and '✘' in r.stderr and fragment in r.stderr)
+            return ok, r
+
+        ok, r = run_capture_error(
+            'main-500', lambda s: setattr(s, 'main_commit_error', 500), 'HTTP 500')
+        expect('commits/main HTTP 500：exit 1、未写基线、stderr 带 ✘',
+               ok, 'rc=%s err=%r' % (r.returncode, r.stderr[-400:]))
+
+        def setup_genkit_500(s):
+            s.release_errors['genkit'] = 500
+
+        ok, r = run_capture_error('genkit-500', setup_genkit_500, 'HTTP 500')
+        expect('genkit Release API HTTP 500：exit 1、未写基线、stderr 带 ✘',
+               ok, 'rc=%s err=%r' % (r.returncode, r.stderr[-400:]))
+
+        def setup_genkit_drop(s):
+            s.drop_paths.add('/repos/%s/releases/tags/genkit' % CAP_GENKIT_REPO)
+
+        ok, r = run_capture_error('genkit-drop', setup_genkit_drop, '网络错误')
+        expect('genkit Release API 断连：exit 1、未写基线、stderr 带 ✘',
+               ok, 'rc=%s err=%r' % (r.returncode, r.stderr[-400:]))
+
+    # ⑦ sys.dont_write_bytecode：工具运行后 tools/__pycache__ 与脚本目录无新增 .pyc。
+    pyc_after = {str(p) for p in (ROOT / 'tools').rglob('*.pyc')}
+    expect('采集工具运行后 tools 目录无新增 .pyc 字节码',
+           pyc_after == pyc_before, 'new=%r' % sorted(pyc_after - pyc_before))
+
+
 def main():
     git = shutil.which('git')
     if not git:
@@ -1282,6 +1693,7 @@ def main():
         test_cli_e2e(server)
         test_verify_current(server)
         test_verify_current_cli(server)
+        test_capture_pre_upload(server)
     finally:
         server.stop()
     expect('MockGitHub 已停止：服务线程退出',

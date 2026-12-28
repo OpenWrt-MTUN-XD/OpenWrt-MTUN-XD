@@ -434,7 +434,7 @@ jobs:
           test -f "$KIT_OUT/mihomo-deploy.zip"
           test -f "$KIT_OUT/generator.sh"
 
-      # ⚠️ 顺序：本地生成 kit 与 dist 闸门 → 上传同一批 kit 到 genkit → dist↔genkit 同源核对
+      # ⚠️ 顺序：本地生成 kit 与 dist 闸门 → 采集发布前线上基线并保存 artifact → 上传同一批 kit 到 genkit → dist↔genkit 同源核对
       #    → 提交 dist → 建 Release。先提交 dist、再建 Release：反过来的话，Release 建好了、
       #    提交被拒（non-fast-forward / 临时网络）⇒ 线上还是旧包，而后面每次跑都判「发过」直接跳过
       #    （2026-10-26 审出来）。
@@ -454,6 +454,48 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: python3 tools/check-kit-dist.py "$KIT_OUT" dist "v$VERSION"
 
+      # 硬门禁语义：基线采集与 artifact 上传两步均在 genkit 上传之前；
+      # 基线未采集成功、远端 main SHA 不等于 source commit、或基线 artifact 未成功上传，
+      # 后续默认 success() 的 genkit 上传步骤都不会执行，线上仍为零改动（窗口 A）。
+      - name: 采集发布前线上基线（genkit 上传前硬门禁）
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          # 不加 --require-complete：complete=false 说明线上本来就有待修复的缺失，CI 需要继续修复它；
+          # complete=false 的基线 artifact 会禁止事后使用窗口 A 恢复例外，迫使走窗口 B 恢复矩阵。
+          python3 tools/capture-pre-upload-state.py --repo "$GITHUB_REPOSITORY" --tag "v$VERSION" \
+            --out "$RUNNER_TEMP/pre-upload-state.json" --expected-main-sha "$SOURCE_SHA" \
+            --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --source-sha "$SOURCE_SHA"
+          python3 - "$RUNNER_TEMP/pre-upload-state.json" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, sys
+          with open(sys.argv[1], encoding='utf-8') as f:
+              data = json.load(f)
+          print('## 发布前线上基线')
+          print('- artifact: pre-upload-state-%s-%s' % (
+              os.environ['RUN_ID'], os.environ['RUN_ATTEMPT']))
+          print('- run_id: %s' % os.environ['RUN_ID'])
+          print('- run_attempt: %s' % os.environ['RUN_ATTEMPT'])
+          print('- source_sha: %s' % os.environ['SOURCE_SHA'])
+          print('- complete: %s' % ('true' if data.get('complete') else 'false'))
+          print('- main_commit_sha: %s' % data.get('main_dist', {}).get('commit_sha', ''))
+          PY
+
+      - name: 保存发布前基线 artifact（上传 genkit 前完成）
+        # if: always() 让采集失败时也能上传已写出的诊断 JSON；若本步 artifact 上传失败，
+        # 后续默认 success() 的 genkit 上传步骤同样不会执行。
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-upload-state-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pre-upload-state.json
+          if-no-files-found: error
+          retention-days: 90
+
       - name: 上传同一批 kit 字节到 genkit
         working-directory: generator
         env:
@@ -464,7 +506,7 @@ jobs:
 
       - name: 同源闸门（dist ↔ genkit）
         # 上传后立即核对本地 dist 与 genkit 官方 digest；不一致即停，尚未提交 dist、尚未建 Release。
-        # 注意顺序：本地生成/本地 dist 闸门 → 上传 genkit → 核对同源 → 提交 dist → 建 Release。
+        # 注意顺序：本地生成/本地 dist 闸门 → 基线采集与 artifact → 上传 genkit → 核对同源 → 提交 dist → 建 Release。
         env:
           # 匿名调 GitHub API 只有 60 次/小时，runner 共享 IP 会 403；带上 token 才稳。
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

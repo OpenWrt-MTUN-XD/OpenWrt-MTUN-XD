@@ -1,6 +1,6 @@
 {
 	"luci-app-mtun-xd": {
-		"description": "Mihomo 管理套件：只允许执行套件脚本（panelinfo / nettest / toolpass 等只读查询）与读取升级日志；不再直接开放 config.yaml 与工具密码文件",
+		"description": "Mihomo 管理套件：允许执行 /usr/sbin/mtun-xd（rpcd exec 不按子命令参数做白名单，含升级、写盘、端口开关、uninstall --purge 及输出工具密码明文的 toolpass 等非只读操作）与读取升级日志；不直接开放 config.yaml 与工具密码文件的读取权限，仅应授予受信任的 LuCI 管理员",
 		"read": {
 			"file": {
 				"/usr/sbin/mtun-xd": [

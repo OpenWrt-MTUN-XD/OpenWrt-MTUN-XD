@@ -61,8 +61,8 @@ mtun-xd version
 
 了解这些有助于判断「是不是真漏洞」：
 
-- **安装包完整性**：安装脚本从官方 Release 取包，并校验 SHA-256；无法获取摘要时拒绝安装；
-- **配置工具包**：下载后比对 genkit Release 的官方 digest，不符会中止；
-- **凭据不落日志**：`show_summary` 只报「已设置」，日志写入前还会脱敏；
-- **LuCI ACL 最小化**：只允许执行套件脚本与读取升级日志，不开放 `config.yaml` 与工具密码文件；
-- **写盘保护**：`载入配置文件` 先 `mihomo -t` 校验、临时文件原子替换、失败回滚并保留备份。
+- **安装包完整性**：安装脚本校验套件包 SHA-256（官方摘要取自 CF / GitHub `SHA256SUMS` 或 GitHub Release 资产 digest）：拿到摘要但哈希不匹配、或系统没有校验工具（`sha256sum` / `openssl`）时一律**拒绝安装且不可跳过**；仅在**无法获取官方摘要**时默认拒绝，显式设置 `MIHOMO_ALLOW_UNVERIFIED=1`（或兼容变量 `MTUN_XD_ALLOW_UNVERIFIED=1`）可跳过这一项缺失检查继续安装；
+- **配置工具包**：下载后比对 genkit Release 的官方 digest 与 `SHA256SUMS`（不符时先按已知摘要从 Release 链路重取一次）：默认校验失败或无法获取摘要即中止；**但与套件安装包不同**，若设置了 `MIHOMO_ALLOW_UNVERIFIED=1` 或 `MTUN_XD_ALLOW_UNVERIFIED=1`，即使**哈希不匹配**或摘要未取到，也会打印警告后继续执行安装器——该开关对配置工具包可以跳过哈希不匹配；
+- **凭据不落日志与静默摘要**：安装/部署过程的日志流经 `scrub_stream` 实时把 mihomo `secret` 与工具密码替换为 `***` 后写入日志；工具密码不向使用者输出明文或查询指引（`show_summary` 为空实现）；
+- **LuCI ACL 授权范围（非只读）**：`luci-app-mtun-xd` 只授予 rpcd 执行 `/usr/sbin/mtun-xd`（`file` `exec`）与读取 `/tmp/mtun-xd.log`、`/tmp/mtun-xd.done` 升级日志，不直接开放 `config.yaml` 与 `/etc/mihomo-toolpass` 文件的 `read` 权限。但 rpcd 的 `exec` 按脚本路径授权、**不支持按子命令参数做白名单**，因此拥有该 ACL 的 LuCI 账号可调用脚本全部分支，包括升级、配置安装/写盘、端口映射开关、`uninstall --purge`（卸载并清除配置/密码/GEO 数据）以及 `toolpass`（直接输出 `/etc/mihomo-toolpass` 明文工具密码）。**它不是只读 ACL，只应分配给受信任的 LuCI 管理员**，不得分配给权限受限的用户；对本身已拥有完整 LuCI root 权限的管理员不构成额外提权；
+- **写盘保护（含超时容错）**：`载入配置文件`（`mihomo-apply`）在写盘前执行 `mihomo -t` 校验：找不到 mihomo 可执行文件（501）或校验明确失败（非零退出且非超时，400）一律拒绝替换。仅当校验**超时（退出码 124 / 143，用于容忍远端 rule-provider 拉取缓慢，不误判为语法错误）**时按容错策略继续写入，并在成功响应中附带 `config test timed out` 标记；写盘前还核对 revision 乐观锁（配置已被改动返回 409），替换采用同目录临时文件原子覆盖与同目录备份，热载/重启失败自动回滚并保留备份。

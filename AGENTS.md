@@ -272,6 +272,8 @@ HAProxy 方案必须：
 
 ## 真机验证
 
+触发范围：安装、升级、卸载、包脚本、LuCI 页面、配置工具/配置生成、80 端口路由或运行时行为；按改动范围执行对应测试设备验收，未验证项如实注明，不把未执行写成通过。
+
 真机变更前后至少记录：
 
 - 固件发行版和 revision
@@ -303,10 +305,13 @@ HAProxy 方案必须：
 
 1. 只有用户明确说「发」才更新版本号。按 SemVer 更新 `APP_VERSION`（`vX.Y.Z`，无 +build）、`PKG_VERSION`（`X.Y.Z`）、`CHANGELOG.md` 及相关版本/测试计数，写入同一个 **source release commit**；本地 release commit **不带 `dist/`**，不改写历史 tag。
 2. 完成 RELEASE-CHECKLIST 第 2 节本地门禁。本地不生成/修改仓库 `dist/`、不建 tag、不建 Release、不传附件；不手动 `git tag` / `git push --tags`。
-3. `git push origin main` → release.yml：`prepare`（版本 / LOCKED 判定 / force 边界）→ `test` → `build-ipk` / `build-apk` → `published_check`（半发布仅 force=true 可补缺）→ `publish`。
+3. `git push origin main` → release.yml：`prepare`（版本 / LOCKED 判定 / force 边界 / HEAD 与已有 tag 前置校验）→ `test`（自含 ci.yml test job 全部必跑项）→ `build-ipk` / `build-apk` → `published_check`（半发布仅 force=true 可补缺）→ `publish`。
 4. `publish` 顺序：`make-router-kit`（并发 genkit）→ `build.py kit` → `build.py dist` → **dist 自洽硬闸门** → `check-kit-dist` → `check-kit-sync` → bot 提交 `dist: vX.Y.Z`（与 source release commit 分开的**第二次提交**）→ 建 tag / GitHub Release（已有 Release 只补缺失附件，不 PATCH/DELETE/重传同名附件）→ force 专属对账（正文 sha、附件列表、核心包 digest）→ **CF 线上对账（无条件）** → Telegram。提交前闸门失败不得提交 dist / 建 Release。
 5. 成功后 `git pull --ff-only` 同步 bot 的 `dist:` 提交；按 RELEASE-CHECKLIST 第 5 节核对 dist、Release/tag、旧版本未变、CF 与 genkit 同源，记录 dist commit 与 workflow run。
 6. 失败处理、`force`（仅未锁定半发布且用户明确同意；已完整发布/全新未进入在 `prepare` 拒绝）、滚动 kit 原子更新与发布记录模板以 RELEASE-CHECKLIST 第 6/7/8 节为准；已发布版本如需修复只能递增 patch。CF 对账失败但 Release/tag/核心包已齐时不要用 `force` 或「Re-run failed jobs」重跑整个 publish，改用只读 `check-cf-release.py` 复查，制品有错发新 patch。不要在 `dist/` 与 Release 不一致时宣称发布完成。
+
+- `force=true` 的未锁定半发布在写 `release=true` 前必须通过 prepare 的 Git/tag 前置校验：HEAD == 远端 main；已有 tag 需解引用到 commit、commit 可读、是 HEAD 祖先、tag 处 `APP_VERSION` / `PKG_VERSION` 精确正确且 `install.sh` 与 HEAD 一致；任一失败在创建任何 Release/产物前 exit 1。
+- `release.yml` test job 自含 `ci.yml` test job 的全部必跑项（kit 冒烟、worker、shell/core 回归、rootfs DoH 等），由 `tests/test_package.py` 的 CI→release 静态断言同步；`test_package.py` 出现 `SKIP:` 不得算必跑通过；本地通过不代替 CI，CI 通过不代替真机验收。运行中的 Release workflow 禁止手动 Cancel，确需中止先获用户明确同意并记录状态。
 
 - 包格式先看魔数再拆，别按扩展名假设：
   - `.apk`（SDK 25.6 产出）为 apk v3，`ADBd` 魔数 + raw deflate，不是 tar.gz；版本读 `.PKGINFO` 的 `pkgver`。

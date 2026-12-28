@@ -316,11 +316,12 @@ Windows 上 `generator/tests/cgi/subscription.test.sh` 会在夹具启动阶段�
 push main（source release commit；本地不带 dist/）
    │
    ▼
-prepare 查版本 / 防本地抢跑 / LOCKED 与 force 边界判定
+prepare 查版本 / 防本地抢跑 / LOCKED 与 force 边界 / HEAD 与已有 tag 前置校验
    │
    ▼
-test：bun + shell/前端语法 + YAML/copy + docs 一致性 + sync-lock +
-      test-env + compat + apply-revision + 发布状态机回归 + 打包自检 + 工作区洁净
+test：bun + kit 冒烟 + worker + shell/前端/core 回归 + rootfs DoH + YAML/copy/docs +
+      sync-lock + test-env + compat/apply-revision/apply-net + 发布状态机回归 +
+      打包自检 + 工作区洁净
    │
    ▼
 build-ipk ∥ build-apk（artifacts）
@@ -353,5 +354,7 @@ publish：
 - 提交前闸门（dist 自洽、check-kit-dist、check-kit-sync）任一失败，不提交 dist、不建 Release。
 - 已发布的 tag、Release 永不覆盖；已发布版本发现问题只能递增 patch。
 - 已完整发布（`LOCKED` = tag + Release + 两个核心包齐全）的版本禁止 `force=true`；只有未锁定的半发布状态、且用户明确同意时，才可用 `workflow_dispatch(force=true)` 只补缺、不覆盖；全新未进入发布流程也禁止 `force=true`。正常发布路径也会执行 CF 对账。
+- `force=true` 的未锁定半发布在写 `release=true` 前必须通过 prepare 的 Git/tag 前置校验：`HEAD == 远端 main`；已有 tag 需解引用到 commit、commit 可读、是 HEAD 祖先、tag 处 `APP_VERSION`/`PKG_VERSION` 精确正确且 `install.sh` 与 HEAD 一致；任一失败在创建任何 Release/产物前 exit 1。
+- `release.yml` 的 test job 自含 `ci.yml` test job 的全部必跑项（kit 冒烟、worker、shell/core 回归、rootfs DoH 等），并由 `tests/test_package.py` 的 CI→release 静态同步断言守住。`test_package.py` 出现 `SKIP:` 不得算必跑通过；本地通过不代替 CI，CI 通过不代替真机验收。
 - CF 对账失败但 Release / tag / 核心包已齐：workflow 失败、不发 Telegram；不改 Release/tag/dist/SHA，不用 `force`，也不要在 GitHub 用「Re-run failed jobs」重跑整个 publish；用只读 `check-cf-release.py` 复查并排查 CF 缓存/回源，制品有错只发新 patch。
 - 滚动 kit 不属于正式发版：滚动更新 genkit + dist 必须单独获得用户授权并同批原子更新，不得只更新一边或提交半更新 dist；详见手册第 7 节。

@@ -1441,6 +1441,44 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
           and '只有 `force=true` 允许对已存在 dist/Release 的同一版本重跑' not in cl,
           '发布状态机回归接入 CI/发布门禁；force 描述与半发布口径已更新')
 
+    def _wf_job_block(src, job_name):
+        lines = src.splitlines()
+        try:
+            i = next(k for k, line in enumerate(lines) if line.rstrip() == 'jobs:')
+        except StopIteration:
+            return ''
+        i += 1
+        job_rx = re.compile(r'^  ([A-Za-z0-9_-]+):\s*$')
+        while i < len(lines):
+            m = job_rx.match(lines[i])
+            if not m:
+                i += 1
+                continue
+            j = i + 1
+            while j < len(lines) and not job_rx.match(lines[j]):
+                j += 1
+            if m.group(1) == job_name:
+                return '\n'.join(lines[i:j])
+            i = j
+        return ''
+
+    ci_test_job = _wf_job_block(ci_wf, 'test')
+    rel_test_job = _wf_job_block(wf, 'test')
+    ci_entries = sorted(set(
+        re.findall(r'tests/[A-Za-z0-9_]+\.sh', ci_test_job)
+        + re.findall(r'generator/tests/[A-Za-z0-9_./-]+\.sh', ci_test_job)
+        + re.findall(r'worker/test\.mjs', ci_test_job)
+        + re.findall(r'scripts/make-router-kit\.mjs', ci_test_job)
+    ))
+    check(bool(ci_test_job) and bool(rel_test_job) and bool(ci_entries)
+          and all(e in rel_test_job for e in ci_entries)
+          and 'openwrt/rootfs' in ci_test_job and 'openwrt/rootfs' in rel_test_job
+          and 'sh -n generator/deploy/mihomo-sub' in rel_test_job
+          and 'tests/test_release_gates.py' in rel_test_job
+          and 'tests/test_package.py' in rel_test_job,
+          'release.yml test job 自含 ci.yml test job 全部必跑脚本与 rootfs DoH 校验',
+          'missing=' + ','.join(e for e in ci_entries if e not in rel_test_job))
+
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:
         h1 = hashlib.sha256(open(ipk, 'rb').read()).hexdigest()

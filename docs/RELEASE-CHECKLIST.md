@@ -19,6 +19,7 @@
 - [ ] 本地**不生成、不提交 dist/，不建 tag，不建 Release，不传附件**；发布产物全部由 release workflow 在完整闸门通过后生成并提交。
 - [ ] 不手改 `dist/`、`dist/latest.txt`、`dist/SHA256SUMS`，不手工执行 `git tag`、`git push --tags`、`gh release create`。
 - [ ] 只有用户明确同意，才能使用 `workflow_dispatch` 的 `force=true`；仅允许用于尚未锁定（见第 3 节）的半发布状态，已完整发布（tag + Release + 两个核心包齐全）或全新未进入发布流程的版本禁止 `force=true`。
+- [ ] `release.yml` 已配置 `concurrency.group: release-main`、`cancel-in-progress: false`，同一时刻只跑一个发布流程；运行中的 Release workflow 禁止手动 Cancel（GitHub 页面或 `gh run cancel`），确需中止必须先获用户明确同意并记录状态。
 - [ ] 发布期间出现失败，按[第 6 节](#6-失败处理)停止并回报；不得强推、伪造对账或让“看起来发完了”替代实际结果。
 
 ---
@@ -97,11 +98,48 @@ Write-Host "版本一致：v$V"
 - [ ] 中英文 README 功能特性列表条目一致；新增配置项、界面功能或建议提示已同时写入中英文 README 与 docs-site
 - [ ] 文档缺失视为改动未完成；文档未同步不得发版
 
+### 1.7 发布前 Git 基线与历史基线（写入 /tmp，不进仓库）
+
+所有基线文件只写 `/tmp`（Windows Git Bash 可用 `$TEMP`），**不放进仓库、不弄脏工作区**。
+
+**Git 基线（跑本地门禁前记录，§8 的测试结果绑定此 commit）：**
+
+- [ ] 当前分支必须为 `main`；记录 `git rev-parse HEAD` 与 `git rev-parse origin/main`；source release commit 尚未推送时，说明本地领先 origin/main 的预期提交数（通常为 1，即 source release commit），并记录 `git rev-list --count origin/main..HEAD`。
+- [ ] 记录 `git status --short`；除本次预期文件外必须为空。
+- [ ] 本地门禁全部跑完后，再次确认 `git rev-parse HEAD` 未变、`git status --short` 无新增脏文件；若源码或测试在测试期间发生变化，必须重跑受影响门禁并重新记录基线。
+
+**历史基线（推送 source release commit 前记录到 /tmp，供 §5.2 逐项对照）：**
+
+- [ ] `git ls-remote --tags origin` 全量 tag→SHA。
+- [ ] 上一正式 Release 的 tag / `publishedAt` / 正文 SHA-256 / 资产名与 digest（`gh release view` 后算正文 sha256）。
+- [ ] 当前 `dist/SHA256SUMS` 与 `dist/latest.txt` 快照；记录当前版本与 `SHA256SUMS` 中保留的回滚版本号。
+
+```sh
+BASE=/tmp/mtun-release-baseline-$(date +%Y%m%d-%H%M%S)
+mkdir -p "$BASE"
+git branch --show-current | grep -qx main
+git rev-parse HEAD | tee "$BASE/head.txt"
+git rev-parse origin/main | tee "$BASE/origin-main.txt"
+git rev-list --count origin/main..HEAD | tee "$BASE/ahead-count.txt"
+git status --short | tee "$BASE/git-status-before.txt"
+git ls-remote --tags origin | sort > "$BASE/remote-tags-before.txt"
+cp dist/SHA256SUMS dist/latest.txt "$BASE/"
+PREV_TAG=<上一版tag>
+gh release view "$PREV_TAG" --repo OpenWrt-MTUN-XD/OpenWrt-MTUN-XD \
+  --json tagName,publishedAt,body,assets > "$BASE/prev-release.json"
+python3 -c 'import hashlib,json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print(hashlib.sha256(d["body"].encode("utf-8")).hexdigest())' \
+  "$BASE/prev-release.json" > "$BASE/prev-release-body.sha256"
+```
+
 ---
 
 ## 2. 本地发布前门禁
 
 在仓库根目录执行。**命令块中不要用裸 `cd` 改变后续路径**；需要进入子目录时用子 shell。
+
+> **必跑与信息项口径：** 本节与 `release.yml` 的 `test` job 中列出的测试均为**必跑**，失败或整组未执行禁止发版。仅 `sh tools/check-test-env.sh`（环境说明项）与 `P1E_NET!=1` 时的抓包子用例属于手册明确列出的环境/受控网络说明项。`tests/test_package.py` 本地跑**必须完整项数（当前 323 项）且输出无任何 `SKIP:`** 才算通过；出现 `SKIP:`（如缺 node/sh）不得把该次结果算作必跑通过，可换具备工具的环境重跑或仅作参考并注明，最终以 CI test 无 `SKIP` 为准。**本地通过不代替 CI，CI 通过不代替 §5.4 真机验收。**
+
+> `release.yml` 的 `test` job 必须自含 `ci.yml` test job 的全部必跑项（生成器单测、kit 冒烟、worker、shell/core 回归、rootfs 预检与 DoH、发布状态机回归、打包自检等），并保留 release 专属静态检查与工作区洁净检查；`tests/test_package.py` 的 CI→release 静态同步断言必须通过。
 
 ```sh
 # 1) 生成器单测
@@ -137,14 +175,15 @@ git status --short
 ```
 
 - [ ] `bun test` 通过（以实际输出为准）
-- [ ] `tests/test_package.py` 通过（以「打包自检通过（N 项）」为准，含两次构建字节完全一致）
+- [ ] `tests/test_package.py` 通过（完整 **323** 项、**无 `SKIP:`**、含两次构建字节完全一致；以实际输出来源核对）
 - [ ] `tests/test_compat_env.sh` 通过（精简 BusyBox / 缺 applet 模拟回归）
 - [ ] `tests/test_apply_revision.sh` 通过（revision 乐观锁与写锁回归）
 - [ ] `tests/test_release_gates.py` 通过（release.yml 状态机 mock 回归；Windows 需 Git Bash 提供 `bash`）
 - [ ] `tools/check-shell.sh` 通过；如缺少 ShellCheck，至少完成 `sh -n`，并在记录中注明
 - [ ] 四个前端文件 `node --check` 通过
 - [ ] YAML 高亮、复制完整性、文档一致性、共享锁同步全部通过
-- [ ] `check-test-env.sh` 的环境缺失项已阅读并记录，不影响本次必跑门禁
+- [ ] `release.yml` test job 自含 `ci.yml` test job 全部必跑脚本与 rootfs DoH（静态同步断言通过）；本地通过不代替 CI，CI 通过不代替 §5.4 真机验收
+- [ ] `check-test-env.sh` 与 `P1E_NET!=1` 的抓包子用例已阅读并记录（信息项），不影响本次必跑门禁；其余测试不得跳过或未执行
 - [ ] `git diff --check` 无输出；`git status --short` 为空（除本次 release commit 的预期改动外不应有脏文件）
 - [ ] `git diff --name-only -- dist` 为空，且本次 release commit 不含 `dist/`
 - [ ] Windows 本地：先设 `$env:SUITE_DESKTOP=$env:TEMP`，使用 `py -3` 替代 `python3`；最终以 Linux CI 结果为准
@@ -165,12 +204,15 @@ git status --short
    - `force=true`（必须已获用户明确同意）：
      - `LOCKED` 为真 → 直接失败：「已完整发布，禁止 force=true 重跑或覆盖，请递增 patch 发新版」；
      - `DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0`（全新未进入发布流程）→ 直接失败：「尚未进入发布流程，不允许 force=true」；
-     - 其余未锁定的半发布状态 → `release=true`。
+     - 其余未锁定的半发布状态，写 `release=true` 前还必须通过以下 HEAD/tag 前置校验（任一查询或执行失败都 exit 1，绝不进入 build/publish、不建任何 Release/产物）：
+       - 当前 `HEAD` 必须等于远端 main 最新 commit（`gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha` 对比 `git rev-parse HEAD`）；不等或查询失败直接报错。
+       - 若 `HAS_TAG=1`：prepare checkout 使用 `fetch-depth: 0`；解析 tag 指向的 commit（`git/ref/tags/$TAG` 的 `.object.type`/`.object.sha`，annotated tag 递归查 `git/tags/<sha>` 直到 commit）→ `git cat-file -e "$TAG_SHA^{commit}"` → `git merge-base --is-ancestor "$TAG_SHA" HEAD` → `git show "$TAG_SHA:generator/app/state.js"` 的 `APP_VERSION` 与 `openwrt/Makefile` 的 `PKG_VERSION` 必须行首精确等于 `v$VERSION` / `$VERSION` → `git diff --quiet "$TAG_SHA" HEAD -- install.sh`。
+       - 任一不符：输出 `::error::`（写明 tag 实际指向 SHA 与原因，并说明「已存在 tag 不可移动，禁止恢复并生成 Release，请递增 patch 发新版」）后 exit 1。全部通过才 `release=true`。
    - `force=false`：
      - 仅当 `DIST == v$VERSION` 且 `LOCKED` 为真 → `release=false`，跳过发布；
      - 否则只要 `DIST == v$VERSION` 或 `HAS_TAG=1` 或 `HAS_REL=1`（含 `LOCKED` 但 dist 未同步）→ 半发布或本地抢跑，直接失败：「半发布或本地抢跑，停下回报；补齐须用户同意后 workflow_dispatch force=true」；
      - 其余（全新未发布）→ `release=true`。
-4. `test`：生成器单测；静态检查（shell、四个视图 `node --check`、yaml、copy、**docs consistency**、sync-lock、test-env、`git diff --check`）；兼容与 revision 回归（`test_compat_env.sh`、`test_apply_revision.sh`）；发布状态机回归（`tests/test_release_gates.py`）；打包自检；测试后工作区洁净。
+4. `test`：自含 `ci.yml` test job 的全部必跑项（生成器单测、kit 冒烟、worker、shell/前端语法、core rollback/alive、b1、P1E、rootfs 预检与 DoH、发布状态机回归、打包自检），另含 release 专属静态检查、sync-lock、test-env、兼容、revision、apply_net 与工作区洁净；`test_package.py` 出现 `SKIP:` 不得算通过，工作区洁净检查必须在最后。
 5. `build-ipk` / `build-apk`：并行产出当前版本 APK/IPK 并上传 artifact。
 6. `published_check`（已发布检查）：
    - `tag` 不存在 → `skip=false`，继续发布。
@@ -180,7 +222,9 @@ git status --short
 7. `publish`：仅当 `release=true` 且 `published_check.skip != true` 时执行，顺序见第 4 节。
 
 - [ ] 确认 workflow 的 `prepare` 按 LOCKED / force 规则输出 `release=true`（新版本或用户同意的未锁定半发布）或 `release=false`（仅 dist 同步且已锁定才跳过）；已锁定或全新版本传 `force=true` 被拒绝
+- [ ] 若 `force=true` 恢复已有 tag：`prepare` 已完成 HEAD == 远端 main、tag 解引用可读、祖先关系、tag 处版本与 `install.sh` 校验；任一失败在准备阶段 exit 1，未创建任何 Release/产物
 - [ ] 确认 `published_check` 对已锁定版本 `skip=true`，对半发布按 force 规则拒绝/允许补缺，且不引导人工创建 tag/Release
+- [ ] 确认 `release.yml` test job 自含 `ci.yml` test job 全部必跑脚本与 rootfs DoH（静态同步断言通过）
 - [ ] 记录 workflow run 链接；等待全部 job 完成
 - [ ] **`force` 必须用户明确同意**；不得自行 dispatch 或跳过失败 job
 
@@ -242,15 +286,18 @@ git status --short
 ### 5.2 GitHub Release / tag / 历史未变
 
 ```sh
+BASE=/tmp/mtun-release-baseline-<timestamp>          # §1.7 记录的基线目录
 git ls-remote --tags origin refs/tags/vX.Y.Z
 gh release view vX.Y.Z --json name,tagName,assets,url
+git ls-remote --tags origin | sort > "$BASE/remote-tags-after.txt"
+diff -u "$BASE/remote-tags-before.txt" "$BASE/remote-tags-after.txt"   # 原有 tag 指向不得变化，仅允许新增本次 tag
 ```
 
 - [ ] Release 标题为 `MTUN-XD vX.Y.Z`、tag 为 `vX.Y.Z`，且非 draft / 非预发布（预发布按规则标 pre-release）
 - [ ] tag 指向最终 dist commit；tag 未被移动/重打
 - [ ] 核心 APK/IPK 附件齐全且 digest 与 `dist/SHA256SUMS` 一致；`-r1` 固件包如由后续 workflow 生成，不得替换基础包
 - [ ] Release 正文由 `release_body()` 生成，含当前 CHANGELOG；无 U+FFFD；小节标题与安装包表无 emoji
-- [ ] 本次发布前已有的 tag 与 Release 指向/内容未变（记录对照值）
+- [ ] 对照 `/tmp` 历史基线逐项比对：远端原有 tag 指向一个都不变（仅允许本次新增 tag）；上一正式 Release 的 tag / `publishedAt` / 正文 SHA-256 / 资产名与 digest 全不变；`dist/SHA256SUMS` 与 `latest.txt` 的旧版本保留项未丢
 - [ ] 若为 `force` 补齐且恢复前 tag 已存在：记录 tag 实际指向 commit，确认指向预期提交；非预期立即停止并改走新 patch
 - [ ] 记录 Release URL 与 tag 目标提交
 - [ ] 不删除已发布 tag、Release 或附件；历史版本保持可下载
@@ -277,7 +324,7 @@ rm -f /tmp/cf-*
 
 ### 5.4 真机验收（按变更范围触发）
 
-仅在本次改动涉及安装/升级/卸载、包脚本、LuCI 页面、80 端口路由或运行时行为时，在可恢复测试设备上执行：
+仅在本次改动涉及**安装、升级、卸载、包脚本、LuCI 页面、配置工具/配置生成、80 端口路由或运行时行为**时，在可恢复测试设备上按对应范围执行；未验证项如实注明，不把未执行写成通过：
 
 - [ ] 记录设备型号/架构、系统版本、APK 或 OPKG、升级前 `mtun-xd status` / `version` / 核心与面板版本
 - [ ] 记录升级前 `config.yaml` SHA-256 与工具密码文件是否存在（不打印密码）
@@ -305,6 +352,7 @@ rm -f /tmp/cf-*
 - **只有用户明确同意**后，才能用 Actions → Release → Run workflow 传 `force=true` 补齐同一版本；CI 只补缺失项，不覆盖：不移动已存在 tag、不改 Release 正文、不删改已有同名附件。
 - `force` 重跑必须完成正文 SHA、附件列表、核心包 digest 与 CF 对账；不得跳过。
 - 边界：若恢复前 tag 已存在，tag 不会移动；验收时必须记录 tag 实际指向的 commit。若指向非预期提交，停止回报，改走新 patch。
+- 已有 tag 的恢复在 `prepare` 阶段即强制校验 HEAD == 远端 main、tag 解引用可读、tag commit 是 HEAD 祖先、tag 处 `APP_VERSION`/`PKG_VERSION` 正确且 `install.sh` 与 HEAD 一致；不合格在创建任何 Release/产物前直接失败并报出实际 tag SHA，不再只依赖事后人工发现。
 
 ### 6.3 已完整发布版本及 CF 对账失败
 
@@ -316,6 +364,7 @@ rm -f /tmp/cf-*
 - 不手工跳过失败的 Actions，不伪造对账，不在 dist 与 Release 不一致时宣称发布完成。
 - `force=true` 必须用户明确同意，且只允许未锁定的半发布状态；已完整发布或全新未进入发布流程时由 `prepare` 直接拒绝。
 - `force` 对账保留正文 SHA（只核对、不改写）、附件列表、核心包 digest 与 CF；只补缺、不覆盖已有附件；job summary 记录「人工强制重跑」。
+- `release.yml` 已有 `concurrency.group: release-main` 且 `cancel-in-progress: false`，同一时刻只跑一个发布流程；运行中的 Release workflow 禁止手动 Cancel（GitHub 页面或 `gh run cancel`），确需中止必须先获用户明确同意并记录当前状态。
 - 任何失败都记录：失败 job/step、run 链接、日志片段（脱敏）、当前线上状态。
 
 ---
@@ -341,6 +390,7 @@ rm -f /tmp/cf-*
 | 项目 | 记录 |
 | --- | --- |
 | 版本号（SemVer） | `vX.Y.Z` |
+| 发布前基线与测试绑定 commit | source release commit；测试后复验 HEAD；`/tmp` 基线路径（origin/main、上一版 Release、dist 快照） |
 | 源 release commit | `chore(release): vX.Y.Z` 的 commit SHA |
 | 最终 dist commit | `dist: vX.Y.Z` 的 commit SHA |
 | tag / Release | `vX.Y.Z` / `MTUN-XD vX.Y.Z` URL |
@@ -357,4 +407,4 @@ rm -f /tmp/cf-*
 
 ---
 
-**执行口径：** 每次正式发版至少完成第 0–6、8 节；第 7 节仅在确需滚动 kit 时适用（且必须先获得单独授权）；第 5.4 节按本次改动范围触发，涉及安装、升级、卸载、包脚本或 80 端口时必做。
+**执行口径：** 每次正式发版至少完成第 0–6、8 节；第 7 节仅在确需滚动 kit 时适用（且必须先获得单独授权）；第 5.4 节按本次改动范围触发，涉及**安装、升级、卸载、包脚本、LuCI 页面、配置工具/配置生成、80 端口路由或运行时行为**时必做；未验证项如实注明，不把未执行写成通过。

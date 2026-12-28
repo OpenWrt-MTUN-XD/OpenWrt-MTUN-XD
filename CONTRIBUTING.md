@@ -115,9 +115,10 @@ node tools/check-docs-consistency.mjs # 文档一致性
 
 ```text
 push main（source release commit）
-  → prepare：版本 / 防本地抢跑 / LOCKED 与 force 边界判定
-  → test：生成器单测 + shell/前端语法 + YAML/copy + docs 一致性 + sync-lock
-          + test-env + compat + apply-revision + 发布状态机回归 + 打包自检 + 工作区洁净
+  → prepare：版本 / LOCKED 与 force 边界 / HEAD 与已有 tag 前置校验
+  → test：生成器单测 + kit 冒烟 + worker + shell/前端/core 回归 + rootfs DoH
+          + YAML/copy/docs + sync-lock + test-env + compat/apply-revision/apply-net
+          + 发布状态机回归 + 打包自检 + 工作区洁净
   → build-ipk ∥ build-apk → published_check（半发布仅 force=true 可补缺）
   → publish：
       make-router-kit（KIT_PUBLISH=1，并发 genkit）
@@ -130,7 +131,8 @@ push main（source release commit）
 
 - **source release commit 与 CI bot 的 `dist: vX.Y.Z` 提交是两次提交**；本地 release commit 不带 dist。
 - 不手动 `git tag` / `git push --tags` / 建 Release；已发布 tag/Release 永不改写，已发布版本有问题只能发新 patch。
-- 只有未锁定的半发布状态、且用户明确同意时，才可用 `workflow_dispatch(force=true)` 只补缺、不覆盖；已完整发布（tag + Release + 两个核心包齐全）或全新未进入发布流程时 `force=true` 会在 `prepare` 被拒绝，已发布版本只能发新 patch。CF 对账失败但 Release/tag/核心包已齐时，不用 force、不要用「Re-run failed jobs」重跑整个 publish，改用只读 `check-cf-release.py` 复查。
+- 只有未锁定的半发布状态、且用户明确同意时，才可用 `workflow_dispatch(force=true)` 只补缺、不覆盖；已完整发布（tag + Release + 两个核心包齐全）或全新未进入发布流程时 `force=true` 会在 `prepare` 被拒绝，已发布版本只能发新 patch。已有 tag 的 `force` 恢复还必须通过 `HEAD == 远端 main`、tag 祖先/版本/`install.sh` 校验，失败在 prepare 停止且不建任何 Release/产物。CF 对账失败但 Release/tag/核心包已齐时，不用 force、不要用「Re-run failed jobs」重跑整个 publish，改用只读 `check-cf-release.py` 复查。
+- `release.yml` test job 自含 `ci.yml` test job 的全部必跑项（kit 冒烟、worker、shell/core 回归、rootfs DoH 等），`test_package.py` 的 CI→release 静态断言会检查；`test_package.py` 出现 `SKIP:` 不得算通过。运行中的 Release workflow 禁止手动 Cancel（`concurrency.group: release-main`、`cancel-in-progress: false`），确需中止先获用户明确同意并记录状态。
 - 本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 做验证；禁止只跑 `build.py kit` 后提交半更新 `dist/index.html` / `SHA256SUMS`。滚动 genkit + dist 必须单独获得用户授权并同批原子更新（见手册第 7 节）。
 
 ---

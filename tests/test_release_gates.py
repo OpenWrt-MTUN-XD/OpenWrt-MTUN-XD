@@ -67,16 +67,47 @@ MOCK_PRELUDE = r'''
 gh() {
   case "${1:-}" in
     api)
-      if [ "${MOCK_TAG_ERR:-0}" = 1 ]; then
-        echo "gh: internal server error (HTTP 500)" >&2
-        return 1
-      fi
-      if [ "${MOCK_HAS_TAG:-0}" = 1 ]; then
-        printf '%s\n' '{"ref":"refs/tags/mock"}'
-        return 0
-      fi
-      echo "gh: Not Found (HTTP 404)" >&2
-      return 1
+      case " $* " in
+        *"/commits/main"*)
+          if [ "${MOCK_MAIN_ERR:-0}" = 1 ]; then
+            echo "gh: internal server error (HTTP 500)" >&2
+            return 1
+          fi
+          printf '%s\n' "${MOCK_REMOTE_MAIN:-${MOCK_HEAD}}"
+          return 0
+          ;;
+        *"/git/ref/tags/"*)
+          if [ "${MOCK_TAG_ERR:-0}" = 1 ]; then
+            echo "gh: internal server error (HTTP 500)" >&2
+            return 1
+          fi
+          if [ "${MOCK_HAS_TAG:-0}" != 1 ]; then
+            echo "gh: Not Found (HTTP 404)" >&2
+            return 1
+          fi
+          case " $* " in
+            *" --jq "*)
+              printf '%s %s\n' "${MOCK_TAG_TYPE:-commit}" "${MOCK_TAG_REF_SHA:-${MOCK_TAG_SHA:-${MOCK_HEAD}}}"
+              ;;
+            *)
+              printf '%s\n' '{"ref":"refs/tags/mock"}'
+              ;;
+          esac
+          return 0
+          ;;
+        *"/git/tags/"*)
+          if [ "${MOCK_TAG_OBJECT_ERR:-0}" = 1 ]; then
+            echo "gh: internal server error (HTTP 500)" >&2
+            return 1
+          fi
+          printf '%s %s\n' "${MOCK_TAG_NEXT_TYPE:-commit}" "${MOCK_TAG_SHA:-${MOCK_HEAD}}"
+          return 0
+          ;;
+        *)
+          echo "unexpected gh api: $*" >&2
+          return 1
+          ;;
+      esac
       ;;
     release)
       if [ "${MOCK_REL_ERR:-0}" = 1 ]; then
@@ -106,15 +137,72 @@ gh() {
 }
 
 git() {
-  if [ "${1:-}" = "show" ] && [ "${2:-}" = "HEAD:dist/latest.txt" ]; then
-    if [ -n "${MOCK_DIST:-}" ]; then
-      printf '%s\n' "${MOCK_DIST}"
+  case "${1:-}" in
+    show)
+      case "${2:-}" in
+        HEAD:dist/latest.txt)
+          if [ -n "${MOCK_DIST:-}" ]; then
+            printf '%s\n' "${MOCK_DIST}"
+            return 0
+          fi
+          return 1
+          ;;
+        *:generator/app/state.js)
+          case "${MOCK_STATE_MODE:-good}" in
+            good) printf "  var APP_VERSION = 'v%s';\n" "$MOCK_VERSION" ;;
+            bad) printf "  var APP_VERSION = 'v0.0.0';\n" ;;
+            comment) printf "  // var APP_VERSION = 'v%s';\n" "$MOCK_VERSION" ;;
+            *) return 1 ;;
+          esac
+          return 0
+          ;;
+        *:openwrt/Makefile)
+          case "${MOCK_MAKE_MODE:-good}" in
+            good) printf 'PKG_VERSION:=%s\n' "$MOCK_VERSION" ;;
+            bad) printf 'PKG_VERSION:=0.0.0\n' ;;
+            comment) printf '# PKG_VERSION:=%s\n' "$MOCK_VERSION" ;;
+            *) return 1 ;;
+          esac
+          return 0
+          ;;
+        *)
+          echo "unexpected git show: $*" >&2
+          return 1
+          ;;
+      esac
+      ;;
+    rev-parse)
+      if [ "${2:-}" = "HEAD" ]; then
+        if [ "${MOCK_HEAD_ERR:-0}" = 1 ]; then
+          echo "git rev-parse HEAD failed" >&2
+          return 1
+        fi
+        printf '%s\n' "${MOCK_HEAD}"
+        return 0
+      fi
+      echo "unexpected git rev-parse: $*" >&2
+      return 1
+      ;;
+    cat-file)
+      if [ "${MOCK_CATFILE_FAIL:-0}" = 1 ]; then
+        echo "not a valid object name" >&2
+        return 1
+      fi
       return 0
-    fi
-    return 1
-  fi
-  echo "unexpected git invocation: $*" >&2
-  return 1
+      ;;
+    merge-base)
+      if [ "${MOCK_NOT_ANCESTOR:-0}" = 1 ]; then return 1; fi
+      return 0
+      ;;
+    diff)
+      if [ "${MOCK_INSTALL_DIFF:-0}" = 1 ]; then return 1; fi
+      return 0
+      ;;
+    *)
+      echo "unexpected git invocation: $*" >&2
+      return 1
+      ;;
+  esac
 }
 '''
 
@@ -140,6 +228,9 @@ def main():
         [sys.executable, 'build.py', 'version'], cwd=ROOT, capture_output=True, text=True,
         encoding='utf-8', errors='replace', check=True).stdout.strip()
     tag = 'v' + version
+    mock_head = '1' * 40
+    tag_obj = '2' * 40
+    tag_commit = '3' * 40
     bash_dir = os.path.dirname(bash)
     base_env = os.environ.copy()
     base_env['PATH'] = bash_dir + os.pathsep + base_env.get('PATH', '')
@@ -156,7 +247,7 @@ def main():
     results = []
 
     def run(kind, force='false', dist='', has_tag=0, has_rel=0, core='none',
-            tag_err=0, rel_err=0):
+            tag_err=0, rel_err=0, **extra):
         out_path = Path(td) / ('out-' + kind + '-' + str(len(results)) + '.txt')
         env = base_env.copy()
         env.update({
@@ -168,7 +259,23 @@ def main():
             'MOCK_CORE_STATE': core,
             'MOCK_TAG_ERR': str(tag_err),
             'MOCK_REL_ERR': str(rel_err),
+            'MOCK_HEAD': mock_head,
+            'MOCK_REMOTE_MAIN': mock_head,
+            'MOCK_TAG_SHA': mock_head,
+            'MOCK_TAG_REF_SHA': mock_head,
+            'MOCK_TAG_TYPE': 'commit',
+            'MOCK_TAG_NEXT_TYPE': 'commit',
+            'MOCK_STATE_MODE': 'good',
+            'MOCK_MAKE_MODE': 'good',
+            'MOCK_HEAD_ERR': '0',
+            'MOCK_MAIN_ERR': '0',
+            'MOCK_TAG_OBJECT_ERR': '0',
+            'MOCK_CATFILE_FAIL': '0',
+            'MOCK_NOT_ANCESTOR': '0',
+            'MOCK_INSTALL_DIFF': '0',
         })
+        for k, v in extra.items():
+            env[k] = str(v)
         script = prepare if kind == 'prepare' else published
         proc = subprocess.run(
             [bash, '-s'], input=MOCK_PRELUDE + '\n' + script, cwd=ROOT, env=env,
@@ -233,6 +340,42 @@ def main():
                  dict(dist=tag, has_tag=1, has_rel=1, core='partial'), 0, 'true')
     prepare_case('仅 tag 存在的半发布 force=true → release=true 放行', 'true',
                  dict(dist='v0.0.0', has_tag=1, has_rel=0, core='none'), 0, 'true')
+
+    print('== prepare（force=true：HEAD 与已有 tag 恢复前置校验） ==')
+    prepare_case('HEAD 不等于远端 main tip → force=true 拒绝', 'true',
+                 dict(dist=tag, has_tag=0, has_rel=0, core='none',
+                      MOCK_REMOTE_MAIN='f' * 40), 1, None,
+                 ('不一致', '远端 main'))
+    prepare_case('远端 main 查询异常 → 显式失败', 'true',
+                 dict(dist=tag, has_tag=0, has_rel=0, core='none', MOCK_MAIN_ERR=1),
+                 1, None, ('读取远端 main',))
+    prepare_case('tag 不是 HEAD 祖先 → force=true 拒绝', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_NOT_ANCESTOR=1),
+                 1, None, ('祖先', '已存在 tag 不可移动'))
+    prepare_case('tag 的 state.js 版本不符 → force=true 拒绝', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_STATE_MODE='bad'),
+                 1, None, ('APP_VERSION', '已存在 tag 不可移动', mock_head))
+    prepare_case('tag 的 state.js 仅注释命中 → 拒绝（行首精确赋值）', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_STATE_MODE='comment'),
+                 1, None, ('APP_VERSION', '已存在 tag 不可移动'))
+    prepare_case('tag 的 Makefile 版本不符 → force=true 拒绝', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_MAKE_MODE='bad'),
+                 1, None, ('PKG_VERSION', '已存在 tag 不可移动'))
+    prepare_case('tag 的 Makefile 仅注释命中 → 拒绝（行首精确赋值）', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_MAKE_MODE='comment'),
+                 1, None, ('PKG_VERSION', '已存在 tag 不可移动'))
+    prepare_case('tag 的 install.sh 与 HEAD 不一致 → force=true 拒绝', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_INSTALL_DIFF=1),
+                 1, None, ('install.sh', '已存在 tag 不可移动'))
+    prepare_case('annotated tag 解引用服务错误 → 显式失败', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none',
+                      MOCK_TAG_TYPE='tag', MOCK_TAG_REF_SHA=tag_obj, MOCK_TAG_SHA=tag_commit,
+                      MOCK_TAG_OBJECT_ERR=1), 1, None,
+                 ('annotated tag 对象', '已存在 tag 不可移动', tag_obj))
+    prepare_case('annotated tag 解引用到合法 commit → release=true', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none',
+                      MOCK_TAG_TYPE='tag', MOCK_TAG_REF_SHA=tag_obj, MOCK_TAG_SHA=tag_commit),
+                 0, 'true', ('tag %s 指向 %s' % (tag, tag_commit), '校验通过'))
 
     print('== prepare（gh 查询异常必须显式失败） ==')
     prepare_case('tag 查询异常不当作不存在', 'false',

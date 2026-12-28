@@ -30,6 +30,8 @@ jobs:
       release: ${{ steps.v.outputs.release }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: v
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,6 +96,93 @@ jobs:
               echo "::error::v$V 尚未进入发布流程，不允许 force=true；正常发布请使用 force=false"
               exit 1
             fi
+
+            # 半发布恢复前置校验：HEAD 必须是远端 main 最新提交；已有 tag 必须指向当前
+            # main 历史中的版本正确 commit 且 install.sh 与 HEAD 一致，否则不建任何 Release。
+            if ! REMOTE_MAIN=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha' 2>"$ERR"); then
+              echo "::error::读取远端 main 最新提交失败：$(tr '\n' ' ' <"$ERR")"
+              exit 1
+            fi
+            if ! LOCAL_HEAD=$(git rev-parse HEAD 2>"$ERR"); then
+              echo "::error::读取本地 HEAD 失败：$(tr '\n' ' ' <"$ERR")"
+              exit 1
+            fi
+            if [ -z "$REMOTE_MAIN" ] || [ -z "$LOCAL_HEAD" ]; then
+              echo "::error::远端 main 或本地 HEAD 为空，禁止 force=true 恢复"
+              exit 1
+            fi
+            if [ "$LOCAL_HEAD" != "$REMOTE_MAIN" ]; then
+              echo "::error::本地 HEAD=$LOCAL_HEAD 与远端 main=$REMOTE_MAIN 不一致；禁止 force=true 恢复（防止选错分支或过期 commit），请同步 main 后重试"
+              exit 1
+            fi
+            echo "HEAD=$LOCAL_HEAD 与远端 main 一致"
+
+            if [ "$HAS_TAG" = 1 ]; then
+              TAG_SHA=""
+              tag_reject() {
+                echo "::error::tag $TAG 指向 ${TAG_SHA:-未知}：$1；已存在 tag 不可移动，禁止恢复并生成 Release，请递增 patch 发新版"
+                exit 1
+              }
+              if ! TAG_REF=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2>"$ERR"); then
+                tag_reject "读取 tag 引用失败：$(tr '\n' ' ' <"$ERR")"
+              fi
+              OBJ_TYPE=${TAG_REF%% *}
+              OBJ_SHA=${TAG_REF#* }
+              if [ -z "$OBJ_TYPE" ] || [ -z "$OBJ_SHA" ] || [ "$OBJ_SHA" = "$TAG_REF" ]; then
+                tag_reject "tag 引用输出无法解析：$TAG_REF"
+              fi
+              depth=0
+              while [ "$OBJ_TYPE" = "tag" ]; do
+                TAG_SHA=$OBJ_SHA
+                depth=$((depth + 1))
+                if [ "$depth" -gt 10 ]; then
+                  tag_reject "annotated tag 解引用超过 10 层"
+                fi
+                if ! TAG_OBJ=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$OBJ_SHA" --jq '.object.type + " " + .object.sha' 2>"$ERR"); then
+                  tag_reject "读取 annotated tag 对象失败：$(tr '\n' ' ' <"$ERR")"
+                fi
+                OBJ_TYPE=${TAG_OBJ%% *}
+                OBJ_SHA=${TAG_OBJ#* }
+                if [ -z "$OBJ_TYPE" ] || [ -z "$OBJ_SHA" ] || [ "$OBJ_SHA" = "$TAG_OBJ" ]; then
+                  tag_reject "annotated tag 输出无法解析：$TAG_OBJ"
+                fi
+              done
+              if [ "$OBJ_TYPE" != "commit" ]; then
+                TAG_SHA=$OBJ_SHA
+                tag_reject "解引用得到类型 $OBJ_TYPE，不是 commit"
+              fi
+              TAG_SHA=$OBJ_SHA
+              if ! git cat-file -e "$TAG_SHA^{commit}" 2>"$ERR"; then
+                tag_reject "commit 不可读取（git cat-file -e 失败）：$(tr '\n' ' ' <"$ERR")"
+              fi
+              if ! git merge-base --is-ancestor "$TAG_SHA" HEAD 2>"$ERR"; then
+                tag_reject "不是当前 main 历史中 HEAD 的祖先（tag 必须在当前 main 历史中）"
+              fi
+              if ! TAG_STATE=$(git show "$TAG_SHA:generator/app/state.js" 2>"$ERR"); then
+                tag_reject "读取 generator/app/state.js 失败：$(tr '\n' ' ' <"$ERR")"
+              fi
+              if ! printf '%s\n' "$TAG_STATE" | grep -Eq "^[[:space:]]*var[[:space:]]+APP_VERSION[[:space:]]*=[[:space:]]*'v${V}';?[[:space:]]*$"; then
+                tag_reject "generator/app/state.js 的 APP_VERSION 不是 v$V"
+              fi
+              if ! TAG_MK=$(git show "$TAG_SHA:openwrt/Makefile" 2>"$ERR"); then
+                tag_reject "读取 openwrt/Makefile 失败：$(tr '\n' ' ' <"$ERR")"
+              fi
+              if ! printf '%s\n' "$TAG_MK" | grep -Eq "^[[:space:]]*PKG_VERSION[[:space:]]*:=[[:space:]]*${V}[[:space:]]*$"; then
+                tag_reject "openwrt/Makefile 的 PKG_VERSION 不是 $V"
+              fi
+              if git diff --quiet "$TAG_SHA" HEAD -- install.sh 2>"$ERR"; then
+                :
+              else
+                rc=$?
+                if [ "$rc" -eq 1 ]; then
+                  tag_reject "install.sh 与 HEAD 不一致"
+                else
+                  tag_reject "git diff install.sh 执行失败（rc=$rc）：$(tr '\n' ' ' <"$ERR")"
+                fi
+              fi
+              echo "tag $TAG 指向 $TAG_SHA：版本、祖先关系与 install.sh 校验通过"
+            fi
+
             echo "release=true" >> "$GITHUB_OUTPUT"
             echo "半发布状态：按用户同意的 force=true 补齐 v$V（dist=${DIST:-无}）"
           else
@@ -122,10 +211,29 @@ jobs:
       - name: 生成器单测
         working-directory: generator
         run: bun test tests/unit
+      - name: 生成 kit 冒烟
+        working-directory: generator
+        env:
+          KIT_NO_PUBLISH: '1'
+        run: |
+          bun scripts/make-router-kit.mjs /tmp/mihomo-deploy
+          test -f /tmp/mihomo-deploy/mihomo-deploy.tar.gz
+          test -f /tmp/mihomo-deploy/mihomo-deploy.zip
+      - name: Worker 反代白名单
+        run: node worker/test.mjs
       - name: 静态检查（shell / 语法 / 文档 / 锁 / 环境）
         run: |
           # 走统一脚本：16 个 shell 全覆盖（以后加文件不用改 CI）
           sh tools/check-shell.sh
+          # 与 ci.yml test job 对齐：shell 语法与核心回归
+          sh -n generator/deploy/mihomo-sub
+          sh generator/tests/cgi/subscription.test.sh
+          sh tests/test_core_rollback.sh
+          # A4：core_alive 真实 /proc 回归，起真进程，不写桩
+          sh tests/test_core_alive.sh
+          sh tests/test_b1_fixes.sh
+          # P1-E 证据套件：C-4 双轨、DoH 证书；P1-6 抓包需 P1E_NET=1，CI 默认不开启
+          sh tests/test_p1e_c4_tls.sh
           # 发出去的四个前端文件必须能过语法检查
           node --check package/www/luci-static/resources/mtun-xd/common.js
           node --check package/www/luci-static/resources/view/mtun-xd/panel.js
@@ -137,10 +245,24 @@ jobs:
           python3 tools/sync-lock.py --check
           sh tools/check-test-env.sh
           git diff --check
+      - name: P1-0 环境预检（rootfs）
+        # 先把「镜像能拉、jsonfilter/awk/wc 都在」验掉，避免主测试因缺工具 exit 3
+        # 被误读成脚本缺陷。这一 step 红就是环境问题。
+        run: |
+          docker run --rm openwrt/rootfs:x86_64-24.10.8 \
+            sh -c 'command -v jsonfilter && command -v wc && command -v awk && echo ENV_OK'
+      - name: P1-0 DoH 校验（目标解析器环境）
+        # jsonfilter 只有 OpenWrt 有，Ubuntu 上跑本测试会 SKIP（退出码 3）。
+        # 这里进官方 rootfs 跑一次，保证校验逻辑在真实 busybox + jsonfilter 上被执行。
+        # 脚本在无解析器时以 3 退出，因此这一步不能是「跳过也算过」。
+        run: |
+          docker run --rm -v "$PWD":/w -w /w openwrt/rootfs:x86_64-24.10.8 \
+            sh -c 'cd /w && sh tests/test_p1_doh_validate.sh'
       - name: 兼容与并发回归
         run: |
           sh tests/test_compat_env.sh
           sh tests/test_apply_revision.sh
+          sh tests/test_apply_net.sh
       - name: 发布状态机回归
         # prepare（force/锁定/半发布）与 published_check 的本地 mock gh/git 回归
         run: python3 tests/test_release_gates.py

@@ -60,13 +60,13 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
 
 1. 按 SemVer 选择版本，更新 `APP_VERSION`、`PKG_VERSION`、`CHANGELOG.md`、README/docs 中的版本或测试计数。
 2. 在同一 source release commit 中提交源码、文档与测试；**不包含 `dist/`**，**不建 tag、不建 Release、不传附件**。
-3. 完成本地发布前门禁（见下方）。
+3. 记录 Git 基线（`main`、`HEAD`、`origin/main`、工作区状态）与历史基线（全量 tag→SHA、上一正式 Release 正文 SHA/资产 digest、dist 快照）到 `/tmp`（不进仓库）；完成本地发布前门禁（见下方）。
 4. `git push origin main` 触发 release workflow。
 
 ### CI 职责（`.github/workflows/release.yml`）
 
-1. **准备（`prepare` / 查版本）**：从 `python3 build.py version` 取唯一版本号，并查询 `DIST`（`HEAD:dist/latest.txt`）、`HAS_TAG`（`git/ref/tags/v$V`）、`HAS_REL`（`gh release view`）、`CORE_OK`（两个核心包附件齐全）；定义 `LOCKED = HAS_TAG && HAS_REL && CORE_OK`。`force=false`：全新 → `release=true`；仅当 `DIST == v$V` 且 `LOCKED` → `release=false` 跳过；其余半发布或本地抢跑（含 `LOCKED` 但 dist 未同步）→ 直接失败；`force=true`（须用户明确同意）：LOCKED 或全新未进入发布流程 → 直接失败，其余未锁定半发布 → `release=true`。`gh` 查询仅把明确 404 当不存在，其他错误显式失败。
-2. **测试（`test`）**：生成器单测、shell/前端语法、YAML/复制完整性、文档一致性、共享锁同步、测试环境自检、兼容模拟、revision 并发回归、发布状态机回归、打包自检、测试后工作区洁净。
+1. **准备（`prepare` / 查版本）**：从 `python3 build.py version` 取唯一版本号，并查询 `DIST`（`HEAD:dist/latest.txt`）、`HAS_TAG`（`git/ref/tags/v$V`）、`HAS_REL`（`gh release view`）、`CORE_OK`（两个核心包附件齐全）；定义 `LOCKED = HAS_TAG && HAS_REL && CORE_OK`。`force=false`：全新 → `release=true`；仅当 `DIST == v$V` 且 `LOCKED` → `release=false` 跳过；其余半发布或本地抢跑（含 `LOCKED` 但 dist 未同步）→ 直接失败；`force=true`（须用户明确同意）：LOCKED 或全新未进入发布流程 → 直接失败。其余未锁定半发布在写 `release=true` 前还须通过：`HEAD == 远端 main 最新 commit`；若 `HAS_TAG=1`，prepare checkout 使用 `fetch-depth: 0`，解析 tag（annotated tag 递归解引用）到 commit，确认 commit 可读、是 HEAD 祖先、tag 处 `APP_VERSION`/`PKG_VERSION` 行首精确正确且 `install.sh` 与 HEAD 一致；任一失败在 prepare exit 1，不建任何 Release/产物。`gh` 查询仅把明确 404 当不存在，其他错误显式失败。
+2. **测试（`test`）**：自含 `ci.yml` test job 的全部必跑项：生成器单测、kit 冒烟、worker 反代白名单、shell/前端语法、core rollback/alive、b1、P1E、rootfs 预检与 DoH、发布状态机回归、打包自检；另含 YAML/复制完整性、文档一致性、共享锁同步、测试环境自检、兼容模拟、revision/apply-net 回归、测试后工作区洁净。`test_package.py` 出现 `SKIP:` 不得算通过；CI→release 必跑项由静态断言同步。
 3. **构建（`build-ipk` / `build-apk`）**：并行生成当前版本 IPK 与 APK 并上传 artifact。
 4. **已发布检查（`published_check`）**：tag 不存在 → `skip=false`；tag + Release + 两个核心包齐全 → `skip=true`；tag 存在但 Release 缺失或核心包不全时：非 `force` 报错退出，`force=true` 时 `skip=false` 允许补缺；不引导人工创建 tag/Release。
 5. **发布（`publish`）**，必须按顺序通过：
@@ -81,9 +81,9 @@ apk-tools 不接受 SemVer 的 `-` 预发布写法，APK 包内部版本按以�
    9. `force` 专属：正文 SHA（只核对）、附件列表、核心包 SHA-256 与 GitHub asset digest（空则下载实算）对账；已有同名附件摘要不一致失败
    10. **CF 线上对账（无条件）**：`python3 tools/check-cf-release.py --version "v$VERSION" --timeout 300 --interval 10`，轮询 `latest.txt`、`SHA256SUMS`、全部 SemVer 核心包与 `install.sh`
    11. Telegram 通知
-6. **发布后验收**：`git pull --ff-only` 同步 bot 的 `dist: vX.Y.Z`；核对 dist、Release/tag、旧版本未变、CF 与 genkit 同源，并记录 dist commit 与 workflow run。
+6. **发布后验收**：`git pull --ff-only` 同步 bot 的 `dist: vX.Y.Z`；核对 dist、Release/tag、旧版本未变、CF 与 genkit 同源，并记录 dist commit 与 workflow run。真机验收按改动范围执行（安装、升级、卸载、包脚本、LuCI 页面、配置工具/配置生成、80 端口路由或运行时行为），未验证项如实注明，不把未执行写成通过。
 
-**发布失败与 `force`：** 第 5 步 4–6 任一闸门失败时不得提交 dist、不得建 Release；已发布 tag/Release 永不改写。仅尚未锁定的半发布状态（tag + Release + 两个核心包未齐全）可在用户明确同意后使用 `workflow_dispatch(force=true)`，只补缺、不覆盖；已完整发布版本会在 `prepare` 直接拒绝 `force=true`，只能发新 patch；全新未进入发布流程也禁止 `force=true`。CF 对账失败但 Release/tag/核心包已齐时，不用 force，也不要在 GitHub 页面用「Re-run failed jobs」重跑整个 publish；改用只读 `python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 复查并排查 CF 缓存/回源，制品有错则发新 patch。详见手册第 6 节。
+**发布失败与 `force`：** 第 5 步 4–6 任一闸门失败时不得提交 dist、不得建 Release；已发布 tag/Release 永不改写。仅尚未锁定的半发布状态（tag + Release + 两个核心包未齐全）可在用户明确同意后使用 `workflow_dispatch(force=true)`，只补缺、不覆盖；已完整发布版本会在 `prepare` 直接拒绝 `force=true`，只能发新 patch；全新未进入发布流程也禁止 `force=true`。已有 tag 的恢复必须在 `prepare` 通过 `HEAD == 远端 main`、tag 祖先/版本/`install.sh` 校验，不合格在创建任何 Release/产物前直接失败。CF 对账失败但 Release/tag/核心包已齐时，不用 force，也不要在 GitHub 页面用「Re-run failed jobs」重跑整个 publish；改用只读 `python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 复查并排查 CF 缓存/回源，制品有错则发新 patch。`release.yml` 使用 `concurrency.group: release-main`、`cancel-in-progress: false`，同一时刻只跑一个发布流程；运行中的 Release workflow 禁止手动 Cancel（GitHub 页面或 `gh run cancel`），确需中止须先获用户明确同意并记录状态。详见手册第 6 节。
 
 **滚动 kit 不属于正式发版：** 本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 验证，禁止单独提交半更新 `dist/index.html` / `SHA256SUMS`；滚动 genkit + dist 必须单独获得用户授权并同批原子更新。详见手册第 7 节。
 

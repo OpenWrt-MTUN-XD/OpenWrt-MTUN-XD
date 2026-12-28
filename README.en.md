@@ -31,7 +31,7 @@ predictable behaviour.
 - **Auditable config** — deterministic key order and diff-friendly output, easy to review and roll back.
 - **Clear boundaries** — does not restart the core or delete files without user approval (except the WAN address-set repair fallback); control stays with the user.
 - **Restrained defaults** — ad blocking is off by default; no unnecessary runtime variables.
-- **Reliable deployment** — GEO data is pre-installed, reducing reliance on internet access during the first startup.
+- **Reliable deployment** — GEO data is pre-installed, reducing reliance on internet access during the first startup; the core checks for GEO updates every 24 hours and replaces files only when the content changes.
 - **Verifiable quality** — 316 self-checks and Golden baselines help verify changes.
 - **User-controlled node sources** — no subscription hosting or automatic fetching; the node source stays in your hands.
 

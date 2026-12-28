@@ -160,7 +160,7 @@ The buttons in the maintenance centre map to these commands (core → dashboard 
 | --- | --- | --- |
 | Update core | `/usr/sbin/mtun-xd core` | core binary only |
 | Update dashboard | `/usr/sbin/mtun-xd ui` | dashboard static files only |
-| Update suite | `/usr/sbin/mtun-xd console` | reinstall the package and run deployment: update the dashboard and config tool when newer versions are available, and install GEO data if missing; **never updates an existing core**, never touches `config.yaml` |
+| Update suite | `/usr/sbin/mtun-xd console` | updates only the suite package (ipk/apk files) plus runtime alignment: rewrites the panel bootstrap config `.config.js` (seed-panel), restores port-80 mapping as needed (expose ensure), and updates the config tool to the latest version (tool); **never updates the core, the MetaCubeXD dashboard static files, or GEO data**, and never touches `config.yaml` |
 
 The start/stop control at the top is a single 30px-tall capsule button with a status dot: while running, a green button shows "Stop ● Service" with a red dot; when stopped, a gray button shows "Start ● Service" with a blue dot; it is locked during updates and restored to the actual state afterwards.
 

@@ -153,7 +153,7 @@ opkg install /tmp/luci-app-mtun-xd_*.ipk
 | --- | --- | --- |
 | 更新核心 | `/usr/sbin/mtun-xd core` | 只更新核心二进制 |
 | 更新面板 | `/usr/sbin/mtun-xd ui` | 只换面板静态文件 |
-| 更新套件 | `/usr/sbin/mtun-xd console` | 重装套件包并跑部署流程：面板/配置工具有新版就对齐、GEO 缺失补装；**不更新已有核心**、不动 `config.yaml` |
+| 更新套件 | `/usr/sbin/mtun-xd console` | 仅更新套件包（ipk/apk 内文件）并做收尾对齐：重写面板接入配置 `.config.js`（seed-panel）、按需恢复 80 端口映射（expose ensure）、对齐最新配置工具（tool）；**不更新核心、不更新 MetaCubeXD 面板静态文件、不补装 GEO**，不动 `config.yaml` |
 
 顶部是一个 30px 高胶囊启停按钮，带状态小圆点：运行中时绿色按钮显示「停止 ● 服务」（红点），已停止时灰色按钮显示「启动 ● 服务」（蓝点）；升级期间会锁定，结束后按实际状态恢复。
 

@@ -6,13 +6,14 @@
 
     python3 tests/test_package.py            # 造一遍 + 检
     python3 tests/test_package.py --no-build # 用现有的包检（CI 里已经造过时）
+    python3 tests/test_package.py --strict   # 严格模式：任何 SKIP 直接失败（可配合 --no-build）
 
 查的都是只有上机才暴露、本地 CI 一直绿的那类事：control 字段 / 版本号跟生成器一致、
 三页 js 文件名带「版本 + 内容指纹」且 menu.d 指的路径真实存在、common_<版本>_<指纹>.js 在、
 shell 脚本带执行位、目录条目齐全（opkg 不建父目录）、postinst / prerm 是 0755、
 同样源码连造两次字节一致、install.sh 不写死包版本号。
 
-退出码：0 全过；1 有失败项（逐条打出来）。
+退出码：0 全过；1 有失败项（逐条打出来）或严格模式下出现 SKIP。
 """
 import hashlib
 import io
@@ -31,6 +32,7 @@ ARCH = 'all'
 
 fails = []
 notes = []
+STRICT_MODE = False
 
 
 def check(cond, msg, detail=''):
@@ -41,7 +43,10 @@ def check(cond, msg, detail=''):
 
 
 def skip(msg):
-    """环境不具备时的明确跳过：打印但绝不计入通过数。"""
+    """环境不具备时的明确跳过：打印但绝不计入通过数；严格模式直接失败。"""
+    if STRICT_MODE:
+        print('✘ 严格模式禁止 SKIP: ' + msg)
+        raise SystemExit(1)
     print('  - SKIP: ' + msg)
 
 
@@ -66,7 +71,10 @@ def tar_members(tf):
 
 
 def main():
+    global STRICT_MODE
     no_build = '--no-build' in sys.argv
+    STRICT_MODE = ('--strict' in sys.argv
+                   or os.environ.get('PACKAGE_CHECK_STRICT', '') == '1')
     ver = generator_version()
     ipk = os.path.join(ROOT, '%s_%s_%s.ipk' % (NAME, ver, ARCH))
 
@@ -1469,6 +1477,7 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
         + re.findall(r'generator/tests/[A-Za-z0-9_./-]+\.sh', ci_test_job)
         + re.findall(r'worker/test\.mjs', ci_test_job)
         + re.findall(r'scripts/make-router-kit\.mjs', ci_test_job)
+        + re.findall(r'tests/test_[A-Za-z0-9_]+\.py', ci_test_job)
     ))
     check(bool(ci_test_job) and bool(rel_test_job) and bool(ci_entries)
           and all(e in rel_test_job for e in ci_entries)

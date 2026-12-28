@@ -195,8 +195,29 @@ git() {
       return 0
       ;;
     diff)
-      if [ "${MOCK_INSTALL_DIFF:-0}" = 1 ]; then return 1; fi
-      return 0
+      case " $* " in
+        *" -- install.sh "*)
+          if [ "${MOCK_INSTALL_DIFF:-0}" = 1 ]; then
+            echo "mock: install.sh differs from HEAD" >&2
+            return 1
+          fi
+          return 0
+          ;;
+        *" :!dist "*)
+          if [ "${MOCK_SRC_DIFF_ERR:-0}" = 1 ]; then
+            echo "fatal: mock non-dist source-tree diff error" >&2
+            return 2
+          fi
+          if [ "${MOCK_SRC_DIFF:-0}" = 1 ]; then
+            return 1
+          fi
+          return 0
+          ;;
+        *)
+          echo "unexpected git diff: $*" >&2
+          return 2
+          ;;
+      esac
       ;;
     *)
       echo "unexpected git invocation: $*" >&2
@@ -273,6 +294,8 @@ def main():
             'MOCK_CATFILE_FAIL': '0',
             'MOCK_NOT_ANCESTOR': '0',
             'MOCK_INSTALL_DIFF': '0',
+            'MOCK_SRC_DIFF': '0',
+            'MOCK_SRC_DIFF_ERR': '0',
         })
         for k, v in extra.items():
             env[k] = str(v)
@@ -367,6 +390,12 @@ def main():
     prepare_case('tag 的 install.sh 与 HEAD 不一致 → force=true 拒绝', 'true',
                  dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_INSTALL_DIFF=1),
                  1, None, ('install.sh', '已存在 tag 不可移动'))
+    prepare_case('tag 的非 dist 源码树与 HEAD 不一致 → force=true 拒绝且不写 release=true', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none', MOCK_SRC_DIFF=1),
+                 1, None, ('非 dist 源码树', '不可复现', '禁止补发', '已存在 tag 不可移动'))
+    prepare_case('tag 的非 dist 源码树与 HEAD 一致 → 正常放行', 'true',
+                 dict(dist=tag, has_tag=1, has_rel=0, core='none'),
+                 0, 'true', ('非 dist 源码树校验通过',))
     prepare_case('annotated tag 解引用服务错误 → 显式失败', 'true',
                  dict(dist=tag, has_tag=1, has_rel=0, core='none',
                       MOCK_TAG_TYPE='tag', MOCK_TAG_REF_SHA=tag_obj, MOCK_TAG_SHA=tag_commit,

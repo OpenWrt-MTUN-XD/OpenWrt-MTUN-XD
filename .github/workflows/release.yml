@@ -180,7 +180,21 @@ jobs:
                   tag_reject "git diff install.sh 执行失败（rc=$rc）：$(tr '\n' ' ' <"$ERR")"
                 fi
               fi
-              echo "tag $TAG 指向 $TAG_SHA：版本、祖先关系与 install.sh 校验通过"
+              # 正常新发时 tag 由 GitHub 指向尚未生成的 bot dist commit；dist: commit 只改
+              # dist/，因此要求 tag 与 HEAD 的非 dist 源码树完全一致，而不是要求 tag 必须
+              # 等于 dist commit。非 dist 树一致才能保证 install.sh、openwrt 包与 generator
+              # 构建输入可复现；不能因为 dist/ 的预期差异放行源码漂移。
+              if git diff --quiet "$TAG_SHA" HEAD -- . ':!dist' 2>"$ERR"; then
+                :
+              else
+                rc=$?
+                if [ "$rc" -eq 1 ]; then
+                  tag_reject "tag 对应的非 dist 源码树与当前 HEAD 不一致，不可复现，禁止补发；请递增 patch 发新版本"
+                else
+                  tag_reject "git diff 非 dist 源码树执行失败（rc=$rc）：$(tr '\n' ' ' <"$ERR")"
+                fi
+              fi
+              echo "tag $TAG 指向 $TAG_SHA：版本、祖先关系、install.sh 与非 dist 源码树校验通过"
             fi
 
             echo "release=true" >> "$GITHUB_OUTPUT"
@@ -266,9 +280,12 @@ jobs:
       - name: 发布状态机回归
         # prepare（force/锁定/半发布）与 published_check 的本地 mock gh/git 回归
         run: python3 tests/test_release_gates.py
+      - name: 发布基线回归
+        # 纯离线 mock：本地 HTTP + 临时 git 仓库，不访问真实 GitHub
+        run: python3 tests/test_release_baseline.py
       - name: 打包自检
         # 发版前先造一遍 ipk 逐项验（见 tests/test_package.py）—— 包坏了别等用户装的时候才发现
-        run: python3 tests/test_package.py
+        run: python3 tests/test_package.py --strict
       - name: 测试后工作区洁净
         run: |
           if [ -n "$(git status --porcelain)" ]; then

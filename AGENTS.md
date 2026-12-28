@@ -68,13 +68,16 @@ MTUN-XD 是一个 OpenWrt / iStoreOS 管理套件，把以下内容整合进 LuC
 cd generator
 bun test tests/unit
 
-# 打包 + 可复现性 + 安装脚本自检
+# 打包 + 可复现性 + 安装脚本自检（发版门禁用 --strict：任何 SKIP 直接失败，完整全部项且 0 SKIP 才算通过）
 cd ..
 $env:SUITE_DESKTOP=$env:TEMP
-python tests/test_package.py
+python tests/test_package.py --strict
 
 # 只检查现有包
 python tests/test_package.py --no-build
+
+# 发布基线快照 / 历史对账离线回归（不访问真实 GitHub）
+python tests/test_release_baseline.py
 
 # 版本
 python build.py version
@@ -98,6 +101,8 @@ sh tools/check-kit-sync.sh           # kit 与 dist/ 同源
 sh tools/check-shell.sh              # 全部 shell 脚本语法
 git diff --check
 ```
+
+发版门禁分两类：**A 类本地跨平台必跑**（§2 A 块；除 `check-test-env.sh` 与 `P1E_NET!=1` 抓包信息项外无 SKIP 例外，`test_package.py --strict` 必须 0 SKIP）；**B 类 Linux / CI 必跑**（`subscription.test.sh`、`core_rollback`、`core_alive`、`b1_fixes`、`p1e_c4_tls`、`test_p1_doh_validate.sh` 与 rootfs 两条 Docker 命令），全部由 `ci.yml` / `release.yml` 的 `test` job 在 `ubuntu-latest` 强制执行，**CI 未全过一律禁止发版**。B 类本地仅在 Linux / WSL（含真实 `python3` 与所需工具）或有 Docker 的环境执行，**原生 Windows Git Bash 不作本地必跑**（实测 `subscription.test.sh` 与 `test_p1e_c4_tls.sh` 会因 WindowsApps `python3` 占位 stub 启动失败）；本地未执行时记录「B 类 Linux 套件未在本地执行，以 CI test 通过为准」，不得写成已通过，也不得用手工临时 `python3` shim 拼凑结果代替正式 CI。本地 A 类通过不代替 CI，CI 通过不代替真机验收。
 
 ## 修改纪律
 
@@ -216,11 +221,11 @@ git diff --check
 
 - 正式发版的 kit 由 release workflow 一条链生成：`make-router-kit`（`KIT_PUBLISH=1`，并发发布 genkit）→ `build.py kit` → `build.py dist` → dist 自洽硬闸门 → `check-kit-dist` → `check-kit-sync` → 提交 dist → Release；不得只更新 genkit 或 dist 一边。
 - 配置工具包的滚动 release 在独立仓库 `OpenWrt-MTUN-XD/genkit`（tag `genkit`）；主仓库 Release 只放正式版本。
-- **滚动 kit 不属于正式发版**：不更新 `APP_VERSION` / `PKG_VERSION`，不产生主仓库 tag/Release。确需滚动更新 genkit + dist 时，必须**单独获得用户明确授权**，由受控流程同批原子更新两者并通过全部闸门；不得只改一边或提交半更新 `dist/index.html` / `SHA256SUMS`。无法原子更新时改走正式 patch 发版。
+- **滚动 kit 不属于正式发版**：不更新 `APP_VERSION` / `PKG_VERSION`，不产生主仓库 tag/Release。确需滚动更新 genkit + dist 时，必须**单独获得用户明确授权**：同一受控批次（记录批次标识，主仓库可用 workflow run ID 或自定义批次号）内先后完成 genkit 与 dist 全量更新并逐项对账；跨仓库不具备技术上的绝对原子事务，任一侧失败或未完成对账均不得宣布完成，必须保留批次标识、已完成步骤与恢复记录，按手册恢复流程处理。不得只改一边或提交半更新 `dist/index.html` / `SHA256SUMS`；必要时改走正式 patch 发版。
 - **本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 目录做验证**；`build.py dist` 固定写入仓库 `dist/`，**本地禁止运行**。禁止把 `build.py kit` 指向仓库 `dist/` 后提交，禁止手工把 kit 复制进 `dist/`，禁止单独提交 `dist/index.html` 或 `SHA256SUMS` 的部分更新。仓库 `dist/` 只能由 release workflow 在完整闸门通过后提交。
 - CI 的 test job 不做「源码 vs dist」kit 闸门；该闸门只在 publish 内（fresh kit 对刚生成的 dist）执行。kit 字节受 zlib 等环境影响，本地与 CI 产物不保证逐字节一致，跨环境核对以 CI 产物为准。
 - kit 内文本只允许 LF；版本戳与内容指纹必须稳定；打包末尾保留 `\r` 断言兜底。
-- 正式发布 `tag` 只承诺复现 `install.sh` 与两种包，不承诺复现 kit；`dist/` 里的 kit 随发布更新，不随旧 tag 冻结。
+- 正式发布 `tag` 承诺复现非 dist 源码树（`install.sh`、两种包与 generator 构建输入），不冻结 `dist/` 里的 kit；kit 随发布更新，不随旧 tag 冻结。
 
 ## 下载与安全
 
@@ -274,6 +279,8 @@ HAProxy 方案必须：
 
 触发范围：安装、升级、卸载、包脚本、LuCI 页面、配置工具/配置生成、80 端口路由或运行时行为；按改动范围执行对应测试设备验收，未验证项如实注明，不把未执行写成通过。
 
+未验证项必须逐项记录：发布记录「真机未验证项」不得留空（无则写「无」），不得以「未验证」或空白替代。
+
 真机变更前后至少记录：
 
 - 固件发行版和 revision
@@ -304,14 +311,16 @@ HAProxy 方案必须：
 **唯一权威执行手册：`docs/RELEASE-CHECKLIST.md`**（逐项命令、闸门顺序、失败处理与发布记录模板均以它为准）。以下只列摘要与高风险约束。
 
 1. 只有用户明确说「发」才更新版本号。按 SemVer 更新 `APP_VERSION`（`vX.Y.Z`，无 +build）、`PKG_VERSION`（`X.Y.Z`）、`CHANGELOG.md` 及相关版本/测试计数，写入同一个 **source release commit**；本地 release commit **不带 `dist/`**，不改写历史 tag。
-2. 完成 RELEASE-CHECKLIST 第 2 节本地门禁。本地不生成/修改仓库 `dist/`、不建 tag、不建 Release、不传附件；不手动 `git tag` / `git push --tags`。
-3. `git push origin main` → release.yml：`prepare`（版本 / LOCKED 判定 / force 边界 / HEAD 与已有 tag 前置校验）→ `test`（自含 ci.yml test job 全部必跑项）→ `build-ipk` / `build-apk` → `published_check`（半发布仅 force=true 可补缺）→ `publish`。
-4. `publish` 顺序：`make-router-kit`（并发 genkit）→ `build.py kit` → `build.py dist` → **dist 自洽硬闸门** → `check-kit-dist` → `check-kit-sync` → bot 提交 `dist: vX.Y.Z`（与 source release commit 分开的**第二次提交**）→ 建 tag / GitHub Release（已有 Release 只补缺失附件，不 PATCH/DELETE/重传同名附件）→ force 专属对账（正文 sha、附件列表、核心包 digest）→ **CF 线上对账（无条件）** → Telegram。提交前闸门失败不得提交 dist / 建 Release。
-5. 成功后 `git pull --ff-only` 同步 bot 的 `dist:` 提交；按 RELEASE-CHECKLIST 第 5 节核对 dist、Release/tag、旧版本未变、CF 与 genkit 同源，记录 dist commit 与 workflow run。
-6. 失败处理、`force`（仅未锁定半发布且用户明确同意；已完整发布/全新未进入在 `prepare` 拒绝）、滚动 kit 原子更新与发布记录模板以 RELEASE-CHECKLIST 第 6/7/8 节为准；已发布版本如需修复只能递增 patch。CF 对账失败但 Release/tag/核心包已齐时不要用 `force` 或「Re-run failed jobs」重跑整个 publish，改用只读 `check-cf-release.py` 复查，制品有错发新 patch。不要在 `dist/` 与 Release 不一致时宣称发布完成。
+2. 完成 RELEASE-CHECKLIST 第 2 节本地门禁：**A 类本地跨平台必跑**逐项执行并通过（含 `test_package.py --strict`、`test_release_baseline.py` 等）；**B 类 Linux / CI 套件**按第 2 节口径在 Linux / WSL / Docker 环境执行，原生 Windows Git Bash 不作本地必跑，未执行如实记录并以 CI test 全过为准。本地不生成/修改仓库 `dist/`、不建 tag、不建 Release、不传附件；不手动 `git tag` / `git push --tags`。发布前用 `tools/check-release-baseline.py snapshot` 把远端 tags、上一版 Release 六字段与 main 的 `dist/latest.txt` / `SHA256SUMS` 写入 `/tmp` 基线 JSON（不进仓库）。
+3. `git push origin main` → release.yml：`prepare`（版本 / LOCKED 判定 / force 边界 / HEAD 与已有 tag 前置校验，已有 tag 含非 dist 源码树一致性 `git diff --quiet "$TAG_SHA" HEAD -- . ':!dist'`）→ `test`（自含 ci.yml test job 全部必跑项，含 `test_package.py --strict` 与 `test_release_baseline.py`）→ `build-ipk` / `build-apk` → `published_check`（半发布仅 force=true 可补缺）→ `publish`。
+4. `publish` 顺序：`make-router-kit`（并发 genkit）→ `build.py kit` → `build.py dist` → **dist 自洽硬闸门** → `check-kit-dist` → `check-kit-sync` → bot 提交 `dist: vX.Y.Z`（与 source release commit 分开的**第二次提交**）→ 建 tag / GitHub Release（正常新发 tag 指向 bot dist commit，其非 dist 源码树与 source release commit 完全一致；已存在 tag 不移动，记录完整 commit SHA 并确认通过 prepare 非 dist 树校验；已有 Release 只补缺失附件，不 PATCH/DELETE/重传同名附件）→ force 专属对账（正文 sha、附件列表、核心包 digest）→ **CF 线上对账（无条件）** → Telegram。提交前闸门失败不得提交 dist / 建 Release。
+5. 成功后 `git pull --ff-only` 同步 bot 的 `dist:` 提交；按 RELEASE-CHECKLIST 第 5 节核对 dist、Release/tag、CF 与 genkit 同源；用 `python3 tools/check-release-baseline.py verify --baseline "$BASE/release-baseline.json" --new-tag vX.Y.Z` 自动核对历史 tag 零变动、上一版 Release 六字段零变动、main `latest.txt` 与基线版本保留包（成功打印「✔ 历史 tag、上一版 Release 与保留 dist 包对账通过」并 exit 0）；记录 dist commit、workflow run 与发布批次标识。
+6. 失败处理、`force`（仅未锁定半发布且用户明确同意；已完整发布/全新未进入在 `prepare` 拒绝）、滚动 kit 受控批次（跨仓库非原子，见第 7 节）与发布记录模板以 RELEASE-CHECKLIST 第 6/7/8 节为准；已发布版本如需修复只能递增 patch。CF 对账失败但 Release/tag/核心包已齐时不要用 `force` 或「Re-run failed jobs」重跑整个 publish，改用只读 `check-cf-release.py` 复查，制品有错发新 patch。不要在 `dist/` 与 Release 不一致时宣称发布完成。
 
-- `force=true` 的未锁定半发布在写 `release=true` 前必须通过 prepare 的 Git/tag 前置校验：HEAD == 远端 main；已有 tag 需解引用到 commit、commit 可读、是 HEAD 祖先、tag 处 `APP_VERSION` / `PKG_VERSION` 精确正确且 `install.sh` 与 HEAD 一致；任一失败在创建任何 Release/产物前 exit 1。
-- `release.yml` test job 自含 `ci.yml` test job 的全部必跑项（kit 冒烟、worker、shell/core 回归、rootfs DoH 等），由 `tests/test_package.py` 的 CI→release 静态断言同步；`test_package.py` 出现 `SKIP:` 不得算必跑通过；本地通过不代替 CI，CI 通过不代替真机验收。运行中的 Release workflow 禁止手动 Cancel，确需中止先获用户明确同意并记录状态。
+- `force=true` 的未锁定半发布在写 `release=true` 前必须通过 prepare 的 Git/tag 前置校验：HEAD == 远端 main；已有 tag 需解引用到 commit、commit 可读、是 HEAD 祖先、tag 处 `APP_VERSION` / `PKG_VERSION` 精确正确、`install.sh` 与 HEAD 一致，并通过严格非 dist 源码树一致性 `git diff --quiet "$TAG_SHA" HEAD -- . ':!dist'`（返回 1 或 >1 均失败）；任一失败在创建任何 Release/产物前 exit 1。不要求 tag 等于尚未生成的 bot dist commit：正常 `dist: vX.Y.Z` 只改 `dist/`，非 dist/ 源码树一致即保证 `install.sh`、openwrt 包与 generator 构建输入完全可复现。
+- `release.yml` test job 自含 `ci.yml` test job 的全部必跑项（kit 冒烟、worker、shell/core 回归、apply_net、rootfs DoH、发布状态机与基线对账回归等），由 `tests/test_package.py` 的 CI→release 静态断言同步（匹配 `tests/test_*.py`，含 `tests/test_release_baseline.py`）；`python3 tests/test_package.py --strict` 下任何 `SKIP` 直接失败，`ubuntu-latest`（有 node/sh）必须 0 SKIP；本地通过不代替 CI，CI 通过不代替真机验收。
+- `release.yml` 使用 `concurrency.group: release-main`、`cancel-in-progress: false`：同一 group 最多同时存在 1 个运行中任务与 1 个排队任务；新 push 可能替换尚未开始运行的排队任务（不会替换正在运行的任务）；禁止上一个正式发版未完成前推送下一个 source release commit 或连续堆积发版提交；若排队任务被替换，须核对最终实际执行的 commit SHA 并写入发布记录。运行中的 Release workflow 禁止手动 Cancel（GitHub 页面或 `gh run cancel`），确需中止先获用户明确同意并记录状态。
+- `force` 授权与恢复前 tag 必须留痕：记录授权时间 / 原话摘要、恢复前 tag 完整 commit SHA（无 tag 填「不存在」）、`prepare` 非 dist 树校验结果；`force=false` 记「无（force=false）」。发布记录须填写实际测试 commit 与 `test_package --strict` 实际通过项数 / SKIP 数（必须为 0）、基线 JSON 路径、发布批次标识与真机未验证项（逐项列出，无则「无」，不得留空）。
 
 - 包格式先看魔数再拆，别按扩展名假设：
   - `.apk`（SDK 25.6 产出）为 apk v3，`ADBd` 魔数 + raw deflate，不是 tar.gz；版本读 `.PKGINFO` 的 `pkgver`。

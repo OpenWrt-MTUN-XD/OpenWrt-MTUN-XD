@@ -45,6 +45,7 @@ jobs:
           sh tests/test_b1_fixes.sh
           # P1-E 证据套件：C-4 双轨、DoH 证书；P1-6 抓包需 P1E_NET=1，CI 不开启
           sh tests/test_p1e_c4_tls.sh
+          sh tests/test_apply_net.sh
           # 发出去的四个前端文件必须能过语法检查
           node --check package/www/luci-static/resources/mtun-xd/common.js
           node --check package/www/luci-static/resources/view/mtun-xd/panel.js
@@ -69,10 +70,13 @@ jobs:
       - name: 发布状态机回归
         # 从 release.yml 提取真实 prepare / published_check shell，用 mock gh/git 验状态判定
         run: python3 tests/test_release_gates.py
+      - name: 发布基线回归
+        # 纯离线 mock：本地 HTTP + 临时 git 仓库，不访问真实 GitHub
+        run: python3 tests/test_release_baseline.py
       - name: 打包自检
         # 造一遍 ipk 再逐项验：control 字段、指纹文件名、menu.d 指向、执行位、
         # 目录条目、两次构建字节一致、install.sh 不再写死版本号 —— 全在 tests/test_package.py
-        run: python3 tests/test_package.py
+        run: python3 tests/test_package.py --strict
 
   build-ipk:
     name: 造 ipk

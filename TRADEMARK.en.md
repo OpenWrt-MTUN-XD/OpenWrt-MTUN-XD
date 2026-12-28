@@ -21,8 +21,8 @@ Official releases are distributed only through the following channels:
 The project's installation scripts include package digest verification (for suite packages; the core and dashboard are obtained from their respective upstream channels):
 
 - Download installation files only from the official channels above.
-- Verify the official SHA-256 after download. If the digest is missing or verification fails, installation is **refused**
-  (if you trust the source, you may explicitly set `MTUN_XD_ALLOW_UNVERIFIED=1` to skip verification, at your own risk).
+- Verify the official SHA-256 after download: if an official digest is obtained but the hash does not match (or no hashing tool is available), installation is always **refused** and cannot be skipped. Only when the **official digest cannot be fetched** is installation refused by default;
+  if you trust the source, you may explicitly set `MIHOMO_ALLOW_UNVERIFIED=1` (or the legacy `MTUN_XD_ALLOW_UNVERIFIED=1`) to skip only this missing-digest check, at your own risk.
 
 Any "same edition", "custom edition", "enhanced edition", or derivative installation package distributed through other websites, third-party repositories, or unofficial channels is not an official release of this project. Its origin, security, and future maintenance cannot be guaranteed by this project. Users should verify the source and assess the risks themselves.
 

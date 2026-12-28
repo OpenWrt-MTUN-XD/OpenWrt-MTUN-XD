@@ -25,13 +25,14 @@ ok() { printf '  ✔ %s\n' "$1"; PASS=$((PASS + 1)); }
 bad() { printf '  ✘ %s\n' "$1"; FAIL=$((FAIL + 1)); }
 assert_eq() { [ "$2" = "$3" ] && ok "$1" || bad "$1（got=$2 want=$3）"; }
 
-extract() { # extract <相对路径> <函数名>
+extract() { # extract <相对路径> <函数名> [输出名]
+    _ex_out=${3:-$2}
     awk -v fn="$2" '
         $0 ~ "^" fn "\\(\\)[ ]*\\{" { f = 1 }
         f { print }
         f && /^}$/ { exit }
-    ' "$ROOT/$1" > "$TMP/$2.fn"
-    [ -s "$TMP/$2.fn" ] || { echo "FAIL: 抽不到 $2（$1）" >&2; exit 1; }
+    ' "$ROOT/$1" > "$TMP/$_ex_out.fn"
+    [ -s "$TMP/$_ex_out.fn" ] || { echo "FAIL: 抽不到 $2（$1）" >&2; exit 1; }
 }
 
 extract package/usr/sbin/mtun-xd sha_file
@@ -338,13 +339,18 @@ sh -c ". '$TMP/functions.sh'; self_clean" "$TMP/keep-install.sh"
 [ -f "$TMP/keep-install.sh" ] && ok 'self_clean 不碰未知路径' \
     || bad 'self_clean 误删了未知路径'
 
-echo "== F. cfg_get YAML 引号转义与 scrub_stream 脱敏 =="
+echo "== F. cfg_get YAML 单行标量、转义与 scrub_stream / api_secret =="
 assert_cfg() {
     printf '%s\n' "$2" > "$TMP/cfg-case.yaml"
     _cfg_got=$(CFG="$TMP/cfg-case.yaml" sh -c ". '$TMP/functions.sh'; cfg_get '$3'")
     assert_eq "$1" "$_cfg_got" "$4"
 }
 assert_cfg 'cfg_get 不带引号标量' 'secret: abc123' secret 'abc123'
+assert_cfg 'cfg_get 不带引号保留内部空格' 'secret: abc def' secret 'abc def'
+assert_cfg 'cfg_get 不带引号多空格与注释' 'secret: abc  def  # comment' secret 'abc  def'
+assert_cfg 'cfg_get 不带引号遇空白注释截断' 'secret: abc # trailing' secret 'abc'
+assert_cfg 'cfg_get 不带引号保留 #hash' 'secret: abc#hash' secret 'abc#hash'
+assert_cfg 'cfg_get 不带引号保留 #hash 后注释' 'secret: abc#hash # comment' secret 'abc#hash'
 assert_cfg 'cfg_get 双引号含空格' 'secret: "abc def"' secret 'abc def'
 assert_cfg 'cfg_get 单引号含空格' "secret: 'abc def'" secret 'abc def'
 assert_cfg 'cfg_get 双引号解码反斜杠' 'secret: "abc\\def"' secret 'abc\def'
@@ -352,8 +358,24 @@ assert_cfg 'cfg_get 双引号解码转义引号' 'secret: "abc\"def"' secret 'ab
 assert_cfg 'cfg_get 单引号解码双单引号' "secret: 'abc''def'" secret "abc'def"
 assert_cfg 'cfg_get 双引号未闭合返回空' 'secret: "abc' secret ''
 assert_cfg 'cfg_get 单引号未闭合返回空' "secret: 'abc" secret ''
-assert_cfg 'cfg_get 不带引号遇空白注释截断' 'secret: abc # trailing' secret 'abc'
-assert_cfg 'cfg_get 不带引号保留 #hash' 'secret: abc#hash' secret 'abc#hash'
+assert_cfg 'cfg_get 块标量 | 返回空' 'secret: |' secret ''
+assert_cfg 'cfg_get 块标量 > 返回空' 'secret: >' secret ''
+assert_cfg 'cfg_get 双引号解码 \x41' 'secret: "\x41"' secret 'A'
+assert_cfg 'cfg_get 双引号解码 \u 中文' 'secret: "\u4e2d\u6587"' secret '中文'
+assert_cfg 'cfg_get 双引号解码 \U emoji' 'secret: "\U0001F600"' secret '😀'
+assert_cfg 'cfg_get 双引号解码制表符' 'secret: "a\tb"' secret "$(printf 'a\tb')"
+assert_cfg 'cfg_get 双引号解码换行' 'secret: "ab\ncd"' secret "$(printf 'ab\ncd')"
+assert_cfg 'cfg_get 双引号解码转义空格' 'secret: "a\ b"' secret 'a b'
+assert_cfg 'cfg_get 双引号解码转义斜杠' 'secret: "a\/b"' secret 'a/b'
+assert_cfg 'cfg_get 双引号解码控制转义' 'secret: "\a\b\v\f\r\e"' secret "$(printf '\007\010\013\014\015\033')"
+assert_cfg 'cfg_get 双引号解码 Unicode 标点转义' 'secret: "\N\_\L\P"' secret "$(printf '\302\205\302\240\342\200\250\342\200\251')"
+assert_cfg 'cfg_get 双引号非法转义返回空' 'secret: "a\q"' secret ''
+assert_cfg 'cfg_get 双引号非法代理码点返回空' 'secret: "\uD800"' secret ''
+assert_cfg 'cfg_get 双引号 NUL 转义返回空' 'secret: "a\0b"' secret ''
+assert_cfg 'cfg_get 双引号越界码点返回空' 'secret: "\U00110000"' secret ''
+_cfg_got=$(CFG="$TMP/no-such-config.yaml" sh -c ". '$TMP/functions.sh'; cfg_get secret")
+assert_eq 'cfg_get 配置文件缺失返回空' "$_cfg_got" ''
+assert_cfg 'cfg_get 无匹配返回空' 'other: x' secret ''
 
 assert_scrub() {
     printf '%s\n' "$2" > "$TMP/scrub.yaml"
@@ -366,6 +388,43 @@ assert_scrub 'scrub_stream 脱敏反斜杠 secret' 'secret: "abc\\def"' 'tool pw
     'got abc\def and tool pw here' 'got *** and *** here'
 assert_scrub 'scrub_stream 脱敏引号 secret' 'secret: "abc\"def"' 'tool pw' \
     'got abc"def and tool pw here' 'got *** and *** here'
+assert_scrub 'scrub_stream secret 为空只脱敏工具密码' 'secret: ""' 'tool pw' \
+    'keep tool pw and x' 'keep *** and x'
+assert_scrub 'scrub_stream 工具密码为空只脱敏 secret' 'secret: "alpha beta"' '' \
+    'secret alpha beta and tool' 'secret *** and tool'
+assert_scrub 'scrub_stream 两者为空原样直通' 'secret: ""' '' 'a b c' 'a b c'
+assert_scrub 'scrub_stream 同位置取较长匹配' 'secret: "abc"' 'abcdef' 'abcdef end' '*** end'
+
+printf '%s\n' 'secret: "ab\ncd"' > "$TMP/scrub.yaml"
+printf '%s\n' 'tool pw' > "$TMP/scrub-toolpass"
+_scrub_got=$(printf 'head ab\ncd tail\n' | CFG="$TMP/scrub.yaml" TOOLFILE="$TMP/scrub-toolpass" \
+    sh -c ". '$TMP/functions.sh'; scrub_stream")
+assert_eq 'scrub_stream 跨两行日志脱敏 secret' "$_scrub_got" 'head *** tail'
+
+printf '%s\n' 'secret: "unused"' > "$TMP/scrub.yaml"
+printf 'tool\npw\n' > "$TMP/scrub-toolpass"
+_scrub_got=$(printf 'head tool\npw tail\n' | CFG="$TMP/scrub.yaml" TOOLFILE="$TMP/scrub-toolpass" \
+    sh -c ". '$TMP/functions.sh'; scrub_stream")
+assert_eq 'scrub_stream 跨两行日志脱敏工具密码' "$_scrub_got" 'head *** tail'
+
+extract generator/deploy/mihomo-apply api_secret api_secret_apply
+extract generator/deploy/mihomo-sub api_secret api_secret_sub
+assert_api_secret() {
+    printf '%s\n' "$3" > "$TMP/api-secret.yaml"
+    if [ "$2" = apply ]; then
+        _api_fn="$TMP/api_secret_apply.fn"
+    else
+        _api_fn="$TMP/api_secret_sub.fn"
+    fi
+    _api_got=$(CONFIG="$TMP/api-secret.yaml" sh -c ". '$_api_fn'; api_secret")
+    assert_eq "$1" "$_api_got" "$4"
+}
+assert_api_secret 'mihomo-apply api_secret 双引号反斜杠' apply 'secret: "abc\\def"' 'abc\def'
+assert_api_secret 'mihomo-apply api_secret 含空格' apply 'secret: "abc def"' 'abc def'
+assert_api_secret 'mihomo-apply api_secret Unicode 转义' apply 'secret: "\u4e2d\u6587"' '中文'
+assert_api_secret 'mihomo-sub api_secret 双引号反斜杠' sub 'secret: "abc\\def"' 'abc\def'
+assert_api_secret 'mihomo-sub api_secret 含空格' sub 'secret: "abc def"' 'abc def'
+assert_api_secret 'mihomo-sub api_secret Unicode 转义' sub 'secret: "\u4e2d\u6587"' '中文'
 
 echo ""
 if [ "$FAIL" -gt 0 ]; then

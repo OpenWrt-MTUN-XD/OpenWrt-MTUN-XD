@@ -56,8 +56,192 @@ trap cleanup_sub_files EXIT
 trap 'cleanup_sub_files; exit 129' HUP
 trap 'cleanup_sub_files; exit 130' INT TERM
 
-api_secret() {
-    sed -n 's/^secret:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d '"'\'' '
+api_secret() {   # 读取 config 的单行 YAML secret（与 mtun-xd cfg_get 同语义）
+    MTUN_YAML_KEY="secret" LC_ALL=C awk '
+        function hexval(c,   p) {
+            p = index("0123456789abcdef", tolower(c))
+            return p > 0 ? p - 1 : -1
+        }
+        function utf8(cp,   b1, b2, b3, b4) {
+            if (cp == 0 || (cp >= 55296 && cp <= 57343) || cp > 1114111) {
+                bad = 1
+                return ""
+            }
+            if (cp <= 127) {
+                return sprintf("%c", cp)
+            }
+            if (cp <= 2047) {
+                return sprintf("%c%c", 192 + int(cp / 64), 128 + cp % 64)
+            }
+            if (cp <= 65535) {
+                return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + int(cp / 64) % 64, 128 + cp % 64)
+            }
+            return sprintf("%c%c%c%c", 240 + int(cp / 262144), 128 + int(cp / 4096) % 64, 128 + int(cp / 64) % 64, 128 + cp % 64)
+        }
+        function read_hex(s, start, n,   i, c, h, v) {
+            if (start < 1 || start + n - 1 > length(s)) {
+                return -1
+            }
+            v = 0
+            for (i = 0; i < n; i++) {
+                c = substr(s, start + i, 1)
+                h = hexval(c)
+                if (h < 0) {
+                    return -1
+                }
+                v = v * 16 + h
+            }
+            return v
+        }
+        function simple_esc(c) {
+            if (c == "\\") return "\\"
+            if (c == "\"") return "\""
+            if (c == "/") return "/"
+            if (c == "a") return "\007"
+            if (c == "b") return "\010"
+            if (c == "t") return "\011"
+            if (c == "n") return "\012"
+            if (c == "v") return "\013"
+            if (c == "f") return "\014"
+            if (c == "r") return "\015"
+            if (c == "e") return "\033"
+            if (c == " ") return " "
+            if (c == "N") return utf8(133)
+            if (c == "_") return utf8(160)
+            if (c == "L") return utf8(8232)
+            if (c == "P") return utf8(8233)
+            return ""
+        }
+        BEGIN {
+            key = ENVIRON["MTUN_YAML_KEY"]
+            prefix = key ":"
+        }
+        {
+            line = $0
+            if (length(line) > 0 && substr(line, length(line), 1) == "\015") {
+                line = substr(line, 1, length(line) - 1)
+            }
+            sub(/^[[:space:]]*/, "", line)
+            if (substr(line, 1, length(prefix)) != prefix) {
+                next
+            }
+            val = substr(line, length(prefix) + 1)
+            sub(/^[[:space:]]*/, "", val)
+            if (substr(val, 1, 1) == "\"") {
+                out = ""
+                closed = 0
+                bad = 0
+                i = 2
+                while (i <= length(val)) {
+                    c = substr(val, i, 1)
+                    if (c == "\\") {
+                        if (i >= length(val)) {
+                            bad = 1
+                            break
+                        }
+                        esc = substr(val, i + 1, 1)
+                        if (esc == "x") {
+                            cp = read_hex(val, i + 2, 2)
+                            if (cp < 0) {
+                                bad = 1
+                                break
+                            }
+                            out = out utf8(cp)
+                            if (bad) {
+                                break
+                            }
+                            i += 4
+                        } else if (esc == "u") {
+                            cp = read_hex(val, i + 2, 4)
+                            if (cp < 0) {
+                                bad = 1
+                                break
+                            }
+                            out = out utf8(cp)
+                            if (bad) {
+                                break
+                            }
+                            i += 6
+                        } else if (esc == "U") {
+                            cp = read_hex(val, i + 2, 8)
+                            if (cp < 0) {
+                                bad = 1
+                                break
+                            }
+                            out = out utf8(cp)
+                            if (bad) {
+                                break
+                            }
+                            i += 10
+                        } else {
+                            d = simple_esc(esc)
+                            if (d == "") {
+                                bad = 1
+                                break
+                            }
+                            out = out d
+                            i += 2
+                        }
+                    } else if (c == "\"") {
+                        closed = 1
+                        break
+                    } else {
+                        out = out c
+                        i++
+                    }
+                }
+                if (closed && !bad) {
+                    print out
+                } else {
+                    print ""
+                }
+                exit
+            }
+            if (substr(val, 1, 1) == "\047") {
+                out = ""
+                closed = 0
+                i = 2
+                while (i <= length(val)) {
+                    c = substr(val, i, 1)
+                    if (c == "\047") {
+                        n = substr(val, i + 1, 1)
+                        if (n == "\047") {
+                            out = out "\047"
+                            i += 2
+                        } else {
+                            closed = 1
+                            break
+                        }
+                    } else {
+                        out = out c
+                        i++
+                    }
+                }
+                if (closed) {
+                    print out
+                } else {
+                    print ""
+                }
+                exit
+            }
+            if (substr(val, 1, 1) == "|" || substr(val, 1, 1) == ">") {
+                print ""
+                exit
+            }
+            if (substr(val, 1, 1) == "#") {
+                print ""
+                exit
+            }
+            sub(/[[:space:]]+$/, "", val)
+            p = match(val, /[[:space:]]+#/)
+            if (p > 0) {
+                val = substr(val, 1, p - 1)
+                sub(/[[:space:]]+$/, "", val)
+            }
+            print val
+            exit
+        }
+    ' "$CONFIG" 2>/dev/null || true
 }
 
 cors() {

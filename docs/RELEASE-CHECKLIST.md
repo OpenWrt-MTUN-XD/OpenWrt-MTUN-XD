@@ -479,10 +479,14 @@ rm -f /tmp/cf-*
 **窗口 A（进入 genkit 上传步骤之前失败）**：`test`、`build-ipk` / `build-apk`、本地 kit 生成、本地 `build.py kit` / `build.py dist`、`check-dist-consistency`、`check-kit-dist` 等任何本地步骤或闸门失败；此时尚未执行第 5 步「上传同一批 kit 字节到 genkit」命令。
 
 - 主仓库 `dist`、CF、tag、Release、genkit **均无线上改动**。
-- 保留失败 job 日志与 run 链接，修复代码/环境后重新提交并触发 workflow；同一版本正常触发（`force=false`）即可，不需要 `force`。
+- 保留失败 job 日志与 run 链接；同一版本正常触发（`force=false`）即可，不需要 `force`。若修复代码/环境后产生了新提交，用 `git push origin main` 触发（`force=false`）；若源码无需修改、目标 commit 已在远端 main（例如纯 runner 网络/环境抖动失败），必须用 `workflow_dispatch`（Actions → Release → Run workflow，选 `main`）并显式传 `force=false` 触发——**不要靠重复执行 `git push` 重跑**，源码未变时它会得到 `Everything up-to-date` 而不产生新的 `push` 事件。
 - 不手工补 tag、Release、附件或 dist；不直接改 `dist/latest.txt` / `SHA256SUMS`。
 
-**窗口 B（自 genkit 上传操作开始起计算）**：`publishKit` 先删除 genkit 上同名旧附件、再逐个上传新附件。因此第 5 步上传命令本身失败、超时、部分上传成功或结果无法确认，以及上传后的 `check-kit-sync` / 提交 dist / 建 Release / 制品一致性对账 / CF 对账 / `--remote` 终验任何一步失败，**一律进入窗口 B**；不得仅凭上传命令非零退出就当作窗口 A。只有经只读核对确认线上 genkit 三件附件 digest 与发布前完全一致（证明 genkit 实际未变化）时，才可按窗口 A 处理；核对不了就按窗口 B 保守处理。
+**窗口 B（自 genkit 上传操作开始起计算）**：`publishKit` 先删除 genkit 上同名旧附件、再逐个上传新附件。因此第 5 步上传命令本身失败、超时、部分上传成功或结果无法确认，以及上传后的 `check-kit-sync` / 提交 dist / 建 Release / 制品一致性对账 / CF 对账 / `--remote` 终验任何一步失败，**一律进入窗口 B**；不得仅凭上传命令非零退出就当作窗口 A。只有同时满足以下两点，才可按**窗口 A 的恢复入口**处理，否则一律按窗口 B 保守处理（核对不了也按窗口 B）：
+
+**①** 经只读核对确认线上 genkit 三件附件的内容 digest 与发布前基线一致（文件字节未被换掉；这只证明文件内容一致，不等于上传期间未发生删除/重传等元数据操作，因此必须同时满足第②点）；
+
+**②** 主仓库 dist（`dist/latest.txt`）、CF 线上版本、tag（不存在或指向）、Release（是否存在及状态）均与发布前基线完全一致、未发生变化。
 
 - 前段可能 genkit 已部分或全部换新而 main `dist` 与 CF 仍旧（工具升级摘要对账可能报错）；后段可能 `dist` 已换但 Release / CF / 制品一致性对账 / `--remote` 未齐。
 - 立即停止回报：记录 run ID、批次标识、各线上对象当前状态与摘要（genkit 三件附件、main `dist/latest.txt`、CF 线上、tag / Release / 核心包；如 `check-kit-sync.sh` 输出）。
@@ -493,7 +497,7 @@ rm -f /tmp/cf-*
 
 | # | 当前状态（条件） | 允许的恢复入口 | 代码依据与禁止项 |
 | --- | --- | --- | --- |
-| ① | 仅 genkit 已变或状态不明；`DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0`（主仓库 dist/tag/Release 均未进入本版） | 用户确认后重新走正常流程 **`force=false`**（`push` 或 `workflow_dispatch` 且 `force=false`） | `prepare`：`force=false` 不满足 `DIST == v$VERSION && LOCKED`、也不命中任一已进入条件，落入全新分支输出 `release=true`；`force=true` 会命中 `DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0` 的「尚未进入发布流程」检查直接 exit 1，**严禁 force=true**。`published_check` 因 `HAS_TAG=0` 输出 `skip=false`。 |
+| ① | 仅 genkit 已变或状态不明；`DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0`（主仓库 dist/tag/Release 均未进入本版） | **用户确认后重新走正常流程 `force=false`**：<br>• 修复源码/环境后产生新提交 → `git push origin main` 触发；<br>• 源码无需修改、现有 commit 已在 main → 用 `workflow_dispatch` 且 `force=false` 触发（重复 `git push` 无新 commit 不会触发 workflow）。<br>两种情况均禁止 `force=true`。 | `prepare`：`force=false` 不满足 `DIST == v$VERSION && LOCKED`、也不命中任一已进入条件，落入全新分支输出 `release=true`；`force=true` 会命中 `DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0` 的「尚未进入发布流程」检查直接 exit 1，**严禁 force=true**。`published_check` 因 `HAS_TAG=0` 输出 `skip=false`。 |
 | ② | 已进入半发布但未 `LOCKED`：不满足①的全新条件（`DIST == v$VERSION` 或 `HAS_TAG=1` 或 `HAS_REL=1` 任一成立），且非 `HAS_TAG=1 && HAS_REL=1 && CORE_OK=1` | 经用户明确同意后 `workflow_dispatch` 传 **`force=true`** | `prepare` 在 `force=true` 下不命中 LOCKED / 全新拒绝，但仍须通过 `HEAD == 远端 main tip`；`HAS_TAG=1` 时还必须通过 tag 解引用/可读/祖先/版本/`install.sh`/非 dist 源码树一致性校验，否则 exit 1。`published_check`：`HAS_TAG=0` 直接 `skip=false`；`HAS_TAG=1` 的半发布在 `FORCE=true` 下输出 `skip=false`。 |
 | ③ | 已 `LOCKED` 且 `DIST == v$VERSION`（tag、Release、两个核心包齐全，main dist 指针也已同步）；仅 CF 对账或 `--remote` 终验未过 | **只读复查**：`python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 与 `sh tools/check-kit-sync.sh --remote` | `prepare`：`force=false` 因 `DIST == v$VERSION && LOCKED` 跳过发布；`force=true` 被 LOCKED 拒绝。不用 force、不重跑整个 publish、不发新 Release、不改 tag/dist；排查 CF 缓存/回源或 genkit 状态；若最终确认制品本身有缺陷则递增新 patch（§6.3）。 |
 | ④ | `LOCKED` 但 `DIST != v$VERSION`（已发布制品与 main dist 指针不一致） | 无同版本恢复入口；停下排查 main 历史/外部改动后递增新 patch（或经用户单独批准的非发布基础设施排查，不得改写已发布制品） | `prepare`：`force=false` 因 `DIST != v$VERSION` 且 `HAS_TAG` / `HAS_REL` 成立落入半发布失败；`force=true` 先被 LOCKED 拒绝；二者都 exit 1。不得同版本恢复或改写 dist/tag/Release。 |

@@ -376,12 +376,73 @@ latest_tag() {   # 用 302 解析最新 tag（不吃 API 配额）
 }
 
 # ── 读现成的东西 ──────────────────────────────────────────────────────────
-cfg_get() {   # cfg_get <键>：支持双引号、单引号（可含空格）与不带引号的标量
-    sed -n \
-        -e "s/^[[:space:]]*$1:[[:space:]]*\"\([^\"]*\)\".*/\1/p; t" \
-        -e "s/^[[:space:]]*$1:[[:space:]]*'\([^']*\)'.*/\1/p; t" \
-        -e "s/^[[:space:]]*$1:[[:space:]]*\([^ ]*\).*/\1/p" \
-        "$CFG" 2>/dev/null | head -1
+cfg_get() {   # cfg_get <键>：解析单行 YAML 标量（支持引号转义；不覆盖多行、控制字符与 Unicode 转义）
+    MTUN_CFG_KEY="$1" awk '
+        BEGIN {
+            key = ENVIRON["MTUN_CFG_KEY"]
+            prefix = key ":"
+        }
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            sub(/^[[:space:]]*/, "", line)
+            if (substr(line, 1, length(prefix)) != prefix) next
+            val = substr(line, length(prefix) + 1)
+            sub(/^[[:space:]]*/, "", val)
+            if (substr(val, 1, 1) == "\"") {
+                out = ""
+                closed = 0
+                i = 2
+                while (i <= length(val)) {
+                    c = substr(val, i, 1)
+                    if (c == "\\") {
+                        if (i < length(val)) {
+                            n = substr(val, i + 1, 1)
+                            if (n == "\\" || n == "\"") out = out n
+                            else out = out "\\" n
+                            i += 2
+                        } else {
+                            i++
+                        }
+                    } else if (c == "\"") {
+                        closed = 1
+                        break
+                    } else {
+                        out = out c
+                        i++
+                    }
+                }
+                print (closed ? out : "")
+                exit
+            }
+            if (substr(val, 1, 1) == "\047") {
+                out = ""
+                closed = 0
+                i = 2
+                while (i <= length(val)) {
+                    c = substr(val, i, 1)
+                    if (c == "\047") {
+                        n = substr(val, i + 1, 1)
+                        if (n == "\047") {
+                            out = out "\047"
+                            i += 2
+                        } else {
+                            closed = 1
+                            break
+                        }
+                    } else {
+                        out = out c
+                        i++
+                    }
+                }
+                print (closed ? out : "")
+                exit
+            }
+            match(val, /^[^[:space:]]*/)
+            print substr(val, 1, RLENGTH)
+            exit
+        }
+    ' "$CFG" 2>/dev/null || true
 }
 
 # ⚠️ 抹掉 v：面板版本读出来不带 v（1.273.1），内核版本 mihomo 自己带（v1.19.32），

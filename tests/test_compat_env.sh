@@ -39,6 +39,8 @@ extract package/usr/sbin/mtun-xd unzip_usable
 extract package/usr/sbin/mtun-xd file_mtime
 extract package/usr/sbin/mtun-xd core_alive
 extract package/usr/sbin/mtun-xd cfg_test
+extract package/usr/sbin/mtun-xd cfg_get
+extract package/usr/sbin/mtun-xd scrub_stream
 extract generator/deploy/mihomo-apply run_cfg_validate
 extract generator/deploy/mihomo-apply sha_of
 extract generator/deploy/mihomo-sub doh_timeout
@@ -335,6 +337,35 @@ fi
 sh -c ". '$TMP/functions.sh'; self_clean" "$TMP/keep-install.sh"
 [ -f "$TMP/keep-install.sh" ] && ok 'self_clean 不碰未知路径' \
     || bad 'self_clean 误删了未知路径'
+
+echo "== F. cfg_get YAML 引号转义与 scrub_stream 脱敏 =="
+assert_cfg() {
+    printf '%s\n' "$2" > "$TMP/cfg-case.yaml"
+    _cfg_got=$(CFG="$TMP/cfg-case.yaml" sh -c ". '$TMP/functions.sh'; cfg_get '$3'")
+    assert_eq "$1" "$_cfg_got" "$4"
+}
+assert_cfg 'cfg_get 不带引号标量' 'secret: abc123' secret 'abc123'
+assert_cfg 'cfg_get 双引号含空格' 'secret: "abc def"' secret 'abc def'
+assert_cfg 'cfg_get 单引号含空格' "secret: 'abc def'" secret 'abc def'
+assert_cfg 'cfg_get 双引号解码反斜杠' 'secret: "abc\\def"' secret 'abc\def'
+assert_cfg 'cfg_get 双引号解码转义引号' 'secret: "abc\"def"' secret 'abc"def'
+assert_cfg 'cfg_get 单引号解码双单引号' "secret: 'abc''def'" secret "abc'def"
+assert_cfg 'cfg_get 双引号未闭合返回空' 'secret: "abc' secret ''
+assert_cfg 'cfg_get 单引号未闭合返回空' "secret: 'abc" secret ''
+assert_cfg 'cfg_get 不带引号遇空白注释截断' 'secret: abc # trailing' secret 'abc'
+assert_cfg 'cfg_get 不带引号保留 #hash' 'secret: abc#hash' secret 'abc#hash'
+
+assert_scrub() {
+    printf '%s\n' "$2" > "$TMP/scrub.yaml"
+    printf '%s\n' "$3" > "$TMP/scrub-toolpass"
+    _scrub_got=$(SCRUB_INPUT="$4" CFG="$TMP/scrub.yaml" TOOLFILE="$TMP/scrub-toolpass" \
+        sh -c ". '$TMP/functions.sh'; printf '%s\n' \"\$SCRUB_INPUT\" | scrub_stream")
+    assert_eq "$1" "$_scrub_got" "$5"
+}
+assert_scrub 'scrub_stream 脱敏反斜杠 secret' 'secret: "abc\\def"' 'tool pw' \
+    'got abc\def and tool pw here' 'got *** and *** here'
+assert_scrub 'scrub_stream 脱敏引号 secret' 'secret: "abc\"def"' 'tool pw' \
+    'got abc"def and tool pw here' 'got *** and *** here'
 
 echo ""
 if [ "$FAIL" -gt 0 ]; then

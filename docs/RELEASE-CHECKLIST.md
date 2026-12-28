@@ -152,6 +152,8 @@ printf '基线目录：%s\n' "$BASE"
 ( set -euo pipefail; : "${BASE:?请先设置 BASE 目录}" "${TAG:?请先设置目标 TAG}"; python3 tools/capture-pre-upload-state.py --tag "$TAG" --out "$BASE/pre-upload-state.json" --require-complete )
 ```
 
+> **基线采集后的并发冻结规则**：从本地 §1.7 基线采集（若执行）与 source release commit 推送起，直到本次发布完成或明确失败并转入恢复处理前，禁止向 `main` 推送任何无关提交或下一个发版提交，禁止手动触发其他可能修改 `main` `dist`、CF、genkit、tag 或目标 Release 附件的任务——包括但不限于手动运行 `Firmware Release Asset`（其 `workflow_dispatch` 会向目标 Release 执行 `gh release upload --clobber` 覆盖上传固件包）、其他滚动 kit 上传或手工改 dist / Release 操作。CI 侧已有两道机器兜底：`release-main` 并发组（`cancel-in-progress: false`）串行化正式发版；`publish` 在 genkit 上传前用 `--expected-main-sha` 对账实时远端 `main` commit SHA 与本次触发的 `source_commit_sha`（`${{ github.sha }}`），不一致即写盘后非零退出、不上传 genkit（属窗口 A）。若违反本冻结规则导致 main SHA 或目标 Release 附件在基线后变动，不仅无法适用窗口 B → 窗口 A 恢复例外，还可能使 CI 主动阻断；因此失败对账时须一并核对 `source_commit_sha` 与事后远端实际 commit。
+
 ---
 
 ## 2. 本地发布前门禁
@@ -363,6 +365,7 @@ test -z "$(git diff --name-only origin/main..HEAD -- tools/check-release-baselin
 13. **CF ↔ genkit 线上同源终验（CF 通过后）**：`sh tools/check-kit-sync.sh --remote`（`GITHUB_TOKEN`），直接校验 CF/CDN 三件摘要与 genkit 官方 digest 完全一致；不一致失败且不发 Telegram（用户「工具升级」拿 CF 文件对 genkit 摘要）。
 14. **Telegram 通知（最后，保持 `continue-on-error: true` 现状）**。
 
+- [ ] 基线采集后的并发冻结：本次发布完成或明确失败转入恢复前，未向 main 推送无关/下一个发版提交，未手动触发 Firmware Release Asset（--clobber 写目标 Release 附件）、滚动 kit 或其他改 dist / CF / genkit / tag / Release 的任务
 - [ ] **本地生成 kit / 写入本地 dist / 本地提交前闸门失败：线上零改动**（主仓库 dist、CF、tag、Release、genkit 均未变）；保留日志，按 §6.1 窗口 A 处理
 - [ ] **采集发布前线上基线 / 保存发布前基线 artifact 失败**（均在 genkit 上传之前，远端 main SHA 不匹配阻断也在此列）：线上零改动，按 §6.1 窗口 A 处理
 - [ ] `上传同一批 kit 字节到 genkit` 步骤的上传命令本身报错/超时/结果不明（可能已删旧件或部分上传），以及随后 `同源闸门（dist ↔ genkit）` 步骤 `check-kit-sync` 失败：一律进入 §6.1 窗口 B，禁止按窗口 A 处理，也禁止手工补 genkit / dist

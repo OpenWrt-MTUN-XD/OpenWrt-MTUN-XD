@@ -221,7 +221,7 @@ git diff --check
 
 - 正式发版的 kit 由 release workflow 一条链生成：本地生成 kit（`KIT_NO_PUBLISH=1`，唯一 `KIT_OUT`）→ `build.py kit` → `build.py dist` → dist 自洽硬闸门 → `check-kit-dist` → 上传同一批 kit 字节到 genkit（`KIT_PUBLISH_FROM_OUT=1`，不重打包）→ `check-kit-sync` → 提交 dist → Release → 所有发布制品一致性对账（`verify-current`）→ CF 对账 → CF↔genkit `--remote` 终验；不得只更新 genkit 或 dist 一边。
 - 配置工具包的滚动 release 在独立仓库 `OpenWrt-MTUN-XD/genkit`（tag `genkit`）；主仓库 Release 只放正式版本。
-- **滚动 kit 不属于正式发版**：不更新 `APP_VERSION` / `PKG_VERSION`，不产生主仓库 tag/Release。确需滚动更新 genkit + dist 时，必须**单独获得用户明确授权**：同一受控批次（记录批次标识，主仓库可用 workflow run ID 或自定义批次号）内先后完成 genkit 与 dist 全量更新并逐项对账；跨仓库不具备技术上的绝对原子事务，任一侧失败或未完成对账均不得宣布完成，必须保留批次标识、已完成步骤与恢复记录，按手册恢复流程处理；失败窗口与记录 / 恢复原则同 §6.1 窗口 B。不得只改一边或提交半更新 `dist/index.html` / `SHA256SUMS`；必要时改走正式 patch 发版。
+- **滚动 kit 不属于正式发版**：不更新 `APP_VERSION` / `PKG_VERSION`，不产生主仓库 tag/Release。确需滚动更新 genkit + dist 时，必须**单独获得用户明确授权**：同一受控批次（记录批次标识，主仓库可用 workflow run ID 或自定义批次号）内先后完成 genkit 与 dist 全量更新并逐项对账；跨仓库不具备技术上的绝对原子事务，任一侧失败或未完成对账均不得宣布完成，必须保留批次标识、已完成步骤与恢复记录；不得只改一边或提交半更新 `dist/index.html` / `SHA256SUMS`。滚动 kit 只遵守窗口 B 的停止、禁手工补件与批次记录原则，不套用正式发版 §6.1 `LOCKED` / `force` 恢复表；当前仓库无滚动 kit 专用自动发布/恢复入口，半完成时停止回报，禁止临时手工上传 genkit 或手改/提交 `dist/` 拼凑恢复，须走正式 CI 发版链路恢复（当前正式版已 `LOCKED` 时递增新 patch）。
 - **本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 目录做验证**（如 `$(mktemp -d)/mihomo-deploy`；门禁冒烟用 `mktemp -d` 下 `mihomo-deploy` 并 `trap` 清理，不写死固定路径）；`build.py dist` 固定写入仓库 `dist/`，**本地禁止运行**。禁止把 `build.py kit` 指向仓库 `dist/` 后提交，禁止手工把 kit 复制进 `dist/`，禁止单独提交 `dist/index.html` 或 `SHA256SUMS` 的部分更新。仓库 `dist/` 只能由 release workflow 在完整闸门通过后提交。
 - CI 的 test job 不做「源码 vs dist」kit 闸门；该闸门只在 publish 内（fresh kit 对刚生成的 dist）执行。kit 字节受 zlib 等环境影响，本地与 CI 产物不保证逐字节一致，跨环境核对以 CI 产物为准。
 - kit 内文本只允许 LF；版本戳与内容指纹必须稳定；打包末尾保留 `\r` 断言兜底。

@@ -144,6 +144,92 @@ printf '基线目录：%s\n' "$BASE"
 # 并把 PREV_TAG 用 (Get-Content dist/latest.txt).Trim() 读取。
 ```
 
+**发布前线上状态精确基线（窗口 A 例外核对用，纯标准库只读采集，不依赖 gh CLI）**
+
+须在开始发布前、最晚在 genkit 上传操作开始前执行；`$TAG` 设为本次目标 tag（如 `v1.2.5`），`$BASE` 与前面基线同一目录。该块只做只读 GET，不写 GitHub、不改仓库；结果写入 `$BASE/pre-upload-state.json`，供 §6.1 窗口 B 例外判定与 §8 记录使用。
+
+```sh
+( set -euo pipefail
+  : "${BASE:?请先设置 BASE 目录}" "${TAG:?请先设置目标 TAG，如 v1.2.5}"
+  python3 - "$BASE/pre-upload-state.json" "$TAG" <<'PY'
+import hashlib, json, os, subprocess, sys, urllib.error, urllib.request
+
+out_path, target_tag = sys.argv[1], sys.argv[2]
+headers = {'User-Agent': 'mtun-pre-upload-baseline', 'Accept': 'application/vnd.github+json'}
+tok = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+if tok:
+    headers['Authorization'] = 'Bearer ' + tok
+
+def http_get(url, accept=None):
+    h = dict(headers)
+    if accept:
+        h['Accept'] = accept
+    h['Cache-Control'] = 'no-cache'
+    h['Pragma'] = 'no-cache'
+    req = urllib.request.Request(url, headers=h)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+def git_show_bytes(rel):
+    return subprocess.run(['git', 'show', 'HEAD:' + rel], capture_output=True, check=True).stdout
+
+sha = lambda b: hashlib.sha256(b).hexdigest()
+main_latest = git_show_bytes('dist/latest.txt')
+main_sums = git_show_bytes('dist/SHA256SUMS')
+cf_latest = http_get('https://mtun-xd.wxcircle.top/latest.txt', 'text/plain')
+cf_sums = http_get('https://mtun-xd.wxcircle.top/SHA256SUMS', 'text/plain')
+
+genkit_rel = json.loads(http_get('https://api.github.com/repos/OpenWrt-MTUN-XD/genkit/releases/tags/genkit').decode('utf-8'))
+by_name = {a['name']: a for a in genkit_rel.get('assets', [])}
+genkit_files = {}
+for fn in ('generator.sh', 'mihomo-deploy.tar.gz', 'mihomo-deploy.zip'):
+    a = by_name.get(fn)
+    d = (a or {}).get('digest') or ''
+    genkit_files[fn] = d.split(':', 1)[1].lower() if d.lower().startswith('sha256:') else None
+
+repo = os.environ.get('BASELINE_REPO', 'OpenWrt-MTUN-XD/OpenWrt-MTUN-XD')
+try:
+    ref = json.loads(http_get('https://api.github.com/repos/%s/git/ref/tags/%s' % (repo, target_tag)).decode('utf-8'))
+    o = ref.get('object', {})
+    sha_t, obj_sha = o.get('type'), o.get('sha')
+    depth = 0
+    while sha_t == 'tag' and depth < 10:
+        obj = json.loads(http_get('https://api.github.com/repos/%s/git/tags/%s' % (repo, obj_sha)).decode('utf-8'))
+        o = obj.get('object', {})
+        sha_t, obj_sha = o.get('type'), o.get('sha')
+        depth += 1
+    tag_state = {'exists': True, 'commit_sha': obj_sha if sha_t == 'commit' else None, 'object_type': sha_t}
+except urllib.error.HTTPError as e:
+    if e.code != 404:
+        raise
+    tag_state = {'exists': False, 'commit_sha': None}
+
+try:
+    rel = json.loads(http_get('https://api.github.com/repos/%s/releases/tags/%s' % (repo, target_tag)).decode('utf-8'))
+    rel_state = {'exists': True, 'draft': rel.get('draft'), 'prerelease': rel.get('prerelease'),
+                 'assets': {a['name']: a.get('digest') for a in rel.get('assets', [])}}
+except urllib.error.HTTPError as e:
+    if e.code != 404:
+        raise
+    rel_state = {'exists': False, 'draft': None, 'prerelease': None, 'assets': {}}
+
+complete = all(genkit_files.values()) and (sha_t if tag_state['exists'] else True) != 'tag'
+doc = {
+    'complete': bool(complete),
+    'genkit_sha256': genkit_files,
+    'cf': {'latest_txt': cf_latest.decode('utf-8').strip(), 'latest_sha256': sha(cf_latest), 'sha256sums_sha256': sha(cf_sums)},
+    'main_dist': {'latest_txt': main_latest.decode('utf-8').strip(), 'latest_sha256': sha(main_latest), 'sha256sums_sha256': sha(main_sums)},
+    'target_tag': tag_state,
+    'target_release': rel_state,
+}
+with open(out_path, 'w', encoding='utf-8', newline='\n') as f:
+    json.dump(doc, f, ensure_ascii=False, indent=2)
+    f.write('\n')
+print('pre-upload-state.json complete =', doc['complete'])
+PY
+)
+```
+
 ---
 
 ## 2. 本地发布前门禁
@@ -341,7 +427,7 @@ test -z "$(git diff --name-only origin/main..HEAD -- tools/check-release-baselin
 5. **上传同一批 kit 字节到 genkit**：working-directory 为 `generator`，env `GH_TOKEN: ${{ secrets.GENKIT_TOKEN }}` 与 `KIT_PUBLISH_FROM_OUT: '1'`，执行 `bun scripts/make-router-kit.mjs "$KIT_OUT"`。`KIT_PUBLISH_FROM_OUT=1` 只读取 OUT 三件原文件（zip、tar.gz、`generator.sh` 原样 Buffer，`generator.sh` 已是 LF）调用 `publishKit`，不重打包、不清空 OUT、不写 dist；缺文件或与 `KIT_NO_PUBLISH=1` / `KIT_PUBLISH=1` 冲突时 exit 1 且不发网络请求；成功打印 URL 后 exit 0，上传异常非零。
 6. **同源闸门（dist ↔ genkit）**：`sh tools/check-kit-sync.sh`（`GITHUB_TOKEN`），上传后核对本地 dist 与 genkit 官方 digest；失败即停，此时尚未提交 dist、尚未建 Release（进入 §6.1 窗口 B）。
 7. **提交 dist 和 install.sh**：`git config user.name/user.email`、`git add dist install.sh`；无变化则不创建 bot commit，并跳过提交文件断言；有变化则 commit `dist: v$VERSION`，提交后断言 `git diff-tree --no-commit-id --name-only -r HEAD` 非空且每行都以 `dist/` 开头（含非 dist 文件则拒绝 push），再 push；输出当前 dist commit SHA 与是否新提交到 `GITHUB_ENV`。**先提交 dist 再建 Release**：反过来的话，Release 已建好而提交被拒（non-fast-forward / 临时网络）会让线上仍是旧包、后续运行又判「发过」直接跳过。
-8. **建 GitHub Release**：在 `python3 build.py release 2>&1 | tee /tmp/mtun-release.log` 之前，用 `gh api` 记录运行前 tag 是否已存在及其 commit SHA 到 `GITHUB_ENV`（`TAG_WAS_PRESENT_BEFORE=0/1`、`TAG_COMMIT_SHA_BEFORE`；已存在时解引用 annotated tag 到 commit；查询 / 解引用非 404 失败即 exit 1）。随后 `python3 build.py release`：标题 `MTUN-XD vX.Y.Z`；tag 不存在时新建并指向刚提交的 dist commit（dist: commit 与 source release commit 的非 dist/ 源码树完全一致）；tag 已存在时不移动，按 6.2 核对并记录实际指向；Release 不存在时创建并上传全部核心包，已存在时只补缺失附件，不 PATCH 正文/名称、不 DELETE、不重传同名附件。
+8. **建 GitHub Release**：workflow 该 `run` 块已开启 `set -euo pipefail`，手册展示的标准命令写法为 `( set -euo pipefail; python3 build.py release 2>&1 | tee /tmp/mtun-release.log )`。在该命令之前，用 `gh api` 记录运行前 tag 是否已存在及其 commit SHA 到 `GITHUB_ENV`（`TAG_WAS_PRESENT_BEFORE=0/1`、`TAG_COMMIT_SHA_BEFORE`；已存在时解引用 annotated tag 到 commit；查询 / 解引用非 404 失败即 exit 1）。随后 `python3 build.py release`：标题 `MTUN-XD vX.Y.Z`；tag 不存在时新建并指向刚提交的 dist commit（dist: commit 与 source release commit 的非 dist/ 源码树完全一致）；tag 已存在时不移动，按 6.2 核对并记录实际指向；Release 不存在时创建并上传全部核心包，已存在时只补缺失附件，不 PATCH 正文/名称、不 DELETE、不重传同名附件。单独引用或复制该管道时必须显式带 `pipefail`（与 `set -e` 同用），防止 `build.py release` 非零退出被 `tee` 的 0 退出码掩盖。
 9. **制品一致性对账（所有发布无条件执行，不再有 `if: inputs.force == 'true'`）**：
    - 正文 SHA-256 比对（只核对、不改写正文）；附件列表与本地核心包一致；本地包 `sha256sum` 记录。
    - 调用 `python3 tools/check-release-baseline.py --repo "$GITHUB_REPOSITORY" verify-current --tag "$TAG" --expected-tag-sha "$EXPECTED_TAG_SHA" --packages-dir .`（`--repo` 是顶层全局参数，必须写在子命令前）。
@@ -488,12 +574,14 @@ rm -f /tmp/cf-*
 
 **②** 主仓库 dist（`dist/latest.txt`）、CF 线上版本、tag（不存在或指向）、Release（是否存在及状态）均与发布前基线完全一致、未发生变化。
 
+**上述对比所需的发布前摘要与状态，必须在开始发布前（最晚在 genkit 上传操作开始前）按 §1.7「发布前线上状态精确基线」块采集。仅当生成的 JSON 中 `complete == true` 且主仓库 dist / CF 字段齐全时，才具备核对基础；任一对象缺少可对比的发布前摘要或状态记录，均不得适用窗口 A 恢复例外，一律按窗口 B 保守处理。**（窗口 B 按窗口 A 处理前，还应把上面 JSON 与失败后的只读复测逐项比对一致。）
+
 - 前段可能 genkit 已部分或全部换新而 main `dist` 与 CF 仍旧（工具升级摘要对账可能报错）；后段可能 `dist` 已换但 Release / CF / 制品一致性对账 / `--remote` 未齐。
 - 立即停止回报：记录 run ID、批次标识、各线上对象当前状态与摘要（genkit 三件附件、main `dist/latest.txt`、CF 线上、tag / Release / 核心包；如 `check-kit-sync.sh` 输出）。
 - **严禁手工上传 genkit、手改 dist、手工建 Release、改 tag，或在 GitHub 页面「Re-run failed jobs」碰运气。**
 - 恢复入口按下表判定；恢复必须完成同批 genkit / dist 核对、Release 制品一致性对账、CF 对账和 `--remote` 终验才算完成。
 
-**恢复入口判定表**（记 `LOCKED = (HAS_TAG=1 && HAS_REL=1 && CORE_OK=1)`；`DIST` 为当前 main `dist/latest.txt`；`HAS_TAG` / `HAS_REL` / `CORE_OK` 取自 `prepare` 查询结果。条件与 `prepare` / `published_check` 代码逐条一致）：
+**恢复入口判定表**（记 `LOCKED = (HAS_TAG=1 && HAS_REL=1 && CORE_OK=1)`；`DIST` 为当前 main `dist/latest.txt`；`HAS_TAG` / `HAS_REL` / `CORE_OK` 取自 `prepare` 查询结果。条件与 `prepare` / `published_check` 代码逐条一致）：**本判定表仅适用于正式 SemVer 发版；滚动 kit 不套用本表，其失败处置与恢复边界见第 7 节。**
 
 | # | 当前状态（条件） | 允许的恢复入口 | 代码依据与禁止项 |
 | --- | --- | --- | --- |
@@ -537,7 +625,10 @@ rm -f /tmp/cf-*
 - 滚动 kit 不更新 `APP_VERSION` / `PKG_VERSION`，也不产生新的主仓库 tag/Release。
 - **本地 `make-router-kit` / `build.py kit` 只允许写入临时 OUT 目录做验证**（例如 `$(mktemp -d)/mihomo-deploy`）；**禁止**把 `build.py kit` 指向仓库 `dist/` 后提交半更新的 `dist/index.html`、`dist/SHA256SUMS` 或 kit 文件。
 - **禁止手工把 kit 文件复制进 `dist/`**，也禁止单独提交 `dist/index.html` 或 `SHA256SUMS` 的部分更新。
-- 若确需滚动更新 genkit + dist：必须**单独获得用户明确授权**。同一受控批次（记录批次标识，主仓库可用 workflow run ID 或自定义批次号）内先后完成 genkit 与 dist 全量更新并逐项对账；跨仓库不具备技术上的绝对原子事务，任一侧失败或未完成对账均不得宣布完成，必须保留批次标识、已完成步骤与恢复记录，按手册恢复流程处理；失败窗口与记录 / 恢复原则同样按 §6.1 窗口 B 执行。该批次还须完成 `check-kit-dist`、`check-kit-sync`（含 `--remote`）、`dist` 自洽与 CF 对账；不得只更新其中一边后即宣称完成，必要时改走正式 patch 发版。
+- **滚动更新 genkit + dist 必须单独获得用户明确授权**：同一受控批次（记录批次标识，主仓库可用 workflow run ID 或自定义批次号）内先后完成 genkit 与 dist 全量更新并逐项对账；跨仓库不具备技术上的绝对原子事务，任一侧失败或未完成对账均不得宣布完成，必须保留批次标识、已完成步骤与恢复记录。该批次还须完成 `check-kit-dist`、`check-kit-sync`（含 `--remote`）、`dist` 自洽与 CF 对账；不得只更新其中一边后即宣称完成。
+- **不套用正式发版状态机**：滚动 kit 同样遵守 §6.1 窗口 B 的停止执行、禁止手工补件、批次记录与同源验收原则，但**不套用正式发版的 `LOCKED` / `force` 恢复状态机（§6.1 恢复判定表）**——滚动 kit 不改 `APP_VERSION` / `PKG_VERSION`、不产生主仓库 tag/Release，且当前正式版本通常已 `LOCKED`，不能按表③「只读复查」搁置，也不能靠 `force=true` 重发。
+- **滚动 kit 独立自动发布与恢复的自动化入口当前尚未实现**：仓库 `.github/workflows/` 仅有 `ci.yml`、`docs-pages.yml`、`firmware-release.yml`、`firmware.yml`、`release.yml`，没有滚动 kit 专用 workflow；`make-router-kit.mjs`（`KIT_PUBLISH=1`）只负责上传 genkit，`build.py kit` 只复制三件产物到本地 `dist/` 并重算 index / SHA256SUMS（不写 genkit、不推远端），两者都不是同批闭环入口。因此发生滚动 kit 半完成（genkit 与 `dist` / CF 不一致或状态不明）时，立即停止并保留批次标识、genkit 摘要状态与失败现场报告用户；**恢复入口未实现前不得临时手工执行上传 genkit、手改 `dist/` 或单独提交部分 `dist/` 文件来拼凑恢复**。
+- **唯一受控恢复路径**：回到**正式 CI 发版链路**由机器同批完成「本地生成 kit → 本地 dist 闸门 → 原样上传 genkit → dist↔genkit 核对 → 提交 dist → 制品对账 → CF 对账 → `--remote` 终验」。若当前正式版本尚未 `LOCKED` 且满足 §6.1 的正式恢复条件，按 §6.1 表对应入口恢复；若当前正式版本已 `LOCKED`（纯滚动 kit 场景常态），则须经用户同意后**递增新 patch 正式发版**完成同源恢复，不得改写已发布版本；必要时改走正式 patch 发版。
 - 正式发版由 CI 按第 4 节先本地同批构建 kit 与 dist、通过本地闸门，再把同一批 kit 字节上传 genkit 核对后提交 dist，最后建 Release 并对账；`tag` 固定正式版本的源码输入（非 dist 源码树）；字节级产物以当次 CI 构建结果及其 SHA-256 为准（构建环境 zlib / SDK 等差异见本节说明）。滚动 kit 仍不随旧 tag 冻结：`dist/` 里的 kit 随发布更新。
 - 构建环境（zlib / SDK 等）差异可能导致本地与 CI 的字节级产物不同；正式发布的字节级产物以当次 CI 构建结果及其 SHA-256 为准，跨环境比对以 CI 产物为准。
 - kit 内文本只允许 LF；内容指纹与版本戳必须稳定。
@@ -546,7 +637,7 @@ rm -f /tmp/cf-*
 
 ## 8. 发布记录模板
 
-每次发布复制填写并附在发布记录/回复中。**不可变规则：已发布的 tag / Release 不得回退或改写；只能前向修复发新 patch，或按 §6.1 恢复入口判定表（及 §6.2 状态机）恢复。** **`force` 授权需留痕：授权时间 / 原话摘要、恢复前 tag 完整 SHA、`prepare` 非 dist 源码树校验结果，逐项写入下表。** 「发布前线上状态」记录开始发布前的基线状态；失败后停在哪一步与线上变化记入「备注」或相应字段。
+每次发布复制填写并附在发布记录/回复中。**不可变规则：已发布的 tag / Release 不得回退或改写；只能前向修复发新 patch，或按 §6.1 恢复入口判定表（及 §6.2 状态机）恢复。** **`force` 授权需留痕：授权时间 / 原话摘要、恢复前 tag 完整 SHA、`prepare` 非 dist 源码树校验结果，逐项写入下表。** 「发布前线上状态」直接记录可核对的值或完整附上 §1.7 `pre-upload-state.json` 内容，不能只留重启即失效的 `/tmp` 路径；现有 `snapshot` 已覆盖历史 tags / 上一版 Release 等历史基线，本项专门补齐滚动 genkit、CF 线上与本次目标 tag / Release 的精确摘要。失败后停在哪一步与线上变化记入「备注」或相应字段。
 
 | 项目 | 记录 |
 | --- | --- |
@@ -555,7 +646,7 @@ rm -f /tmp/cf-*
 | 源 release commit | `chore(release): vX.Y.Z` 的 commit SHA |
 | 最终 dist commit | `dist: vX.Y.Z` 的 commit SHA |
 | 发布批次标识 | 同批批次号或 workflow run ID（关联 genkit / dist 与审计） |
-| 发布前线上状态 | genkit 当前摘要/版本状态、main dist（dist/latest.txt）版本、CF（线上 latest.txt）版本、tag（是否存在及指向 commit SHA 或不存在）、Release（是否存在及核心包是否齐全）逐项填写，不得留空 |
+| 发布前线上状态 | 直接填写可核对的摘要值，或完整附上 §1.7 `pre-upload-state.json` 内容；不得只留重启即失效的 `/tmp` 路径。必须含：genkit `generator.sh` / `mihomo-deploy.tar.gz` / `mihomo-deploy.zip` 各自 SHA-256；CF `latest.txt` 与 `SHA256SUMS` 的 SHA-256；main `dist/latest.txt` 与 `dist/SHA256SUMS` 的 SHA-256；`complete` 值；本次目标 tag 状态（是否存在及 commit SHA）；本次目标 Release 状态（是否存在、draft/prerelease 与各附件 digest）。逐项填写，不得留空。 |
 | tag / Release | `vX.Y.Z` / `MTUN-XD vX.Y.Z` URL |
 | Workflow run | run 链接 + 结论（success/failure） |
 | 自动化门禁 | bun / package / compat / apply / shell / docs / sync-lock 结果；CI 制品一致性对账（正文 SHA / 附件列表 / 核心包 digest / tag commit 指向）结果 |

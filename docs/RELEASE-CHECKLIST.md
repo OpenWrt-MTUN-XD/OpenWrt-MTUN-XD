@@ -354,7 +354,7 @@ test -z "$(git diff --name-only origin/main..HEAD -- tools/check-release-baselin
 12. **Telegram 通知（最后，保持 `continue-on-error: true` 现状）**。
 
 - [ ] **第 2–4 步本地生成 / 本地 dist 闸门失败：线上零改动**（主仓库 dist、CF、tag、Release、genkit 均未变）；保留日志，按 §6.1 窗口 A 处理
-- [ ] 第 5 步上传 genkit 后第 6 步 `check-kit-sync` 失败：尚未提交 dist、尚未建 Release，进入 §6.1 窗口 B，禁止手工补 genkit / dist
+- [ ] 第 5 步 genkit 上传命令本身报错/超时/结果不明（可能已删旧件或部分上传），以及随后第 6 步 `check-kit-sync` 失败：一律进入 §6.1 窗口 B，禁止按窗口 A 处理，也禁止手工补 genkit / dist
 - [ ] 同一批 kit 字节：第 2 步本地生成 → 第 4 步本地闸门 → 第 5 步 `KIT_PUBLISH_FROM_OUT=1` 原样上传，无重打包；genkit 与 dist 在同一受控批次内同源并逐项对账；不得只更新一边
 - [ ] 只有 `dist: vX.Y.Z` 提交成功后才建 Release；失败时不得手工补 tag/Release；无变化时不创建 bot commit 并跳过提交文件断言
 - [ ] 已有 Release 补齐只补缺失附件：不 PATCH 正文/名称、不 DELETE、不重传同名附件
@@ -474,20 +474,31 @@ rm -f /tmp/cf-*
 
 ## 6. 失败处理
 
-### 6.1 失败窗口 A / B（按线上是否已有改动区分）
+### 6.1 失败窗口 A / B（按 genkit 上传操作是否已开始区分）
 
-**窗口 A（genkit 上传前）**：`test`、`build-ipk` / `build-apk`、本地 kit 生成、本地 dist 自洽、`check-kit-dist` 等步骤失败。
+**窗口 A（进入 genkit 上传步骤之前失败）**：`test`、`build-ipk` / `build-apk`、本地 kit 生成、本地 `build.py kit` / `build.py dist`、`check-dist-consistency`、`check-kit-dist` 等任何本地步骤或闸门失败；此时尚未执行第 5 步「上传同一批 kit 字节到 genkit」命令。
 
 - 主仓库 `dist`、CF、tag、Release、genkit **均无线上改动**。
 - 保留失败 job 日志与 run 链接，修复代码/环境后重新提交并触发 workflow；同一版本正常触发（`force=false`）即可，不需要 `force`。
 - 不手工补 tag、Release、附件或 dist；不直接改 `dist/latest.txt` / `SHA256SUMS`。
 
-**窗口 B（genkit 上传成功后、dist commit 完成前失败；或 dist 已提交但 Release / CF / 制品一致性对账 / `--remote` 终验未完成）**：半发布 / 跨仓库未同步。
+**窗口 B（自 genkit 上传操作开始起计算）**：`publishKit` 先删除 genkit 上同名旧附件、再逐个上传新附件。因此第 5 步上传命令本身失败、超时、部分上传成功或结果无法确认，以及上传后的 `check-kit-sync` / 提交 dist / 建 Release / 制品一致性对账 / CF 对账 / `--remote` 终验任何一步失败，**一律进入窗口 B**；不得仅凭上传命令非零退出就当作窗口 A。只有经只读核对确认线上 genkit 三件附件 digest 与发布前完全一致（证明 genkit 实际未变化）时，才可按窗口 A 处理；核对不了就按窗口 B 保守处理。
 
-- 前段：genkit 已换新而 main `dist` 与 CF 仍旧（工具升级摘要对账可能报错）；后段：`dist` 已换但 Release / CF 未齐。
-- 立即停止回报，记录 run ID、批次标识、genkit 与 dist 各自摘要状态（如 `check-kit-sync.sh` 输出、`dist/latest.txt`、tag / Release 状态）。
-- **严禁手工上传 genkit、手改 dist、手工建 Release**。
-- 须用户明确同意后按 §6.2 状态机恢复，或在 `DIST == v$VERSION` 半发布分支使用 `workflow_dispatch(force=true)`；恢复必须完成同批 genkit / dist 核对、Release 制品一致性对账、CF 对账和 `--remote` 终验才算完成。
+- 前段可能 genkit 已部分或全部换新而 main `dist` 与 CF 仍旧（工具升级摘要对账可能报错）；后段可能 `dist` 已换但 Release / CF / 制品一致性对账 / `--remote` 未齐。
+- 立即停止回报：记录 run ID、批次标识、各线上对象当前状态与摘要（genkit 三件附件、main `dist/latest.txt`、CF 线上、tag / Release / 核心包；如 `check-kit-sync.sh` 输出）。
+- **严禁手工上传 genkit、手改 dist、手工建 Release、改 tag，或在 GitHub 页面「Re-run failed jobs」碰运气。**
+- 恢复入口按下表判定；恢复必须完成同批 genkit / dist 核对、Release 制品一致性对账、CF 对账和 `--remote` 终验才算完成。
+
+**恢复入口判定表**（记 `LOCKED = (HAS_TAG=1 && HAS_REL=1 && CORE_OK=1)`；`DIST` 为当前 main `dist/latest.txt`；`HAS_TAG` / `HAS_REL` / `CORE_OK` 取自 `prepare` 查询结果。条件与 `prepare` / `published_check` 代码逐条一致）：
+
+| # | 当前状态（条件） | 允许的恢复入口 | 代码依据与禁止项 |
+| --- | --- | --- | --- |
+| ① | 仅 genkit 已变或状态不明；`DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0`（主仓库 dist/tag/Release 均未进入本版） | 用户确认后重新走正常流程 **`force=false`**（`push` 或 `workflow_dispatch` 且 `force=false`） | `prepare`：`force=false` 不满足 `DIST == v$VERSION && LOCKED`、也不命中任一已进入条件，落入全新分支输出 `release=true`；`force=true` 会命中 `DIST != v$VERSION` 且 `HAS_TAG=0` 且 `HAS_REL=0` 的「尚未进入发布流程」检查直接 exit 1，**严禁 force=true**。`published_check` 因 `HAS_TAG=0` 输出 `skip=false`。 |
+| ② | 已进入半发布但未 `LOCKED`：不满足①的全新条件（`DIST == v$VERSION` 或 `HAS_TAG=1` 或 `HAS_REL=1` 任一成立），且非 `HAS_TAG=1 && HAS_REL=1 && CORE_OK=1` | 经用户明确同意后 `workflow_dispatch` 传 **`force=true`** | `prepare` 在 `force=true` 下不命中 LOCKED / 全新拒绝，但仍须通过 `HEAD == 远端 main tip`；`HAS_TAG=1` 时还必须通过 tag 解引用/可读/祖先/版本/`install.sh`/非 dist 源码树一致性校验，否则 exit 1。`published_check`：`HAS_TAG=0` 直接 `skip=false`；`HAS_TAG=1` 的半发布在 `FORCE=true` 下输出 `skip=false`。 |
+| ③ | 已 `LOCKED` 且 `DIST == v$VERSION`（tag、Release、两个核心包齐全，main dist 指针也已同步）；仅 CF 对账或 `--remote` 终验未过 | **只读复查**：`python3 tools/check-cf-release.py --version vX.Y.Z --timeout 300 --interval 10` 与 `sh tools/check-kit-sync.sh --remote` | `prepare`：`force=false` 因 `DIST == v$VERSION && LOCKED` 跳过发布；`force=true` 被 LOCKED 拒绝。不用 force、不重跑整个 publish、不发新 Release、不改 tag/dist；排查 CF 缓存/回源或 genkit 状态；若最终确认制品本身有缺陷则递增新 patch（§6.3）。 |
+| ④ | `LOCKED` 但 `DIST != v$VERSION`（已发布制品与 main dist 指针不一致） | 无同版本恢复入口；停下排查 main 历史/外部改动后递增新 patch（或经用户单独批准的非发布基础设施排查，不得改写已发布制品） | `prepare`：`force=false` 因 `DIST != v$VERSION` 且 `HAS_TAG` / `HAS_REL` 成立落入半发布失败；`force=true` 先被 LOCKED 拒绝；二者都 exit 1。不得同版本恢复或改写 dist/tag/Release。 |
+
+> 注：若已 `LOCKED` 且 `DIST == v$VERSION`，但失败发生在第 9 步制品一致性对账（正文 SHA、附件列表、核心包 digest 或 tag 指向不符），不适用③的 CF/`--remote` 只读复查：已发布制品已齐，不得 `force`、改写或重发；停下核对现场后按 §6.3 以新 patch 修复。
 
 ### 6.2 半发布状态（dist 已提交但 Release/tag 未完成，或 tag/Release 已建但核心包不全）
 
@@ -531,7 +542,7 @@ rm -f /tmp/cf-*
 
 ## 8. 发布记录模板
 
-每次发布复制填写并附在发布记录/回复中。**不可变规则：已发布的 tag / Release 不得回退或改写；只能前向修复发新 patch，或按 §6.2 状态机恢复。** **`force` 授权需留痕：授权时间 / 原话摘要、恢复前 tag 完整 SHA、`prepare` 非 dist 源码树校验结果，逐项写入下表。**
+每次发布复制填写并附在发布记录/回复中。**不可变规则：已发布的 tag / Release 不得回退或改写；只能前向修复发新 patch，或按 §6.1 恢复入口判定表（及 §6.2 状态机）恢复。** **`force` 授权需留痕：授权时间 / 原话摘要、恢复前 tag 完整 SHA、`prepare` 非 dist 源码树校验结果，逐项写入下表。** 「发布前线上状态」记录开始发布前的基线状态；失败后停在哪一步与线上变化记入「备注」或相应字段。
 
 | 项目 | 记录 |
 | --- | --- |
@@ -540,6 +551,7 @@ rm -f /tmp/cf-*
 | 源 release commit | `chore(release): vX.Y.Z` 的 commit SHA |
 | 最终 dist commit | `dist: vX.Y.Z` 的 commit SHA |
 | 发布批次标识 | 同批批次号或 workflow run ID（关联 genkit / dist 与审计） |
+| 发布前线上状态 | genkit 当前摘要/版本状态、main dist（dist/latest.txt）版本、CF（线上 latest.txt）版本、tag（是否存在及指向 commit SHA 或不存在）、Release（是否存在及核心包是否齐全）逐项填写，不得留空 |
 | tag / Release | `vX.Y.Z` / `MTUN-XD vX.Y.Z` URL |
 | Workflow run | run 链接 + 结论（success/failure） |
 | 自动化门禁 | bun / package / compat / apply / shell / docs / sync-lock 结果；CI 制品一致性对账（正文 SHA / 附件列表 / 核心包 digest / tag commit 指向）结果 |

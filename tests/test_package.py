@@ -1490,6 +1490,39 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
     i_base_art = publish_job.find('upload-artifact@v4')
     capture_tool_ok = os.path.isfile(
         os.path.join(ROOT, 'tools', 'capture-pre-upload-state.py'))
+
+    def _step_block(start_marker):
+        s = publish_job.find(start_marker)
+        if s < 0:
+            return ''
+        e = publish_job.find('\n      - name:', s + len(start_marker))
+        return publish_job[s:e if e > s else len(publish_job)]
+
+    base_cap_step = _step_block('- name: 采集发布前线上基线')
+    base_art_step = _step_block('- name: 保存发布前基线 artifact')
+    kit_up_step = _step_block('- name: 上传同一批 kit 字节到 genkit')
+
+    def _step_bounds(start_marker):
+        s = publish_job.find(start_marker)
+        if s <= 0:
+            return False
+        e = publish_job.find('\n      - name:', s + len(start_marker))
+        return e > s
+
+    step_bounds_ok = all(_step_bounds(marker) for marker in (
+        '- name: 采集发布前线上基线',
+        '- name: 保存发布前基线 artifact',
+        '- name: 上传同一批 kit 字节到 genkit',
+    ))
+
+    def _step_if(step):
+        match = re.search(r'(?m)^        if:\s*(.+?)\s*$', step)
+        return match.group(1) if match else None
+
+    base_cap_if = _step_if(base_cap_step)
+    base_art_if = _step_if(base_art_step)
+    kit_up_if = _step_if(kit_up_step)
+
     check(bool(ci_test_job) and bool(rel_test_job) and bool(ci_entries)
           and all(e in rel_test_job for e in ci_entries)
           and 'openwrt/rootfs' in ci_test_job and 'openwrt/rootfs' in rel_test_job
@@ -1504,12 +1537,26 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
           and i_kit_publish < i_dist_push
           and '--expected-main-sha' in publish_job
           and 'if-no-files-found: error' in publish_job
+          and step_bounds_ok
+          and base_cap_step.startswith('- name: 采集发布前线上基线')
+          and base_art_step.startswith('- name: 保存发布前基线 artifact')
+          and kit_up_step.startswith('- name: 上传同一批 kit 字节到 genkit')
+          and base_cap_if is None
+          and base_art_if == 'always()'
+          and kit_up_if is None
+          and 'capture-pre-upload-state.py' in base_cap_step
+          and '--expected-main-sha' in base_cap_step
+          and 'actions/upload-artifact@v4' in base_art_step
+          and 'if-no-files-found: error' in base_art_step
+          and 'KIT_PUBLISH_FROM_OUT' in kit_up_step
           and 'PRE_ARGS' in publish_job,
           'release.yml test job 自含 ci.yml test job 全部必跑脚本与 rootfs DoH 校验',
-          'missing=%s; kit_order=%s/%s/%s/%s; baseline_order=%s/%s/%s' % (
+          'missing=%s; kit_order=%s/%s/%s/%s; baseline_order=%s/%s/%s; '
+          'step_if=%r/%r/%r; bounds=%s' % (
               ','.join(e for e in ci_entries if e not in rel_test_job),
               i_dist_gate, i_kit_dist, i_kit_publish, i_dist_push,
-              i_kit_dist, i_base_cap, i_base_art))
+              i_kit_dist, i_base_cap, i_base_art,
+              base_cap_if, base_art_if, kit_up_if, step_bounds_ok))
 
     # ── 可复现：同源码连造两次字节一致 ──────────────────────────────────────
     if not no_build:

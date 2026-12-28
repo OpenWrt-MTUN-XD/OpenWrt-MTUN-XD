@@ -150,7 +150,8 @@ scrub_stream() {
     local sec tp
     sec=$(cfg_get secret 2>/dev/null || true)
     tp=$(cat "$TOOLFILE" 2>/dev/null || true)
-    awk -v s="$sec" -v t="$tp" '
+    MTUN_SCRUB_SEC="$sec" MTUN_SCRUB_TP="$tp" awk '
+        BEGIN { s = ENVIRON["MTUN_SCRUB_SEC"]; t = ENVIRON["MTUN_SCRUB_TP"] }
         function wipe(str, val,   i) {
             while (val != "" && (i = index(str, val)) > 0)
                 str = substr(str, 1, i - 1) "***" substr(str, i + length(val))

@@ -988,6 +988,9 @@ const tick = function() { return new Promise(function(resolve) { setImmediate(re
     up_js_path = os.path.join(ROOT, 'package/www/luci-static/resources/view/mtun-xd/upgrade.js')
     up_js = open(up_js_path, encoding='utf-8').read() if os.path.exists(up_js_path) else ''
     check("'MTUN-XD': 'console'" in up_js, '维护中心读取 MTUN-XD 版本行')
+    check("kind: 'console', title: '墨枢云境'" in up_js
+          and "title: '管理套件'" not in up_js,
+          '维护中心第三张卡标题为「墨枢云境」')
 
     # ── 1.0.0 前代码残留清理（历史 CHANGELOG 记录仍保留）────────────────────
     build_src = open(os.path.join(ROOT, 'build.py'), encoding='utf-8').read()

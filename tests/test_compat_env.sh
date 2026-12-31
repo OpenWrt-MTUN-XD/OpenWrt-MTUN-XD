@@ -407,6 +407,31 @@ _scrub_got=$(printf 'head tool\npw tail\n' | CFG="$TMP/scrub.yaml" TOOLFILE="$TM
     sh -c ". '$TMP/functions.sh'; scrub_stream")
 assert_eq 'scrub_stream 跨两行日志脱敏工具密码' "$_scrub_got" 'head *** tail'
 
+# ⚠️ LC_ALL=C awk 按字节缓冲；直接按 limit 字节写盘会把「台」等 UTF-8 从中间截断，
+#    页面轮询流式日志时显示成「→ 控制�」。只能写安全前缀里的完整行。
+printf '%s\n' 'secret: "unused"' > "$TMP/scrub.yaml"
+printf '%s' 'abc123456789' > "$TMP/scrub-toolpass"
+rm -f "$TMP/scrub-stream.bin" "$TMP/scrub-stream.sent"
+( printf '→ 控制台：升级\n'; : > "$TMP/scrub-stream.sent"; sleep 2; printf '▶ 安装 mtun-xd\n' ) \
+    | CFG="$TMP/scrub.yaml" TOOLFILE="$TMP/scrub-toolpass" \
+      sh -c ". '$TMP/functions.sh'; scrub_stream" > "$TMP/scrub-stream.bin" 2>&1 &
+_scrub_pid=$!
+_wait=0
+while [ ! -f "$TMP/scrub-stream.sent" ] && [ "$_wait" -lt 100 ]; do
+    sleep 0.05
+    _wait=$((_wait + 1))
+done
+sleep 0.4
+if [ -s "$TMP/scrub-stream.bin" ]; then
+    bad 'scrub_stream 流式输出把 UTF-8 字符从中间截断'
+else
+    ok 'scrub_stream 只写完整行，不输出半截 UTF-8'
+fi
+wait "$_scrub_pid"
+_scrub_stream_out=$(cat "$TMP/scrub-stream.bin")
+assert_eq 'scrub_stream 流式日志最终内容完整' "$_scrub_stream_out" \
+    "$(printf '→ 控制台：升级\n▶ 安装 mtun-xd')"
+
 extract generator/deploy/mihomo-apply api_secret api_secret_apply
 extract generator/deploy/mihomo-sub api_secret api_secret_sub
 assert_api_secret() {

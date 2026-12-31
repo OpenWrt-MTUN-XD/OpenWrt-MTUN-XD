@@ -202,9 +202,23 @@ scrub_stream() {
             }
             limit = length(buf) - maxlen + 1
             if (limit > 0) {
-                printf "%s", substr(buf, 1, limit)
-                fflush()
-                buf = substr(buf, limit + 1)
+                # ⚠️ awk 这里用 LC_ALL=C 按字节处理（脱敏要按字节匹配），不能直接把 limit 个
+                #    字节写出去：多字节 UTF-8 会被从中间截断，页面轮询时显示成「→ 控制�」。
+                #    只输出安全前缀里的完整行；最后不足一行的尾巴留在 buf，等后续输出或 END 再写。
+                head = substr(buf, 1, limit)
+                plen = 0
+                start = 1
+                while (start <= limit) {
+                    p = index(substr(head, start), "\n")
+                    if (p == 0) break
+                    plen = start + p - 1
+                    start = plen + 1
+                }
+                if (plen > 0) {
+                    printf "%s", substr(buf, 1, plen)
+                    fflush()
+                    buf = substr(buf, plen + 1)
+                }
             }
         }
         END {

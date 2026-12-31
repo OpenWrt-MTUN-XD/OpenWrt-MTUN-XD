@@ -26,7 +26,7 @@ var CARDS = [
 		desc: 'MetaCubeXD', icon: '🎛️'
 	},
 	{
-		kind: 'console', title: '管理套件', btn: '更新套件',
+		kind: 'console', title: '墨枢云境', btn: '更新套件',
 		desc: 'MTUN-XD 套件', icon: '📦'
 	}
 ];

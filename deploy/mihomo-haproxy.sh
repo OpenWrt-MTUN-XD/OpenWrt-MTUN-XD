@@ -507,6 +507,16 @@ move_uhttpd() {
     return "$rc"
 }
 
+# 80 端口健康判据：/ 由 uhttpd/LuCI 应答，2xx/3xx 之外，401/403 也说明后端已收到
+# 请求（只是要求认证或禁止直开目录），不能据此判定 HAProxy 分流失败；真正的回滚
+# 条件是 /ui/ 未返回 2xx 或 /version 未返回 200/401（mihomo 无 secret 时正常 401）。
+health_codes_ok() {
+    case "$2" in 2??) ;; *) return 1 ;; esac
+    case "$3" in 200|401) ;; *) return 1 ;; esac
+    case "$1" in 2??|3??|401|403) return 0 ;; esac
+    return 1
+}
+
 install_all() {
     local ok=0 i root_code ui_code ver_code tgt host
     tgt=${1:-127.0.0.1:9090}
@@ -548,12 +558,12 @@ install_all() {
         root_code=$(curl -sS -o /dev/null -w '%{http_code}' -m 5 "http://$host/" 2>/dev/null)
         ui_code=$(curl -sS -o /dev/null -w '%{http_code}' -m 5 "http://$host/ui/" 2>/dev/null)
         ver_code=$(curl -sS -o /dev/null -w '%{http_code}' -m 5 "http://$host/version" 2>/dev/null)
-        case "$root_code:$ui_code:$ver_code" in
-            2??:2??:401|2??:2??:200|3??:2??:401|3??:2??:200) ok=1; break ;;
-        esac
+        if health_codes_ok "$root_code" "$ui_code" "$ver_code"; then
+            ok=1; break
+        fi
         sleep 1
     done
-    [ "$ok" = 1 ] || { rollback; die "/ui 或 /version 健康检查失败（$root_code/$ui_code/$ver_code）"; }
+    [ "$ok" = 1 ] || { rollback; die "80 端口健康检查失败（/=$root_code，/ui/=$ui_code，/version=$ver_code）"; }
     printf 'on\n'
 }
 

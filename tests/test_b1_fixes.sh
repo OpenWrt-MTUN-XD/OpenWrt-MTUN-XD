@@ -35,6 +35,8 @@
 #     · relink_cgi —— 核对链接**目标本身**（不是只看 -x）；源缺失时保持现状。
 #     · uninstall_all —— expose_purge 失败时恢复服务原状（enable / start），
 #       且因为排在所有删除之前，核心与面板都还在。
+#   B1R16 增 80（HAProxy 健康判据：/ 的 401/403 不再误伤，/ui 非 2xx 或
+#     /version 非 200/401 仍拒绝）。
 #
 # 平台说明：Git Bash（noacl 挂载）下 chmod +x 对普通文件不生效、ln -s 建不出链接。
 #   因此 19/21 用函数替换（mock）验证判定逻辑，25 只在能真正执行无扩展名脚本的
@@ -1741,4 +1743,21 @@ case "$OUT79B" in
 esac
 ok '79'
 
-echo "✔ B1R15 tests passed (79 cases)"
+echo "[80] HAProxy 健康判据：/ 的 401/403 可接受，/ui 与 /version 不合格仍拒绝"
+HEALTH_FN="$TMP/health80.fn"
+extract "$HP_SRC" health_codes_ok "$HEALTH_FN"
+if ( . "$HEALTH_FN"; health_codes_ok 200 200 401 ); then :; else fail '80: 原正常组合 200/200/401 被拒'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 302 200 200 ); then :; else fail '80: 原正常组合 302/200/200 被拒'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 401 200 401 ); then :; else fail '80: / 返回 401 被误拒'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 403 200 401 ); then :; else fail '80: / 返回 403 且 /ui、/version 正常却被拒'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 403 200 200 ); then :; else fail '80: / 返回 403 且 /ui、/version 正常却被拒（200 版）'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 403 502 401 ); then fail '80: /ui/ 502 仍应拒绝'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 403 302 401 ); then fail '80: /ui/ 302 仍应拒绝'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 403 200 502 ); then fail '80: /version 502 仍应拒绝'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 403 200 302 ); then fail '80: /version 302 仍应拒绝'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 404 200 401 ); then fail '80: / 404 仍应拒绝'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 500 200 401 ); then fail '80: / 500 仍应拒绝'; fi
+if ( . "$HEALTH_FN"; health_codes_ok 000 200 401 ); then fail '80: / 无响应仍应拒绝'; fi
+ok '80'
+
+echo "✔ B1R16 tests passed (80 cases)"

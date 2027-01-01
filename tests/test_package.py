@@ -550,11 +550,11 @@ def main():
     check(cli.count('elif [ "$expose_cfg" = "0" ]; then') >= 2
           and 'EXPOSE_ERR=\'\'\n    if [ "$cfg_bad" = 1 ]; then' in cli,
           'setup 先初始化 EXPOSE_ERR，并在 expose=0 时安全汇总（set -u 不误报未定义）')
-    check('say "80 端口：配置里 expose=0，现有挂载保持不动"' in cli
-          and 'say "⚠️ 80 端口：配置里 expose=0，跳过挂载（面板仅本机 $(expose_addr) 可访问）"' in cli
-          and 'elif [ "$expose_cfg" = "0" ]; then\n            # 已有挂载正常时这是按配置的预期状态，不再输出告警，避免客户误以为出错。\n            if ! expose_mounted; then\n                ui_warn "80 端口：配置里 expose=0，未挂载（面板仅本机 $(expose_addr) 可访问）"' in cli
+    check('cur=$(expose_cur)\n        if [ -n "$cur" ] && expose_live; then\n            expose_ok=1\n            say "✔ 80 端口：已挂载（$cur）"' in cli
+          and 'ui_warn "80 端口不可访问（配置里 expose=0；面板仅本机 $(expose_addr) 可访问）"' in cli
+          and 'say "⚠️ 80 端口：配置里 expose=0，跳过挂载（面板仅本机 $(expose_addr) 可访问）"' not in cli
           and 'ui_warn "80 端口：配置里 expose=0，现有挂载保持不动"' not in cli,
-          'expose=0 且已有 80 挂载时不输出告警，仅在确实未挂载时提示')
+          'expose=0 时按 80 实际可访问性统一输出：可访问报 on，不可访问才提示')
     check('expose_mounted()' in cli
           and '[ -f "$HAPROXY_STATE" ]' in cli
           and '[ -f "$NGINX_STATE" ]' in cli,

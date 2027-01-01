@@ -2683,7 +2683,7 @@ cfg_test() {
 }
 
 setup() {
-    local ok=1 i rc cfg_bad=0 corev panelv expose_ok=0 mounted t0
+    local ok=1 i rc cfg_bad=0 corev panelv expose_ok=0 mounted cur t0
     : > "$STEP_LOG" 2>/dev/null
     if [ "$STEP_MODE" = 1 ]; then
         if [ "${MTUN_XD_EMBEDDED:-0}" != 1 ]; then
@@ -2804,11 +2804,14 @@ setup() {
     elif [ -f "$EXPOSE_OFF_MARK" ]; then
         say "⚠️ 80 端口：曾手动关闭（expose off）—— 如需开启，请执行 mtun-xd expose on"
     elif [ "$expose_cfg" = "0" ]; then
-        # 配置明确关闭自动挂载：已有挂载时保持现状，不把正常状态打印成告警。
-        if expose_mounted; then
-            say "80 端口：配置里 expose=0，现有挂载保持不动"
+        # 配置关闭自动挂载，但输出只回答“80 现在能不能打开工具”：
+        # 已有挂载且实际可访问时，与正常路径一样报 on，不把它当成异常。
+        cur=$(expose_cur)
+        if [ -n "$cur" ] && expose_live; then
+            expose_ok=1
+            say "✔ 80 端口：已挂载（$cur）"
         else
-            say "⚠️ 80 端口：配置里 expose=0，跳过挂载（面板仅本机 $(expose_addr) 可访问）"
+            say "⚠️ 80 端口不可访问（配置里 expose=0；面板仅本机 $(expose_addr) 可访问）"
         fi
     else
         # 内核刚重启时进程已在、9090 还没应答，直接 expose_on 会探测失败 → 误报「未挂载」。
@@ -2858,10 +2861,8 @@ setup() {
         elif [ -f "$EXPOSE_OFF_MARK" ]; then
             ui_warn "80 端口转发曾被手动关闭，保持关闭"
         elif [ "$expose_cfg" = "0" ]; then
-            # 已有挂载正常时这是按配置的预期状态，不再输出告警，避免客户误以为出错。
-            if ! expose_mounted; then
-                ui_warn "80 端口：配置里 expose=0，未挂载（面板仅本机 $(expose_addr) 可访问）"
-            fi
+            # 可访问的分支已在入口处置 expose_ok=1；走到这里说明当前打不开。
+            ui_warn "80 端口不可访问（配置里 expose=0；面板仅本机 $(expose_addr) 可访问）"
         elif [ -n "$EXPOSE_ERR" ]; then
             if expose_mounted; then
                 ui_warn "80 端口：本次挂载未生效（${EXPOSE_ERR}），现有挂载保持不动"

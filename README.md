@@ -98,6 +98,8 @@ curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh &&
 
 安装成功后安装器会自动删除 `/tmp/mtun-xd-install.sh`；若安装失败则保留，方便原样重试和排查。后台模式（`install.sh bg`）下入口脚本在父进程退出时即删除，实际安装脚本副本为 `/tmp/mtun-xd.install.sh`，失败时保留。
 
+安装器执行 apk / opkg 软件源索引更新时最多等待 30 秒；源不可达、数据库被占用或超时会明确告警并跳过本次更新，继续使用本机已有缓存索引安装套件包，不会卡在第 1 步。
+
 安装完成后进入 **LuCI → 服务 → MTUN-XD**（中文界面显示「墨枢云境」）。
 
 ### 方式二：编进固件

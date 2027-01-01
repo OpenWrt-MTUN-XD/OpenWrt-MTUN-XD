@@ -293,6 +293,16 @@ def main():
     check(sh.index('lock_acquire || {') < sh.index('\nensure_curl\n')
           < sh.index('\nensure_haproxy\n'),
           'install.sh 的 curl / HAProxy 安装均在安装锁之后')
+    check('timeout_usable()' in sh and 'pm_update()' in sh
+          and 'MTUN_XD_UPDATE_TIMEOUT:-30' in sh,
+          'install.sh 的 update 统一限时（默认 30 秒，可覆盖）')
+    check(sh.count('pm_update apk || true') == 3 and sh.count('pm_update opkg || true') == 3
+          and 'apk update >/dev/null' not in sh and 'opkg update >/dev/null' not in sh,
+          'ensure_curl / ensure_haproxy / 安装包步骤的 apk/opkg update 全部走限时 helper')
+    check('跳过更新，继续使用现有缓存索引' in sh
+          and '被其他进程占用数据库锁' in sh and '超时（${lim} 秒）' in sh
+          and 'sleep "$lim"' in sh,
+          'update 超时/锁占用/失败均明确告警并跳过，无 timeout applet 时走后台看门狗')
     check('包内含不安全路径' in sh and 'data.tar.gz 内含不安全路径' in sh,
           'install.sh 在解包前拒绝绝对路径和 .. 成员')
 
@@ -337,6 +347,20 @@ def main():
     check('NGINX_HELPER=/usr/share/mtun-xd/mihomo-kwrt-nginx.sh' in cli,
           '主脚本指向包内的 nginx 适配脚本')
     check('"$NGINX_HELPER" install' in cli, 'expose_on 会调 nginx 适配')
+    nginx_helper = open(os.path.join(ROOT, 'deploy', 'mihomo-kwrt-nginx.sh'), encoding='utf-8').read()
+    _pt_start = nginx_helper.find('prepare_tun() {')
+    _pt_end = nginx_helper.find('\n}\n', _pt_start)
+    _pt = nginx_helper[_pt_start:_pt_end + 3] if _pt_start != -1 and _pt_end != -1 else ''
+    _i_cfg = _pt.find('tun_cfg_enabled')
+    check('tun_cfg_enabled()' in nginx_helper and 'if ! tun_cfg_enabled; then' in _pt
+          and 0 <= _i_cfg < _pt.find('tun_runtime') and 0 <= _i_cfg < _pt.find('ensure_kmod_tun'),
+          'nginx prepare_tun 先判断当前配置启用 TUN，未启用直接跳过')
+    release_md = open(os.path.join(ROOT, 'docs-site', 'reference', 'release.md'), encoding='utf-8').read()
+    check('Firmware Release Asset' in release_md
+          and 'luci-app-mtun-xd-<版本>-r1.apk' in release_md
+          and 'luci-app-mtun-xd_<版本>-r1_all.ipk' in release_md
+          and '不替换上面的基础包' in release_md,
+          'release.md 资产清单包含固件工作流 -r1 资产，且注明不替换基础包')
     check('haproxy_ready()' in cli and 'HAPROXY_STATE' in cli,
           'expose_on 能识别 HAProxy 80 端口分流')
     check('从 HAProxy 迁回 uhttpd' in cli and 'Proxy raw stream' in cli,

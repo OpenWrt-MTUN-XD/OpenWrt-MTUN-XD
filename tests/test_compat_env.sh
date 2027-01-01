@@ -53,6 +53,10 @@ extract install.sh sha256_file
 extract install.sh self_clean
 extract install.sh lock_release
 extract install.sh cleanup_install
+extract install.sh timeout_usable
+extract install.sh pm_update
+extract deploy/mihomo-kwrt-nginx.sh tun_cfg_enabled
+extract deploy/mihomo-kwrt-nginx.sh prepare_tun
 extract generator/deploy/generator.sh tool_hash
 
 cat "$TMP"/*.fn > "$TMP/functions.sh"
@@ -450,6 +454,181 @@ assert_api_secret 'mihomo-apply api_secret Unicode 转义' apply 'secret: "\u4e2
 assert_api_secret 'mihomo-sub api_secret 双引号反斜杠' sub 'secret: "abc\\def"' 'abc\def'
 assert_api_secret 'mihomo-sub api_secret 含空格' sub 'secret: "abc def"' 'abc def'
 assert_api_secret 'mihomo-sub api_secret Unicode 转义' sub 'secret: "\u4e2d\u6587"' '中文'
+
+echo "== G. 安装器 update 限时与跳过 / nginx TUN 配置判断 =="
+# 用假 apk/opkg 与假 timeout 覆盖 update 成功、锁占用、普通失败、超时与无 timeout 回退。
+mkdir -p "$TMP/upd-ok" "$TMP/upd-lock" "$TMP/upd-opkg-lock" "$TMP/upd-fail" \
+         "$TMP/upd-hang" "$TMP/upd-timeout"
+cat > "$TMP/upd-ok/apk" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+cat > "$TMP/upd-lock/apk" <<'EOF'
+#!/bin/sh
+echo 'ERROR: Unable to lock database: Resource temporarily unavailable' >&2
+exit 99
+EOF
+cat > "$TMP/upd-opkg-lock/opkg" <<'EOF'
+#!/bin/sh
+echo 'Collected errors:'
+echo ' * opkg_conf_load: Could not lock /var/lock/opkg.lock: Resource temporarily unavailable.'
+exit 1
+EOF
+cat > "$TMP/upd-fail/apk" <<'EOF'
+#!/bin/sh
+echo 'network unreachable' >&2
+exit 1
+EOF
+cat > "$TMP/upd-hang/apk" <<'EOF'
+#!/bin/sh
+while :; do :; done
+EOF
+cat > "$TMP/upd-timeout/timeout" <<'EOF'
+#!/bin/sh
+[ "$1" = 1 ] && [ "$2" = sh ] && [ "$3" = -c ] && [ "$4" = : ] && exit 0
+exit 124
+EOF
+chmod +x "$TMP/upd-ok/apk" "$TMP/upd-lock/apk" "$TMP/upd-opkg-lock/opkg" \
+         "$TMP/upd-fail/apk" "$TMP/upd-hang/apk" "$TMP/upd-timeout/timeout"
+
+cat > "$TMP/pm-update-runner" <<'EOF'
+#!/bin/sh
+. "$FUNCS"
+ui_warn() { printf '  ⚠️ %s\n' "$*"; }
+pm_update "$1"
+echo "RC=$?"
+EOF
+chmod +x "$TMP/pm-update-runner"
+
+upd_out=$(FUNCS="$TMP/functions.sh" PATH="$TMP/upd-ok:$TMP/work:$REAL_PATH" \
+    MTUN_XD_UPDATE_TIMEOUT=2 "$TMP/pm-update-runner" apk 2>&1)
+assert_eq 'pm_update 成功返回 0 且无告警' "$upd_out" 'RC=0'
+
+upd_out=$(FUNCS="$TMP/functions.sh" PATH="$TMP/upd-lock:$TMP/work:$REAL_PATH" \
+    MTUN_XD_UPDATE_TIMEOUT=2 "$TMP/pm-update-runner" apk 2>&1)
+assert_eq 'apk update 锁占用返回 1' "$(printf '%s\n' "$upd_out" | tail -n 1)" 'RC=1'
+case "$upd_out" in
+    *"占用数据库锁"*"跳过更新，继续使用现有缓存索引"*) ok 'apk update 锁占用明确告警并跳过' ;;
+    *) bad 'apk update 锁占用没有明确告警：'"$upd_out" ;;
+esac
+
+upd_out=$(FUNCS="$TMP/functions.sh" PATH="$TMP/upd-opkg-lock:$TMP/work:$REAL_PATH" \
+    MTUN_XD_UPDATE_TIMEOUT=2 "$TMP/pm-update-runner" opkg 2>&1)
+assert_eq 'opkg update 锁占用返回 1' "$(printf '%s\n' "$upd_out" | tail -n 1)" 'RC=1'
+case "$upd_out" in
+    *"opkg update 被其他进程占用数据库锁"*"跳过更新，继续使用现有缓存索引"*) ok 'opkg update 锁占用明确告警并跳过' ;;
+    *) bad 'opkg update 锁占用没有明确告警：'"$upd_out" ;;
+esac
+
+upd_out=$(FUNCS="$TMP/functions.sh" PATH="$TMP/upd-fail:$TMP/work:$REAL_PATH" \
+    MTUN_XD_UPDATE_TIMEOUT=2 "$TMP/pm-update-runner" apk 2>&1)
+assert_eq 'apk update 普通失败返回 1' "$(printf '%s\n' "$upd_out" | tail -n 1)" 'RC=1'
+case "$upd_out" in
+    *"未成功（退出码 1）"*"跳过更新，继续使用现有缓存索引"*) ok 'apk update 普通失败明确告警并跳过' ;;
+    *) bad 'apk update 普通失败没有明确告警：'"$upd_out" ;;
+esac
+
+upd_out=$(FUNCS="$TMP/functions.sh" PATH="$TMP/upd-ok:$TMP/upd-timeout:$TMP/work:$REAL_PATH" \
+    MTUN_XD_UPDATE_TIMEOUT=2 "$TMP/pm-update-runner" apk 2>&1)
+assert_eq 'timeout applet 超时返回 124' "$(printf '%s\n' "$upd_out" | tail -n 1)" 'RC=124'
+case "$upd_out" in
+    *"超时（2 秒）"*"跳过更新，继续使用现有缓存索引"*) ok 'update 超时明确告警并跳过' ;;
+    *) bad 'update 超时没有明确告警：'"$upd_out" ;;
+esac
+
+# timeout 坏掉时走后台看门狗：挂死进程应被终止，且不能无限等待。
+_upd_t0=$(date +%s)
+upd_out=$(FUNCS="$TMP/functions.sh" PATH="$TMP/upd-hang:$TMP/broken:$REAL_PATH" \
+    MTUN_XD_UPDATE_TIMEOUT=1 "$TMP/pm-update-runner" apk 2>&1)
+_upd_elapsed=$(( $(date +%s) - _upd_t0 ))
+assert_eq 'timeout 不可用时看门狗超时返回 124' "$(printf '%s\n' "$upd_out" | tail -n 1)" 'RC=124'
+case "$upd_out" in
+    *"超时（1 秒）"*"跳过更新，继续使用现有缓存索引"*) ok '无 timeout applet 时看门狗告警并跳过' ;;
+    *) bad '无 timeout applet 时没有明确告警：'"$upd_out" ;;
+esac
+[ "$_upd_elapsed" -le 8 ] && ok '看门狗在限时附近结束而非无限阻塞' \
+    || bad "看门狗耗时异常：${_upd_elapsed}s"
+
+# timeout 坏掉但 update 很快失败：应返回真实失败码而不是误报超时。
+upd_out=$(FUNCS="$TMP/functions.sh" PATH="$TMP/upd-fail:$TMP/broken:$REAL_PATH" \
+    MTUN_XD_UPDATE_TIMEOUT=2 "$TMP/pm-update-runner" apk 2>&1)
+assert_eq 'timeout 不可用时快速失败返回 1' "$(printf '%s\n' "$upd_out" | tail -n 1)" 'RC=1'
+
+cat > "$TMP/tun-off.yaml" <<'EOF'
+tun:
+  enable: false
+EOF
+cat > "$TMP/tun-on.yaml" <<'EOF'
+tun:
+  mtu: 1500
+  enable: true
+EOF
+cat > "$TMP/tun-quoted.yaml" <<'EOF'
+tun:
+  enable: "true"  # quoted
+EOF
+cat > "$TMP/tun-noenable.yaml" <<'EOF'
+tun:
+  mtu: 1500
+EOF
+cat > "$TMP/tun-other.yaml" <<'EOF'
+enable: true
+EOF
+
+tun_cfg_rc() {
+    CONFIG="$1" sh -c ". '$TMP/functions.sh'; tun_cfg_enabled; echo \$?"
+}
+assert_eq 'tun_cfg_enabled：enable=false 返回 1' "$(tun_cfg_rc "$TMP/tun-off.yaml")" 1
+assert_eq 'tun_cfg_enabled：enable=true 返回 0' "$(tun_cfg_rc "$TMP/tun-on.yaml")" 0
+assert_eq 'tun_cfg_enabled：引号/行尾注释 true 返回 0' "$(tun_cfg_rc "$TMP/tun-quoted.yaml")" 0
+assert_eq 'tun_cfg_enabled：tun 块无 enable 返回 1' "$(tun_cfg_rc "$TMP/tun-noenable.yaml")" 1
+assert_eq 'tun_cfg_enabled：仅顶层 enable 返回 1' "$(tun_cfg_rc "$TMP/tun-other.yaml")" 1
+assert_eq 'tun_cfg_enabled：配置缺失返回 1' \
+    "$(CONFIG="$TMP/no-such-tun.yaml" sh -c ". '$TMP/functions.sh'; tun_cfg_enabled; echo \$?")" 1
+
+cat > "$TMP/tun-runner" <<'EOF'
+#!/bin/sh
+. "$FUNCS"
+say() { printf '%s\n' "$*"; }
+sleep() { echo sleep >> "$LOG"; }
+ensure_kmod_tun() { echo kmod >> "$LOG"; return 0; }
+ensure_tun_node() { echo node >> "$LOG"; return 0; }
+ensure_tun_boot() { echo boot >> "$LOG"; }
+ensure_fw4_include() { echo fw4inc >> "$LOG"; }
+clean_stale_passwall() { echo passwall >> "$LOG"; }
+fw4_reload_ok() { echo fw4 >> "$LOG"; return 0; }
+if [ "${1:-}" = running ]; then
+    tun_runtime() { return 0; }
+else
+    tun_runtime() { echo runtime >> "$LOG"; return 1; }
+fi
+prepare_tun
+echo "RC=$?"
+EOF
+chmod +x "$TMP/tun-runner"
+
+: > "$TMP/tun-skip.log"
+tun_out=$(FUNCS="$TMP/functions.sh" CONFIG="$TMP/tun-off.yaml" LOG="$TMP/tun-skip.log" \
+    "$TMP/tun-runner" 2>&1)
+assert_eq '配置未启用 TUN 时 prepare_tun 直接返回 0' "$tun_out" 'RC=0'
+[ ! -s "$TMP/tun-skip.log" ] && ok '未启用 TUN 时不查模块、不重启、不等待' \
+    || bad '未启用 TUN 时仍执行了 TUN 动作：'"$(cat "$TMP/tun-skip.log")"
+case "$tun_out" in
+    *"TUN：未启动"*) bad '未启用 TUN 时仍输出 TUN 未启动假警告' ;;
+    *) ok '未启用 TUN 时不输出 TUN 未启动假警告' ;;
+esac
+
+: > "$TMP/tun-run.log"
+tun_out=$(FUNCS="$TMP/functions.sh" CONFIG="$TMP/tun-on.yaml" LOG="$TMP/tun-run.log" \
+    "$TMP/tun-runner" running 2>&1)
+assert_eq '配置启用 TUN 且运行中时 prepare_tun 返回 0' "$(printf '%s\n' "$tun_out" | tail -n 1)" 'RC=0'
+case "$tun_out" in
+    *"TUN：运行中"*) ok '配置启用 TUN 时仍正常执行 TUN 检查' ;;
+    *) bad '配置启用 TUN 时没有执行 TUN 检查：'"$tun_out" ;;
+esac
+grep -qx 'boot' "$TMP/tun-run.log" && grep -qx 'fw4inc' "$TMP/tun-run.log" \
+    && ok '配置启用 TUN 时仍补 boot/fw4 include' \
+    || bad '配置启用 TUN 时缺少 boot/fw4 include 处理'
 
 echo ""
 if [ "$FAIL" -gt 0 ]; then

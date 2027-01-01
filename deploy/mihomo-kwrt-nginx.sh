@@ -237,6 +237,25 @@ wait_http() {
 }
 
 # ── TUN / fw4（自编译系统常见缺口）──────────────────────────────
+# 当前配置是否确实启用 TUN。读不到配置、没有 tun: 块或 enable 非真值都算未启用；
+# 未启用时 prepare_tun 直接跳过，不能补 kmod、重启内核或空等。
+tun_cfg_enabled() {
+    local v
+    [ -f "$CONFIG" ] || return 1
+    v=$(awk '
+        /^tun:[[:space:]]*(#.*)?$/ { in_tun=1; next }
+        in_tun && /^[^[:space:]#]/ { exit }
+        in_tun && /^[[:space:]]+enable:/ {
+            sub(/^[[:space:]]+enable:[[:space:]]*/, "")
+            sub(/[[:space:]]*#.*$/, "")
+            print
+            exit
+        }
+    ' "$CONFIG" 2>/dev/null | head -1 | sed -e 's/[[:space:]]//g' -e 's/"//g' -e "s/'//g" | tr 'A-Z' 'a-z')
+    case "$v" in true|yes|on|1) return 0 ;; esac
+    return 1
+}
+
 tun_runtime() {
     local s
     s=$(cfg_secret)
@@ -334,6 +353,10 @@ fw4_reload_ok() {
 
 prepare_tun() {
     local i=0
+
+    if ! tun_cfg_enabled; then
+        return 0
+    fi
 
     if tun_runtime; then
         ensure_tun_boot

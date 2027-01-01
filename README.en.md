@@ -102,6 +102,8 @@ curl -fsSL https://mtun-xd.wxcircle.top/install.sh -o /tmp/mtun-xd-install.sh &&
 
 On success the installer removes `/tmp/mtun-xd-install.sh` automatically; on failure it keeps the script for retry and troubleshooting. In background mode (`install.sh bg`) the entry script is removed as soon as the launcher exits; the working copy is `/tmp/mtun-xd.install.sh`.
 
+The installer waits at most 30 seconds for an apk / opkg index update. If the sources are unreachable, the database is locked, or the update times out, it prints a clear warning, skips the update, and continues with the existing cached index instead of blocking at step 1.
+
 After installation, open **LuCI → Services → MTUN-XD**.
 
 ### Option 2: build into firmware

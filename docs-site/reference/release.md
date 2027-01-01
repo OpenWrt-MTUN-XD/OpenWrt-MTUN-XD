@@ -158,8 +158,15 @@ gh run delete <run-id>
 
 ## 资产
 
+基础安装包：
+
 - `luci-app-mtun-xd-<版本>.apk`
 - `luci-app-mtun-xd_<版本>_all.ipk`
+
+固件 SDK 工作流（Firmware Release Asset）可能在 Release 发布后另行追加以下 `-r1` 固件包，**不替换上面的基础包**：
+
+- `luci-app-mtun-xd-<版本>-r1.apk`（SDK 25.12 / apk 固件）
+- `luci-app-mtun-xd_<版本>-r1_all.ipk`（SDK 24.10 / opkg 固件）
 
 安装时校验 `SHA256SUMS` 或 GitHub Release 的官方 digest。
 

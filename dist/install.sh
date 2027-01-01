@@ -42,6 +42,73 @@ ui_step() { printf '▶ %s\n' "$1"; }
 ui_ok()   { printf '  ✔ %s\n' "$1"; }
 ui_warn() { printf '  ⚠️ %s\n' "$1"; }
 
+# 包索引更新限时（秒）。源卡死 / 锁占用 / 超时都不能拖住安装：只告警并跳过更新，
+# 继续使用本机已有缓存索引安装套件包。MTUN_XD_UPDATE_TIMEOUT 供测试 / 排障覆盖。
+timeout_usable() {
+    command -v timeout >/dev/null 2>&1 || return 1
+    timeout 1 sh -c : >/dev/null 2>&1 || return 1
+    return 0
+}
+
+pm_update() {
+    local pm="$1" lim log t0 t1 rc timed=0 out='' _pid='' _i=0 _wd='' _tf=''
+    lim="${MTUN_XD_UPDATE_TIMEOUT:-30}"
+    case "$lim" in ''|*[!0-9]*) lim=30 ;; esac
+    [ "$lim" -ge 1 ] 2>/dev/null || lim=30
+    log="/tmp/mtun-xd-update.$$.log"
+    : > "$log" 2>/dev/null || log=/dev/null
+    if timeout_usable; then
+        t0=$(date +%s 2>/dev/null || echo 0)
+        timeout "$lim" "$pm" update >"$log" 2>&1
+        rc=$?
+        t1=$(date +%s 2>/dev/null || echo 0)
+        if [ "$rc" != 0 ] && { [ "$rc" = 124 ] || [ "$rc" = 137 ] || [ "$rc" = 143 ] || [ $((t1 - t0)) -ge "$lim" ]; }; then
+            timed=1
+        fi
+    else
+        # timeout applet 不存在 / 坏掉：用后台看门狗兜底，绝不无限等。
+        # 直接后台运行包管理器本身，超时后 kill 的就是它，不会留下孤儿继续占锁。
+        _tf="/tmp/mtun-xd-update.$$.timedout"
+        rm -f "$_tf" 2>/dev/null || true
+        "$pm" update >"$log" 2>&1 &
+        _pid=$!
+        (
+            sleep "$lim"
+            if kill -0 "$_pid" 2>/dev/null; then
+                kill "$_pid" 2>/dev/null || true
+                : > "$_tf" 2>/dev/null || true
+                sleep 1
+                kill -9 "$_pid" 2>/dev/null || true
+            fi
+        ) &
+        _wd=$!
+        wait "$_pid" 2>/dev/null
+        rc=$?
+        kill "$_wd" 2>/dev/null || true
+        wait "$_wd" 2>/dev/null || true
+        if [ -f "$_tf" ]; then
+            timed=1
+            rc=124
+            rm -f "$_tf" 2>/dev/null || true
+        fi
+    fi
+    out=$(cat "$log" 2>/dev/null || true)
+    rm -f "$log" 2>/dev/null || true
+    if [ "$timed" = 1 ] || [ "$rc" = 124 ] || [ "$rc" = 143 ]; then
+        ui_warn "${pm} update 超时（${lim} 秒），跳过更新，继续使用现有缓存索引"
+        return 124
+    fi
+    if [ "$rc" = 0 ]; then
+        return 0
+    fi
+    if printf '%s\n' "$out" | grep -qiE 'unable to lock|could not lock|lock.*(temporarily|unavailable|held)|(temporarily|unavailable).*lock'; then
+        ui_warn "${pm} update 被其他进程占用数据库锁，跳过更新，继续使用现有缓存索引"
+        return 1
+    fi
+    ui_warn "${pm} update 未成功（退出码 ${rc}），跳过更新，继续使用现有缓存索引"
+    return 1
+}
+
 # 安装成功时删除下载到 /tmp 的安装脚本自身，避免 doctor 每次提示残留；
 # 失败时保留原脚本，用户可以直接重试/排查。只认这两个已知路径，别处的文件不碰。
 self_clean() {
@@ -68,10 +135,10 @@ ensure_curl() {
     command -v curl >/dev/null 2>&1 && return 0
     say "→ 安装器：缺少 curl，先安装"
     if command -v apk >/dev/null 2>&1; then
-        apk update >/dev/null 2>&1 || true
+        pm_update apk || true
         apk add curl >/dev/null 2>&1 || die "安装 curl 失败（apk add curl）"
     elif command -v opkg >/dev/null 2>&1; then
-        opkg update >/dev/null 2>&1 || true
+        pm_update opkg || true
         opkg install curl >/dev/null 2>&1 || die "安装 curl 失败（opkg install curl）"
     else
         die "安装器需要 curl，但系统没有 apk/opkg；请先手动安装 curl"
@@ -89,10 +156,10 @@ ensure_haproxy() {
     fi
     say "→ 安装器：当前固件需要 HAProxy，先安装"
     if command -v apk >/dev/null 2>&1; then
-        apk update >/dev/null 2>&1 || true
+        pm_update apk || true
         apk add haproxy >/dev/null 2>&1 || say "⚠️ HAProxy 安装失败；80 端口可能需要手动处理"
     elif command -v opkg >/dev/null 2>&1; then
-        opkg update >/dev/null 2>&1 || true
+        pm_update opkg || true
         opkg install haproxy >/dev/null 2>&1 || say "⚠️ HAProxy 安装失败；80 端口可能需要手动处理"
     fi
     return 0
@@ -581,7 +648,7 @@ if [ "$ONLY_PKG" = 1 ]; then
 fi
 
 if [ "$PM" = apk ]; then
-    apk update >/dev/null 2>&1 || say "    ⚠️ apk update 未成功，继续"
+    pm_update apk || true
     pm apk add --allow-untrusted --no-scripts "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || true
     # 同上：以实际装上的版本为准
     [ "$(ver_base "$(installed_ver)")" = "$(ver_base "$latest")" ] || { tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（版本不一致：$(installed_ver)）"; }
@@ -598,7 +665,7 @@ if [ "$PM" = apk ]; then
     fi
     [ -z "$bad" ] || die "套件：已安装，但以下文件仍缺失：$bad"
 else
-    opkg update >/dev/null 2>&1 || say "    ⚠️ opkg update 未成功，继续"
+    pm_update opkg || true
     : > "$MARK"
     MARK_OWNED=1
     opkg_install_pkg "$TMP/$FILE" >"$TMP/pm.log" 2>&1 || { mark_clear; tail -n 20 "$TMP/pm.log" >&2; die "套件：安装失败（见上面 pm.log）"; }

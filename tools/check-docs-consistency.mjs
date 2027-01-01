@@ -1,7 +1,7 @@
 /**
  * 文档与源码一致性检查。
  *
- * 拦以下「文档写错、用户照着做会踩空」的问题（原有四类 + README/docs 同步门禁）：
+ * 拦以下「文档写错、用户照着做会踩空」的问题（原有五类 + README/docs 同步门禁 + 构建语法）：
  *   1. 代理组名缺双引号 —— 生成器用 yq() 序列化组名，输出恒为双引号标量
  *      （`- name: "独享🌐出口"`）；文档写成裸值，与真实配置对不上。
  *   2. 文档里的 GEOSITE / GEOIP 分类在源码中不存在 —— 等于描述了没实现的行为。
@@ -9,6 +9,9 @@
  *   4. 配置预览区按钮文案未全部写进 guide/config-tool.md —— 新增/改名按钮时文档会漏同步。
  *   5. README.md / README.en.md 功能特性条目数量不一致，或 MTU / IPv6 建议未写入
  *      README 功能列表与 docs-site 对应说明。
+ *   6. docs-site Markdown 中未用 <span v-pre> 包裹或放进代码块的 `{{ ... }}`
+ *      Vue 插值 —— VitePress 会把行内代码里的字面量模板当表达式求值，导致页面
+ *      渲染报错（reference/release.md 的 `${{ github.run_id }}` 曾出现该问题）。
  *
  * 只读 docs-site/*.md 与 generator/app 下的源码，不依赖构建产物。
  */
@@ -123,6 +126,25 @@ const adviceDocs = [
 ];
 for (const [rel, text] of adviceDocs) {
   if (!/MTU\s*\/\s*IPv6[^\n]*建议/.test(text)) fail(`${rel} 缺少 MTU / IPv6 建议说明`);
+}
+
+// 6. 字面量模板（如 GitHub Actions 的 `${{ github.run_id }}`）必须放进 v-pre 或围栏代码块，
+//    否则 VitePress 的 Vue 编译器会把它当插值表达式求值，SSR 报错。
+for (const f of mdFiles) {
+  let fence = null;
+  readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+    const fm = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fm) {
+      if (!fence) fence = fm[1][0];
+      else if (fm[1][0] === fence) fence = null;
+      return;
+    }
+    if (fence) return;
+    const stripped = line.replace(/<span v-pre>.*?<\/span>/g, '');
+    if (stripped.includes('{{')) {
+      fail(`${relative(ROOT, f)}:${i + 1} 未转义 Vue 插值 {{ ... }}：请用 <span v-pre> 包裹或移入围栏代码块`);
+    }
+  });
 }
 
 if (errors.length) {

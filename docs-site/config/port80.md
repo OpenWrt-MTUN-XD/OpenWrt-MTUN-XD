@@ -35,3 +35,11 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/ui/
 - 卸载或执行 `expose off` 时还原 uhttpd 监听
 
 80 端口已被其他服务占用时不应强制覆盖，应改用面板 9090 地址，或先调整端口占用。
+
+## 关闭自动挂载
+
+`/etc/config/mtun-xd` 的 `main` 段中设置 `option expose '0'`，表示不要自动挂载或修复 80 端口：
+
+- 已有 80 挂载会保持不动，`setup` 按配置正常完成，不输出告警
+- 尚未挂载时，`setup` 会提示 80 未挂载、面板仅本机可访问
+- 需要时仍可手动执行 `mtun-xd expose on`；改回 `option expose '1'` 后，`setup` 和开机自检会恢复自动检查

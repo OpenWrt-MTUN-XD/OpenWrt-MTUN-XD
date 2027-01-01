@@ -2804,7 +2804,12 @@ setup() {
     elif [ -f "$EXPOSE_OFF_MARK" ]; then
         say "⚠️ 80 端口：曾手动关闭（expose off）—— 如需开启，请执行 mtun-xd expose on"
     elif [ "$expose_cfg" = "0" ]; then
-        say "⚠️ 80 端口：配置里 expose=0，跳过挂载（面板仅本机 $(expose_addr) 可访问）"
+        # 配置明确关闭自动挂载：已有挂载时保持现状，不把正常状态打印成告警。
+        if expose_mounted; then
+            say "80 端口：配置里 expose=0，现有挂载保持不动"
+        else
+            say "⚠️ 80 端口：配置里 expose=0，跳过挂载（面板仅本机 $(expose_addr) 可访问）"
+        fi
     else
         # 内核刚重启时进程已在、9090 还没应答，直接 expose_on 会探测失败 → 误报「未挂载」。
         # 等的是 API 真应答，不是进程存在；每次只探配置地址一个点。
@@ -2853,9 +2858,8 @@ setup() {
         elif [ -f "$EXPOSE_OFF_MARK" ]; then
             ui_warn "80 端口转发曾被手动关闭，保持关闭"
         elif [ "$expose_cfg" = "0" ]; then
-            if expose_mounted; then
-                ui_warn "80 端口：配置里 expose=0，现有挂载保持不动"
-            else
+            # 已有挂载正常时这是按配置的预期状态，不再输出告警，避免客户误以为出错。
+            if ! expose_mounted; then
                 ui_warn "80 端口：配置里 expose=0，未挂载（面板仅本机 $(expose_addr) 可访问）"
             fi
         elif [ -n "$EXPOSE_ERR" ]; then

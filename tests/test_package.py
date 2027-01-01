@@ -523,6 +523,9 @@ def main():
           '已挂载但内核未运行时有独立文案')
     check('面板仅本机 $(expose_addr)' in cli,
           '提示里的面板地址来自 expose_addr')
+    check(cli.count('elif [ "$expose_cfg" = "0" ]; then') >= 2
+          and 'EXPOSE_ERR=\'\'\n    if [ "$cfg_bad" = 1 ]; then' in cli,
+          'setup 先初始化 EXPOSE_ERR，并在 expose=0 时安全汇总（set -u 不误报未定义）')
     check('expose_mounted()' in cli
           and '[ -f "$HAPROXY_STATE" ]' in cli
           and '[ -f "$NGINX_STATE" ]' in cli,

@@ -2793,6 +2793,9 @@ setup() {
     # ⚠️ 人主动关过（expose off 留了标记）就别擅自开回来。
     # UCI 的 expose 开关（/etc/config/mtun-xd）：0 = 不挂 80，保持 9090 直连
     expose_cfg=$(uci -q get mtun-xd.main.expose 2>/dev/null)
+    # ⚠️ EXPOSE_ERR 只在 expose_on 失败时赋值；set -u 下先初始化，
+    #    避免 expose=0 等未调用 expose_on 的路径在汇总时 unbound。
+    EXPOSE_ERR=''
     if [ "$cfg_bad" = 1 ]; then
         # 配置没通过校验：内核不会按新配置起来。这时绝对不能去挂 80，
         # 否则 uhttpd 的 proxy_prefix 指向没起来的 9090，/ui/ 直接 502。
@@ -2849,6 +2852,12 @@ setup() {
             fi
         elif [ -f "$EXPOSE_OFF_MARK" ]; then
             ui_warn "80 端口转发曾被手动关闭，保持关闭"
+        elif [ "$expose_cfg" = "0" ]; then
+            if expose_mounted; then
+                ui_warn "80 端口：配置里 expose=0，现有挂载保持不动"
+            else
+                ui_warn "80 端口：配置里 expose=0，未挂载（面板仅本机 $(expose_addr) 可访问）"
+            fi
         elif [ -n "$EXPOSE_ERR" ]; then
             if expose_mounted; then
                 ui_warn "80 端口：本次挂载未生效（${EXPOSE_ERR}），现有挂载保持不动"

@@ -1597,7 +1597,7 @@ corestate() {
 # 只读检查，不改任何文件：出问题先跑这个，比翻日志快。
 # 退出码：0 = 没有错误（可能有警告）；1 = 有错误。
 doctor() {
-    local mode=0 bad=0 warn=0 okn=0 geo g days kb sz left=0 tmp_hit='' corev='' panelv='' full='' issues=''
+    local mode=0 bad=0 warn=0 okn=0 geo g gdisp='' days kb sz left=0 tmp_hit='' corev='' panelv='' full='' issues=''
     case "${1:-}" in --verbose|-v) mode=1 ;; esac
     _ok()  { okn=$((okn + 1)); full="${full}[正常] $1
 "; }
@@ -1621,19 +1621,19 @@ doctor() {
     if [ -x "$BIN" ]; then
         if core_alive; then
             corev=$(core_version 2>/dev/null)
-            _ok "Mihomo 内核运行中（${corev:-未知}）"
+            _ok "Mihomo 核心运行正常（${corev:-未知}）"
         else
-            _err "Mihomo 内核未运行（/usr/sbin/mtun-xd console 或查日志）"
+            _err "Mihomo 核心未运行（/usr/sbin/mtun-xd console 或查日志）"
         fi
     else
-        _err "Mihomo 内核未安装"
+        _err "Mihomo 核心未安装"
     fi
 
     if [ -s "$CFG" ]; then
-        if "$BIN" -t -d "$BASE" >/dev/null 2>&1; then _ok "config.yaml 校验通过"
-        else _err "config.yaml 校验失败（mihomo -t 查看详情）"; fi
+        if "$BIN" -t -d "$BASE" >/dev/null 2>&1; then _ok "配置文件校验通过"
+        else _err "配置文件校验失败（mihomo -t 查看详情）"; fi
     else
-        _err "config.yaml 不存在"
+        _err "配置文件不存在"
     fi
 
     if [ -s "$UI/index.html" ]; then
@@ -1653,7 +1653,7 @@ doctor() {
     else _wrn "缺少 /dev/net/tun（TUN 模式不可用）"; fi
 
     case "$(expose_status 2>/dev/null)" in
-        on) _ok "80 端口转发正常" ;;
+        on) _ok "端口转发正常（80）" ;;
         *)
             if expose_mounted; then
                 if core_alive; then
@@ -1683,7 +1683,14 @@ doctor() {
             else
                 days=$(( (now - g) / 86400 ))
                 if [ "$days" -gt 45 ]; then _wrn "GEO 数据已 $days 天未更新（$gname）"
-                else _ok "GEO 数据正常（$gname，$days 天前）"; fi
+                else
+                    case "$gname" in
+                        GeoSite.dat) gdisp='GeoSite' ;;
+                        geoip.metadb) gdisp='GeoIP' ;;
+                        *) gdisp="$gname" ;;
+                    esac
+                    _ok "${gdisp} 数据最新（${days} 天）"
+                fi
             fi
         else
             _wrn "GEO 数据缺失：$gname（规则匹配会退化）"
@@ -1697,9 +1704,9 @@ doctor() {
     if [ -f "$LOG" ]; then
         sz=$(wc -c <"$LOG" 2>/dev/null || echo 0)
         if [ "$sz" -gt 1048576 ]; then _wrn "日志超过 1 MB（可删 $LOG）"
-        else _ok "日志大小正常"; fi
+        else _ok "日志状态正常"; fi
     else
-        _ok "日志大小正常（暂无日志）"
+        _ok "日志状态正常（暂无日志）"
     fi
 
     # ── 残留检查：只报不删 ────────────────────────────────────────────────
@@ -1729,28 +1736,27 @@ doctor() {
         _wrn "残留：/tmp 下仍有安装或订阅临时物（可删：$tmp_hit）"
         left=$((left + 1))
     fi
-    [ "$left" = 0 ] && _ok "残留检查通过（软链 / nginx / HAProxy / 临时文件）"
+    [ "$left" = 0 ] && _ok "系统残留检查通过"
 
-    total=$((okn + warn + bad))
     if [ "$mode" = 1 ]; then
         printf '%s' "$full"
-        printf '\n诊断完成：%s 项错误，%s 项警告\n' "$bad" "$warn"
+        printf '\n诊断完成：%s 项通过，%s 错误，%s 警告\n' "$okn" "$bad" "$warn"
         [ "$bad" = 0 ]
         return
     fi
 
     if [ "$warn" = 0 ] && [ "$bad" = 0 ]; then
-        printf '[正常] 全部检查通过（%s/%s）\n' "$okn" "$total"
-        printf '[正常] Mihomo %s | MetaCubeXD %s\n' "${corev:-未知}" "${panelv:-未知}"
+        printf '[正常] Mihomo 核心运行正常（%s）\n' "${corev:-未知}"
+        printf '[正常] MetaCubeXD 面板运行正常（%s）\n' "${panelv:-未知}"
         printf '[正常] 配置 / TUN / 转发 / GEO / 磁盘 / 日志\n'
-        printf '[正常] 残留检查通过\n'
+        printf '[正常] 系统残留检查通过\n'
     else
         printf '[正常] %s 项检查通过\n' "$okn"
         [ "$warn" -gt 0 ] && printf '[警告] %s 项需要关注\n' "$warn"
         [ "$bad" -gt 0 ] && printf '[错误] %s 项检查失败\n' "$bad"
         printf '\n%s' "$issues"
     fi
-    printf '\n诊断完成：%s 项错误，%s 项警告\n' "$bad" "$warn"
+    printf '\n诊断完成：%s 项通过，%s 错误，%s 警告\n' "$okn" "$bad" "$warn"
     [ "$bad" = 0 ]
 }
 

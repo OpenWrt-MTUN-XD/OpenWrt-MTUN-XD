@@ -455,8 +455,9 @@ def main():
     check('font-size:14px;line-height:1.65' in upg, '日志正文 14px / 行高 1.65')
     lc = upg[upg.find('var LINE_COLORS'):upg.find('];', upg.find('var LINE_COLORS'))]
     check('▶' in lc and '→' in lc, 'LINE_COLORS 覆盖 ▶ 与 →')
-    check("m[1] === '内核'" in upg and '已安装' in upg,
-          '面板/控制台走安装态语义（未安装/已安装），不冒充运行中')
+    check("m[1] === '内核'" in upg and "setP(map[m[1]], 'running', '运行中')" in upg
+          and "setP(map[m[1]], 'running', '已安装')" not in upg,
+          '面板/控制台已安装时状态胶囊统一显示「运行中」')
     ll = upg[upg.find('function logLine'):upg.find('return view.extend')]
     check('.replace(/\s+$/' in ll, 'logLine 追加前 trimEnd，杜绝连续空行')
     check("coreLog('状态：" not in upg, '状态快照不写进日志（胶囊的职责）')

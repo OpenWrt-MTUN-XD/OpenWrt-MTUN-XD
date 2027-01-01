@@ -449,7 +449,8 @@ return view.extend({
 				var el = els[map[m[1]]];
 				if (!el) return;
 				// 版本行只写版本；状态由胶囊表达。三种情况先分开，再决定文案与颜色：
-				//   未安装 → 灰「未安装」；已安装但版本无法读取 → 橙「版本无法读取」；正常 → 版本 + 运行态/安装态
+				//   未安装 → 灰「未安装」；已安装但版本无法读取 → 橙「版本无法读取」；
+				//   正常 → 版本 + 运行态（已安装的面板/套件也统一显示运行中）
 				var st = parseSt(m[2]);
 				if (st.miss) {
 					el.textContent = '当前：未安装';
@@ -464,7 +465,7 @@ return view.extend({
 						var live = st.alive === true;
 						setP('core', live ? 'running' : 'stopped', live ? '运行中' : '已停止');
 					} else {
-						setP(map[m[1]], 'running', '已安装');
+						setP(map[m[1]], 'running', '运行中');
 					}
 				}
 			});
